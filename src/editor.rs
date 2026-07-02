@@ -67,4 +67,71 @@ impl State {
         p.page = page;
         p.table = false;
     }
+    pub fn format(&mut self, edit: impl Fn(&mut Font)) {
+        let r = self.selection();
+        if r.is_empty() {
+            let mut f = self.font();
+            edit(&mut f);
+            self.pending = Some(f)
+        } else {
+            self.doc().format(r, edit)
+        }
+    }
+    pub fn paras(&mut self, edit: impl Fn(&mut Para)) {
+        let r = self.selection();
+        let a = self.doc.index(r.start);
+        let b = self.doc.index(if r.is_empty() {
+            r.end
+        } else {
+            self.doc.prev(r.end)
+        });
+        for p in &mut self.doc().paras[a..=b] {
+            edit(p)
+        }
+    }
+    pub fn style(&mut self, level: u8) {
+        let r = self.selection();
+        let start = self.doc.paragraph(r.start).start;
+        let end = self
+            .doc
+            .paragraph(if r.is_empty() {
+                r.end
+            } else {
+                self.doc.prev(r.end)
+            })
+            .end;
+        let mut f = Font::default();
+        if level > 0 {
+            f.family = "Liberation Sans".into();
+            f.size = match level {
+                1 => 25.,
+                2 => 18.,
+                _ => 14.,
+            };
+            f.bold = true;
+            f.ink = if level == 1 { 0x163766 } else { 0x215abd }
+        }
+        self.paras(|p| {
+            p.level = level;
+            p.font = f.clone();
+            p.before = if level == 0 { 0. } else { 8. };
+            p.after = 8.
+        });
+        self.doc().format(start..end, |s| *s = f.clone());
+        self.pending = Some(f)
+    }
+    pub fn block(&mut self, text: &str, edit: impl Fn(&mut Para)) {
+        let r = self.selection();
+        let add = r.start != self.doc.paragraph(r.start).start;
+        let start = r.start + add as usize;
+        let s = format!("{}{text}\n", if add { "\n" } else { "" });
+        self.replace(&s);
+        let a = self.doc.index(start);
+        let n = text.matches('\n').count() + 1;
+        for p in &mut self.doc().paras[a..a + n] {
+            *p = Para::default();
+            edit(p)
+        }
+        self.go(start, false)
+    }
 }
