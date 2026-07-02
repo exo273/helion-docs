@@ -135,3 +135,67 @@ impl State {
         self.go(start, false)
     }
 }
+pub struct Editor {
+    pub now: State,
+    pub book: Book,
+    undo: Vec<State>,
+    redo: Vec<State>,
+    last: Option<Instant>,
+    pub saved: Rc<Doc>,
+}
+impl Editor {
+    pub fn new(d: Doc) -> Self {
+        let book = Book::new(&d);
+        let saved = Rc::new(d);
+        Self {
+            now: State {
+                doc: saved.clone(),
+                ..State::default()
+            },
+            saved,
+            book,
+            undo: vec![],
+            redo: vec![],
+            last: None,
+        }
+    }
+    pub fn dirty(&self) -> bool {
+        !Rc::ptr_eq(&self.saved, &self.now.doc) && self.saved != self.now.doc
+    }
+    pub fn change(&mut self, typing: bool, f: impl FnOnce(&mut State)) {
+        let old = self.now.clone();
+        f(&mut self.now);
+        if Rc::ptr_eq(&old.doc, &self.now.doc) {
+            self.last = None;
+            return;
+        }
+        if !typing || self.last.is_none_or(|t| t.elapsed().as_millis() > 800) {
+            if self.undo.len() >= 80 {
+                self.undo.remove(0);
+            }
+            self.undo.push(old)
+        }
+        self.redo.clear();
+        self.last = typing.then(Instant::now);
+        self.book = Book::new(&self.now.doc);
+    }
+    pub fn history(&mut self, redo: bool) {
+        let (a, b) = if redo {
+            (&mut self.redo, &mut self.undo)
+        } else {
+            (&mut self.undo, &mut self.redo)
+        };
+        if let Some(s) = a.pop() {
+            b.push(std::mem::replace(&mut self.now, s));
+            self.last = None;
+            self.book = Book::new(&self.now.doc)
+        }
+    }
+    pub fn go(&mut self, i: usize, extend: bool) {
+        self.last = None;
+        self.now.go(i, extend)
+    }
+    pub fn page(&self) -> usize {
+        self.book.lines[self.book.index(self.now.pos)].page
+    }
+}
