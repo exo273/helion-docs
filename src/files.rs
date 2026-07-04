@@ -103,4 +103,81 @@ impl Ui {
             }
         });
     }
+    pub fn save(self: &Rc<Self>, ask: bool, pdf: bool, exit: bool) {
+        let u = self.clone();
+        glib::spawn_future_local(async move {
+            let current = u.path.borrow().clone();
+            let path = if let Some(path) = current.as_ref().filter(|_| !ask && !pdf) {
+                path.clone()
+            } else {
+                let name = current
+                    .as_ref()
+                    .or(u.original.as_ref())
+                    .and_then(|p| p.file_stem())
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("Documento");
+                let ext = if pdf { "pdf" } else { "docx" };
+                let suffix = if !pdf && u.original.is_some() && current.is_none() {
+                    " - copia"
+                } else {
+                    ""
+                };
+                let chooser = gtk::FileDialog::builder()
+                    .title(if pdf {
+                        "Exportar PDF"
+                    } else {
+                        "Guardar documento de Word"
+                    })
+                    .initial_name(format!("{name}{suffix}.{ext}"))
+                    .build();
+                let Ok(file) = chooser.save_future(Some(&u.win)).await else {
+                    return;
+                };
+                let Some(mut p) = file.path() else { return };
+                if !p.extension().is_some_and(|s| s.eq_ignore_ascii_case(ext)) {
+                    p.as_mut_os_string().push(format!(".{ext}"));
+                    if p.exists() {
+                        u.error("Ese nombre ya existe. Elige otro archivo.");
+                        return;
+                    }
+                }
+                p
+            };
+            if u.original.as_ref().is_some_and(|p| {
+                p == &path
+                    || p.canonicalize()
+                        .is_ok_and(|s| Some(s) == path.canonicalize().ok())
+            }) {
+                u.error("Elige un nombre distinto para proteger el original de Word. Algunos elementos avanzados pueden perderse al convertirlo.");
+                return;
+            }
+            let result = {
+                let e = u.e.borrow();
+                if pdf {
+                    e.book.pdf(&e.now.doc)
+                } else {
+                    word::encode(&e.now.doc)
+                }
+            }
+            .and_then(|b| atomic(&path, &b));
+            if let Err(e) = result {
+                u.error(&e);
+                return;
+            }
+            if pdf {
+                u.hint.set_text("PDF exportado")
+            } else {
+                let mut e = u.e.borrow_mut();
+                e.saved = e.now.doc.clone();
+                drop(e);
+                u.path.replace(Some(path));
+                let _ = fs::remove_file(&u.backup);
+                u.sync(false);
+                u.hint.set_text("Guardado");
+                if exit {
+                    u.win.close()
+                }
+            }
+        });
+    }
 }
