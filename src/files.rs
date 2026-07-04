@@ -180,4 +180,88 @@ impl Ui {
             }
         });
     }
+    pub fn print(&self) {
+        let e = self.e.borrow();
+        let paper = &e.book.paper;
+        let setup = gtk::PageSetup::new();
+        let size = gtk::PaperSize::new_custom(
+            "meridian",
+            paper.name(),
+            paper.w,
+            paper.h,
+            gtk::Unit::Points,
+        );
+        setup.set_paper_size(&size);
+        let op = gtk::PrintOperation::new();
+        op.set_use_full_page(true);
+        op.set_default_page_setup(Some(&setup));
+        op.set_current_page(e.page() as i32);
+        op.set_n_pages(e.book.len() as i32);
+        let doc = e.now.doc.clone();
+        drop(e);
+        let book = layout::Book::new(&doc);
+        op.connect_draw_page(move |_, ctx, n| {
+            let c = ctx.cairo_context();
+            let k = (ctx.width() / book.paper.w).min(ctx.height() / book.paper.h);
+            c.scale(k, k);
+            book.paint(&c, &doc, n as usize, 0..0, None)
+        });
+        if let Err(e) = op.run(gtk::PrintOperationAction::PrintDialog, Some(&self.win)) {
+            self.error(&e.to_string())
+        }
+    }
+    pub fn protect(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        let mut last = 0;
+        glib::timeout_add_local(Duration::from_secs(8), move || {
+            let Some(u) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            if u.rev.get() != last {
+                let e = u.e.borrow();
+                if e.dirty() {
+                    match word::encode(&e.now.doc).and_then(|b| atomic(&u.backup, &b)) {
+                        Ok(_) => last = u.rev.get(),
+                        Err(_) => u
+                            .hint
+                            .set_text("No se pudo guardar la copia de recuperación"),
+                    }
+                } else {
+                    let _ = fs::remove_file(&u.backup);
+                    last = u.rev.get()
+                }
+            }
+            glib::ControlFlow::Continue
+        });
+        let weak = Rc::downgrade(self);
+        self.win.connect_close_request(move |win| {
+            if let Some(u) = weak.upgrade() {
+                if u.e.borrow().dirty() {
+                    let dialog = gtk::AlertDialog::builder()
+                        .message("¿Guardar los cambios antes de cerrar?")
+                        .buttons(["Cancelar", "Descartar", "Guardar"])
+                        .default_button(2)
+                        .cancel_button(0)
+                        .build();
+                    glib::spawn_future_local(async move {
+                        match dialog.choose_future(Some(&u.win)).await {
+                            Ok(1) => {
+                                let mut e = u.e.borrow_mut();
+                                e.saved = e.now.doc.clone();
+                                drop(e);
+                                u.win.close()
+                            }
+                            Ok(2) => u.save(false, false, true),
+                            _ => {}
+                        }
+                    });
+                    return glib::Propagation::Stop;
+                }
+                let _ = fs::remove_file(&u.backup);
+                u.im.set_client_widget(None::<&gtk::Widget>);
+            }
+            OPEN.with_borrow_mut(|v| v.retain(|u| u.win != *win));
+            glib::Propagation::Proceed
+        });
+    }
 }
