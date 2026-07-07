@@ -63,4 +63,154 @@ impl Ui {
             self.change(false, |s| s.replace(""))
         }
     }
+    fn key(self: &Rc<Self>, k: K, m: M) -> bool {
+        let shift = m.contains(M::SHIFT_MASK);
+        let ctrl = m.contains(M::CONTROL_MASK);
+        if m.intersects(M::ALT_MASK | M::SUPER_MASK) {
+            return false;
+        }
+        let k = k.to_lower();
+        if ctrl {
+            let cmd = match k {
+                K::n => "Nuevo",
+                K::o => "Abrir",
+                K::s if shift => "Guardar como",
+                K::s => "Guardar",
+                K::p => "Imprimir",
+                K::w => "Cerrar",
+                K::f | K::h => "Buscar",
+                K::y => "Rehacer",
+                K::z if shift => "Rehacer",
+                K::z => "Deshacer",
+                K::b => "Negrita",
+                K::i => "Cursiva",
+                K::u => "Subrayado",
+                K::e => "Centrar",
+                K::l => "Izquierda",
+                K::r => "Derecha",
+                K::j => "Justificar",
+                K::c => "Copiar",
+                K::x => "Cortar",
+                K::v => "Pegar",
+                K::Return | K::KP_Enter => "Salto de página",
+                K::a => "Seleccionar todo",
+                K::equal | K::plus | K::KP_Add => "Acercar",
+                K::minus | K::KP_Subtract => "Alejar",
+                K::_0 => "100 %",
+                K::_1 => "Sencillo",
+                K::_2 => "Doble",
+                K::_5 => "1,5 líneas",
+                _ => "",
+            };
+            if !cmd.is_empty() {
+                self.command(cmd);
+                return true;
+            }
+        }
+        let e = self.e.borrow();
+        let s = &e.now;
+        let d = &s.doc;
+        let i = s.pos;
+        let sel = s.selection();
+        let b = &e.book;
+        let idx = b.index(i);
+        let l = &b.lines[idx];
+        let pos = match k {
+            K::Left if !shift && !sel.is_empty() => sel.start,
+            K::Right if !shift && !sel.is_empty() => sel.end,
+            K::Left if ctrl => d.text[..i]
+                .unicode_word_indices()
+                .next_back()
+                .map_or(0, |x| x.0),
+            K::Right if ctrl => d.text[i..]
+                .unicode_word_indices()
+                .find(|x| x.0 > 0)
+                .map_or(d.text.len(), |x| i + x.0),
+            K::Left => d.prev(i),
+            K::Right => d.next(i),
+            K::Home if ctrl => 0,
+            K::End if ctrl => d.text.len(),
+            K::Home => l.start,
+            K::End => {
+                if b.lines.get(idx + 1).is_some_and(|n| n.start == l.end) {
+                    d.prev(l.end)
+                } else {
+                    l.end
+                }
+            }
+            K::Up | K::Down => {
+                let j = if k == K::Up {
+                    idx.saturating_sub(1)
+                } else {
+                    (idx + 1).min(b.lines.len() - 1)
+                };
+                b.lines[j].at(l.cx(i))
+            }
+            K::Page_Up => b.start(e.page().saturating_sub(1)),
+            K::Page_Down => b.start((e.page() + 1).min(b.len() - 1)),
+            K::Escape => i,
+            K::BackSpace | K::Delete => {
+                let r = if !sel.is_empty() {
+                    sel
+                } else if k == K::BackSpace {
+                    d.prev(i)..i
+                } else {
+                    i..d.next(i)
+                };
+                if r.is_empty() {
+                    return true;
+                }
+                drop(e);
+                self.change(true, |s| {
+                    s.anchor = r.start;
+                    s.pos = r.end;
+                    s.pending = None;
+                    s.replace("")
+                });
+                return true;
+            }
+            K::Return | K::KP_Enter => {
+                drop(e);
+                self.change(false, |s| {
+                    if shift {
+                        s.replace("\u{2028}")
+                    } else {
+                        s.enter(false)
+                    }
+                });
+                return true;
+            }
+            K::Tab | K::ISO_Left_Tab if d.paras[d.index(i)].table => {
+                if shift {
+                    d.text[..i]
+                        .rmatch_indices(['\t', '\n'])
+                        .nth(1)
+                        .map_or(0, |v| v.0 + 1)
+                } else {
+                    d.text[i..]
+                        .find(['\t', '\n'])
+                        .map_or(d.text.len(), |j| i + j + 1)
+                }
+            }
+            K::Tab => {
+                drop(e);
+                self.change(false, |s| s.replace("\t"));
+                return true;
+            }
+            K::F1 => {
+                drop(e);
+                self.command("Ayuda");
+                return true;
+            }
+            K::F12 => {
+                drop(e);
+                self.command("Guardar como");
+                return true;
+            }
+            _ => return false,
+        };
+        drop(e);
+        self.go(pos, shift);
+        true
+    }
 }
