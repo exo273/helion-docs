@@ -213,4 +213,109 @@ impl Ui {
         self.go(pos, shift);
         true
     }
+    pub fn input(self: &Rc<Self>) {
+        self.im.set_client_widget(Some(&self.area));
+        self.im.set_use_preedit(false);
+        let weak = Rc::downgrade(self);
+        self.im.connect_commit(move |_, s| {
+            if let Some(u) = weak.upgrade()
+                && !s.is_empty()
+            {
+                u.change(true, |st| st.replace(s))
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.area.connect_has_focus_notify(move |area| {
+            if let Some(u) = weak.upgrade() {
+                if area.has_focus() {
+                    u.im.focus_in()
+                } else {
+                    u.im.focus_out()
+                }
+                area.queue_draw()
+            }
+        });
+        let weak = Rc::downgrade(self);
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed(move |c, k, _, m| {
+            let Some(u) = weak.upgrade() else {
+                return Proceed;
+            };
+            if !u.area.has_focus() && !m.contains(M::CONTROL_MASK) {
+                return Proceed;
+            }
+            if u.key(k, m) {
+                return Stop;
+            }
+            if u.area.has_focus()
+                && let Some(event) = c.current_event()
+                && u.im.filter_keypress(event)
+            {
+                return Stop;
+            }
+            Proceed
+        });
+        self.win.add_controller(keys);
+        let click = gtk::GestureClick::new();
+        click.set_button(1);
+        let weak = Rc::downgrade(self);
+        click.connect_pressed(move |g, count, x, y| {
+            if let Some(u) = weak.upgrade() {
+                u.area.grab_focus();
+                let i = u.hit(x, y);
+                if count == 1 {
+                    u.go(i, g.current_event_state().contains(M::SHIFT_MASK))
+                } else {
+                    let e = u.e.borrow();
+                    let d = &e.now.doc;
+                    let r = if count == 2 {
+                        d.text
+                            .unicode_word_indices()
+                            .find(|(a, t)| *a <= i && *a + t.len() >= i)
+                            .map_or(i..d.next(i), |(a, t)| a..a + t.len())
+                    } else {
+                        d.paragraph(i)
+                    };
+                    drop(e);
+                    u.go(r.start, false);
+                    u.go(r.end, true)
+                }
+            }
+        });
+        self.area.add_controller(click);
+        let motion = gtk::EventControllerMotion::new();
+        let weak = Rc::downgrade(self);
+        motion.connect_motion(move |g, x, y| {
+            if g.current_event_state().contains(M::BUTTON1_MASK)
+                && let Some(u) = weak.upgrade()
+            {
+                u.go(u.hit(x, y), true)
+            }
+        });
+        self.area.add_controller(motion);
+        let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+        let z = self.zoom.clone();
+        wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
+        wheel.connect_scroll(move |g, _, dy| {
+            if g.current_event_state().contains(M::CONTROL_MASK) {
+                z.set_value(z.value() - dy * 6.);
+                Stop
+            } else {
+                Proceed
+            }
+        });
+        self.scroll.add_controller(wheel);
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local(Duration::from_millis(545), move || {
+            let Some(u) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            if u.area.has_focus() {
+                u.blink.set(!u.blink.get());
+                u.area.queue_draw()
+            }
+            glib::ControlFlow::Continue
+        });
+    }
 }
