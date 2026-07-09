@@ -161,4 +161,19 @@ impl Book {
             .partition_point(|l| l.start <= pos)
             .saturating_sub(1)
     }
+    pub fn hit(&self, n: usize, x: f64, y: f64) -> usize {
+        let page = &self.pages[n.min(self.len() - 1)];
+        page.lines
+            .iter()
+            .map(|&i| &self.lines[i])
+            .min_by(|a, b| {
+                let dist = |l: &Line| {
+                    let dx = l.cx(l.at(x)) - x;
+                    let dy = y - y.clamp(l.y, l.y + l.h);
+                    dx * dx + dy * dy * 100.
+                };
+                dist(a).total_cmp(&dist(b))
+            })
+            .map_or(self.start(n), |l| l.at(x))
+    }
 }
