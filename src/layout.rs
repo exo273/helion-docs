@@ -82,4 +82,83 @@ impl Line {
                     .index_to_x((pos.clamp(self.start, self.end) - self.base) as i32, false),
             )
     }
+    pub fn at(&self, x: f64) -> usize {
+        let hit = self.line.x_to_index(((x - self.x) * S) as i32);
+        let i = hit.index().max(0) as usize;
+        let t = self._layout.text();
+        let extra = t
+            .get(i..)
+            .unwrap_or("")
+            .chars()
+            .take(hit.trailing() as usize)
+            .map(char::len_utf8)
+            .sum::<usize>();
+        (self.base + i + extra).clamp(self.start, self.end)
+    }
+}
+enum Art {
+    Mark(String, f64, f64, f64),
+    Cell(f64, f64, f64, f64, bool),
+    Picture(cairo::ImageSurface, f64, f64, f64, f64),
+}
+#[derive(Default)]
+struct Page {
+    lines: Vec<usize>,
+    art: Vec<Art>,
+}
+pub struct Book {
+    pub lines: Vec<Line>,
+    pages: Vec<Page>,
+    pub paper: Paper,
+}
+fn context() -> p::Context {
+    let ctx = pc::create_context(
+        &cairo::Context::new(cairo::ImageSurface::create(cairo::Format::ARgb32, 1, 1).unwrap())
+            .unwrap(),
+    );
+    ctx.set_round_glyph_positions(false);
+    let mut opts = cairo::FontOptions::new().unwrap();
+    opts.set_hint_metrics(cairo::HintMetrics::Off);
+    pc::context_set_font_options(&ctx, Some(&opts));
+    ctx
+}
+fn label(c: &cairo::Context, t: &str, x: f64, y: f64, w: f64, size: f64, right: bool) {
+    let l = pc::create_layout(c);
+    l.set_text(t);
+    l.set_width((w * S) as i32);
+    l.set_single_paragraph_mode(true);
+    l.set_ellipsize(p::EllipsizeMode::End);
+    if right {
+        l.set_alignment(p::Alignment::Right)
+    }
+    l.set_font_description(Some(&desc(&Font {
+        size,
+        family: "Sans".into(),
+        ..Font::default()
+    })));
+    c.move_to(x, y);
+    pc::show_layout(c, &l)
+}
+impl Book {
+    fn page(&mut self) {
+        self.pages.push(Page::default())
+    }
+    fn art(&mut self, a: Art) {
+        self.pages.last_mut().unwrap().art.push(a)
+    }
+    pub fn len(&self) -> usize {
+        self.pages.len()
+    }
+    pub fn start(&self, page: usize) -> usize {
+        self.pages[page]
+            .lines
+            .first()
+            .map(|&i| &self.lines[i])
+            .map_or(0, |l| l.start)
+    }
+    pub fn index(&self, pos: usize) -> usize {
+        self.lines
+            .partition_point(|l| l.start <= pos)
+            .saturating_sub(1)
+    }
 }
