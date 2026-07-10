@@ -336,4 +336,87 @@ impl Book {
         }
         b
     }
+    pub fn paint(
+        &self,
+        c: &cairo::Context,
+        d: &Doc,
+        n: usize,
+        sel: Range<usize>,
+        cursor: Option<usize>,
+    ) {
+        let p = &self.paper;
+        let [left, top, right, bot] = p.margins;
+        let _ = c.save();
+        c.rectangle(0., 0., p.w, p.h);
+        c.clip();
+        c.set_source_rgb(1., 1., 1.);
+        let _ = c.paint();
+        let w = p.w - left - right;
+        c.set_source_rgb(0.26, 0.31, 0.4);
+        if !d.header.is_empty() {
+            label(c, &d.header, left, (top - 11.) / 2., w, 9., false)
+        }
+        let fy = p.h - (bot + 11.) / 2.;
+        if !d.footer.is_empty() {
+            label(c, &d.footer, left, fy, w - 36., 9., false)
+        }
+        if d.number {
+            label(c, &(n + 1).to_string(), left, fy, w, 9., true)
+        }
+        for art in &self.pages[n].art {
+            match art {
+                Art::Cell(x, y, w, h, first) => {
+                    c.rectangle(*x, *y, *w, *h);
+                    if *first {
+                        c.set_source_rgb(0.90, 0.94, 1.);
+                        let _ = c.fill_preserve();
+                    }
+                    c.set_source_rgb(0.59, 0.67, 0.79);
+                    c.set_line_width(0.55);
+                    let _ = c.stroke();
+                }
+                Art::Mark(t, x, y, s) => {
+                    c.set_source_rgb(0.1, 0.1, 0.1);
+                    label(c, t, *x, *y, 20., *s, false)
+                }
+                Art::Picture(pic, x, y, w, h) => {
+                    let _ = c.save();
+                    c.translate(*x, *y);
+                    c.scale(*w / pic.width() as f64, *h / pic.height() as f64);
+                    let _ = c.set_source_surface(pic, 0., 0.);
+                    let _ = c.paint();
+                    let _ = c.restore();
+                }
+            }
+        }
+        for &idx in &self.pages[n].lines {
+            let l = &self.lines[idx];
+            c.set_source_rgb(0., 0., 0.);
+            c.move_to(l.x, l.y + l.baseline);
+            pc::show_layout_line(c, &l.line);
+            if sel.start < l.end && sel.end > l.start {
+                c.set_source_rgba(0.16, 0.44, 0.97, 0.25);
+                for pair in l
+                    .line
+                    .x_ranges(
+                        (sel.start.max(l.start) - l.base) as i32,
+                        (sel.end.min(l.end) - l.base) as i32,
+                    )
+                    .as_chunks::<2>()
+                    .0
+                {
+                    c.rectangle(l.x + unit(pair[0]), l.y, unit(pair[1] - pair[0]), l.h);
+                    let _ = c.fill();
+                }
+            }
+            if let Some(pos) = cursor
+                && self.index(pos) == idx
+            {
+                c.set_source_rgb(0.1, 0.32, 0.88);
+                c.rectangle(l.cx(pos), l.y, 1.1, l.h);
+                let _ = c.fill();
+            }
+        }
+        let _ = c.restore();
+    }
 }
