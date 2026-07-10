@@ -176,4 +176,164 @@ impl Book {
             })
             .map_or(self.start(n), |l| l.at(x))
     }
+    pub fn new(d: &Doc) -> Self {
+        let ctx = context();
+        let mut b = Self {
+            paper: d.paper.clone(),
+            lines: vec![],
+            pages: vec![],
+        };
+        b.page();
+        let [left, top, right, bottom] = d.paper.margins;
+        let width = d.paper.w - left - right;
+        let limit = d.paper.h - bottom;
+        let mut y = top;
+        let mut offset = 0;
+        let mut count = 0;
+        for (i, (para, text)) in d.paras.iter().zip(d.text.split('\n')).enumerate() {
+            if para.page && i > 0 {
+                b.page();
+                y = top
+            }
+            if y > top {
+                y += para.before
+            }
+            let indent = para.indent.clamp(0., width - 36.) + if para.list > 0 { 18. } else { 0. };
+            let mut cols = vec![];
+            let mut start = offset;
+            let cells: Vec<_> = if para.table {
+                text.split('\t').collect()
+            } else {
+                vec![text]
+            };
+            let cw = (width - indent) / cells.len() as f64;
+            let pad = if para.table { 5. } else { 0. };
+            let mut max_h: f64 = 0.;
+            for cell in cells {
+                let l = typeset(&ctx, d, start..start + cell.len(), para, cw - 2. * pad);
+                let mut it = l.iter();
+                let mut col = vec![];
+                let mut height = 0.;
+                loop {
+                    let line = it.line_readonly().unwrap();
+                    let rect = it.line_extents().1;
+                    let h = unit(rect.height()).max(1.) * para.line;
+                    let a = start + line.start_index() as usize;
+                    col.push(Line {
+                        page: 0,
+                        x: left + indent + cols.len() as f64 * cw + pad + unit(rect.x()),
+                        y: 0.,
+                        h,
+                        start: a,
+                        end: a + line.length() as usize,
+                        baseline: unit(it.baseline() - rect.y()),
+                        base: start,
+                        line,
+                        _layout: l.clone(),
+                    });
+                    height += h;
+                    if !it.next_line() {
+                        break;
+                    }
+                }
+                max_h = max_h.max(height);
+                cols.push(col);
+                start += cell.len() + 1;
+            }
+            let row_h = max_h + 2. * pad;
+            let img = para.image.as_ref().and_then(|im| {
+                let s = cairo::ImageSurface::create_from_png(&mut Cursor::new(&*im.png)).ok()?;
+                let k = (width / im.w).min((limit - top - 24.) / im.h).min(1.);
+                Some((s, im.w * k, im.h * k))
+            });
+            let extra = img.as_ref().map_or(0., |x| x.2);
+            let min = if para.table {
+                row_h
+            } else {
+                cols[0][0].h + extra + if para.level > 0 { 24. } else { 0. }
+            };
+            if y + min > limit && y > top {
+                b.page();
+                y = top
+            }
+            if let Some((s, w, h)) = img {
+                b.art(Art::Picture(s, left + (width - w) / 2., y, w, h));
+                y += h
+            }
+            if para.list == 2 {
+                count += 1
+            } else {
+                count = 0
+            }
+            if para.list != 0 {
+                b.art(Art::Mark(
+                    if para.list == 1 {
+                        "•".to_string()
+                    } else {
+                        format!("{count}.")
+                    },
+                    left + indent - 20.,
+                    y,
+                    para.font.size,
+                ))
+            }
+            if para.table {
+                // Keep text offsets ordered by cell, even when one row spans sheets.
+                let first_page = b.len() - 1;
+                let mut heights = vec![0.0f64];
+                for col in cols.iter_mut() {
+                    let mut segment = 0;
+                    let mut yy = y + pad;
+                    for line in col {
+                        if yy + line.h + pad > limit && yy > top + pad {
+                            segment += 1;
+                            yy = top + pad;
+                            if segment == heights.len() {
+                                heights.push(0.)
+                            }
+                        }
+                        line.page = first_page + segment;
+                        line.y = yy;
+                        yy += line.h;
+                        heights[segment] = heights[segment].max(yy + pad);
+                    }
+                }
+                for (segment, bottom) in heights.into_iter().enumerate() {
+                    if segment > 0 {
+                        b.page();
+                        y = top
+                    }
+                    for j in 0..cols.len() {
+                        b.art(Art::Cell(
+                            left + indent + j as f64 * cw,
+                            y,
+                            cw,
+                            bottom - y,
+                            i == 0 || !d.paras[i - 1].table,
+                        ));
+                    }
+                    y = bottom;
+                }
+                for line in cols.into_iter().flatten() {
+                    b.pages[line.page].lines.push(b.lines.len());
+                    b.lines.push(line);
+                }
+            } else {
+                for mut line in cols.into_iter().flatten() {
+                    if y + line.h > limit && y > top {
+                        b.page();
+                        y = top
+                    }
+                    line.page = b.len() - 1;
+                    line.y = y;
+                    y += line.h;
+                    b.pages[line.page].lines.push(b.lines.len());
+                    b.lines.push(line);
+                }
+                y += para.after;
+            }
+            offset += text.len() + 1;
+        }
+        b
+    }
 }
