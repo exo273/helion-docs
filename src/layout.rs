@@ -419,4 +419,19 @@ impl Book {
         }
         let _ = c.restore();
     }
+    pub fn pdf(&self, d: &Doc) -> Result<Vec<u8>> {
+        let surface = cairo::PdfSurface::for_stream(self.paper.w, self.paper.h, Vec::<u8>::new())
+            .map_err(|e| e.to_string())?;
+        let c = cairo::Context::new(&surface).map_err(|e| e.to_string())?;
+        for n in 0..self.len() {
+            self.paint(&c, d, n, 0..0, None);
+            c.show_page().map_err(|e| e.to_string())?
+        }
+        drop(c);
+        Ok(*surface
+            .finish_output_stream()
+            .map_err(|e| e.to_string())?
+            .downcast::<Vec<u8>>()
+            .unwrap())
+    }
 }
