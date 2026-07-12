@@ -131,4 +131,111 @@ impl Ui {
             let _ = c.restore();
         }
     }
+    fn sync(self: &Rc<Self>, changed: bool) {
+        let e = self.e.borrow();
+        let b = &e.book;
+        let page = e.page();
+        let k = self.scale();
+        let d = &e.now.doc;
+        self.area
+            .set_content_width((b.paper.w * k + 2. * GAP).ceil() as i32);
+        self.area
+            .set_content_height(((b.paper.h * k + GAP) * b.len() as f64 + GAP).ceil() as i32);
+        self.title.set_text(&format!(
+            "{}{}    ·    Meridian Docs",
+            if e.dirty() { "●  " } else { "" },
+            self.path
+                .borrow()
+                .as_ref()
+                .or(self.original.as_ref())
+                .and_then(|p| p.file_name())
+                .and_then(|n| n.to_str())
+                .unwrap_or("Sin título")
+        ));
+        self.status.set_text(&format!(
+            "Página {} de {}    ·    {} palabras    ·    {}",
+            page + 1,
+            b.len(),
+            d.words(),
+            d.paper.name()
+        ));
+        self.zoom_btn
+            .set_label(&format!("{:.0} %", self.zoom.value()));
+        self.blink.set(true);
+        self.area.queue_draw();
+        let mut next = self.rail.first_child();
+        for n in 0..b.len() {
+            let row = if let Some(r) = next.take() {
+                next = r.next_sibling();
+                r
+            } else {
+                let a = DrawingArea::builder().content_width(132).build();
+                let w = Rc::downgrade(self);
+                a.set_draw_func(move |_, c, width, _| {
+                    if let Some(u) = w.upgrade() {
+                        let e = u.e.borrow();
+                        if n < e.book.len() {
+                            let k = width as f64 / e.book.paper.w;
+                            c.scale(k, k);
+                            e.book.paint(c, &e.now.doc, n, 0..0, None)
+                        }
+                    }
+                });
+                let b = button(self, &format!("Página {}", n + 1), "", move |u| {
+                    let pos = u.e.borrow().book.start(n);
+                    u.area.grab_focus();
+                    u.go(pos, false);
+                    let step = u.e.borrow().book.paper.h * u.scale() + GAP;
+                    u.scroll.vadjustment().set_value(n as f64 * step)
+                });
+                let r = Row::new(Vertical, 4);
+                r.append(&a);
+                let no = Label::new(Some(&(n + 1).to_string()));
+                no.add_css_class("caption");
+                r.append(&no);
+                b.set_child(Some(&r));
+                b.add_css_class("thumb");
+                self.rail.append(&b);
+                b.upcast()
+            };
+            if n == page {
+                row.add_css_class("active")
+            } else {
+                row.remove_css_class("active")
+            }
+            let a = row.first_child().unwrap().first_child().unwrap();
+            a.set_size_request(132, (132. * b.paper.h / b.paper.w).round() as i32);
+            if changed {
+                a.queue_draw()
+            }
+        }
+        while let Some(r) = next {
+            next = r.next_sibling();
+            self.rail.remove(&r)
+        }
+        self.update_format(&e);
+        let line = &b.lines[b.index(e.now.pos)];
+        let x = self.left(b.paper.w) + line.cx(e.now.pos) * k;
+        let y = GAP + page as f64 * (b.paper.h * k + GAP) + line.y * k;
+        self.im.set_cursor_location(&gdk::Rectangle::new(
+            x as i32,
+            y as i32,
+            2,
+            (line.h * k) as i32,
+        ));
+        let w = Rc::downgrade(self);
+        let lh = line.h * k;
+        glib::idle_add_local_once(move || {
+            if let Some(u) = w.upgrade() {
+                for (adj, a, z) in [
+                    (u.scroll.vadjustment(), y - 20., y + lh + 24.),
+                    (u.scroll.hadjustment(), x - 24., x + 24.),
+                ] {
+                    if adj.page_size() > 0. {
+                        adj.clamp_page(a, z)
+                    }
+                }
+            }
+        });
+    }
 }
