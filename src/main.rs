@@ -98,4 +98,37 @@ impl Ui {
         self.rev.set(self.rev.get() + 1);
         self.sync(true)
     }
+    fn go(self: &Rc<Self>, i: usize, extend: bool) {
+        self.e.borrow_mut().go(i, extend);
+        self.sync(false)
+    }
+    fn paint(&self, c: &gtk::cairo::Context, w: i32) {
+        let e = self.e.borrow();
+        let b = &e.book;
+        let k = self.scale();
+        let width = b.paper.w * k;
+        let h = b.paper.h * k;
+        let x = ((w as f64 - width) / 2.).max(GAP);
+        let (_, top, _, bottom) = c.clip_extents().unwrap_or((0., 0., w as f64, 2000.));
+        let sel = e.now.selection();
+        let cursor =
+            (self.blink.get() && self.area.has_focus() && sel.is_empty()).then_some(e.now.pos);
+        for n in (top / (h + GAP)) as usize..b.len() {
+            let y = GAP + n as f64 * (h + GAP);
+            if y > bottom {
+                break;
+            }
+            for a in 1..=5 {
+                let a = a as f64;
+                c.set_source_rgba(0., 0., 0., 0.035);
+                c.rectangle(x - a, y - a + 2., width + 2. * a, h + 2. * a);
+                let _ = c.fill();
+            }
+            let _ = c.save();
+            c.translate(x, y);
+            c.scale(k, k);
+            b.paint(c, &e.now.doc, n, sel.clone(), cursor);
+            let _ = c.restore();
+        }
+    }
 }
