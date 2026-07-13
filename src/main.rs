@@ -357,3 +357,45 @@ fn build(app: &adw::Application, doc: Doc, source: Option<PathBuf>) -> Rc<Ui> {
     u.area.grab_focus();
     u
 }
+fn main() {
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--install") {
+        if let Err(e) = install::run() {
+            eprintln!("{e}");
+            std::process::exit(1)
+        }
+        return;
+    }
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--version") {
+        println!("Meridian Docs {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    let app = adw::Application::builder()
+        .application_id(ID)
+        .flags(gio::ApplicationFlags::HANDLES_OPEN)
+        .build();
+    app.connect_startup(|_| {
+        let css = gtk::CssProvider::new();
+        css.load_from_string(include_str!("style.css"));
+        gtk::style_context_add_provider_for_display(
+            &gdk::Display::default().unwrap(),
+            &css,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+        if let Ok(t) = fs::read_to_string(data().join("theme")) {
+            ribbon::theme(&t)
+        }
+    });
+    app.connect_activate(|app| {
+        build(app, Doc::default(), None);
+    });
+    app.connect_open(|app, files, _| {
+        for f in files {
+            if let Some(p) = f.path() {
+                files::load(app, p)
+            }
+        }
+    });
+    app.run();
+}
+#[cfg(test)]
+mod tests;
