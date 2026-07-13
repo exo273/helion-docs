@@ -239,3 +239,121 @@ impl Ui {
         });
     }
 }
+fn build(app: &adw::Application, doc: Doc, source: Option<PathBuf>) -> Rc<Ui> {
+    let win = ApplicationWindow::builder()
+        .application(app)
+        .title("Meridian Docs")
+        .default_width(1290)
+        .default_height(880)
+        .icon_name(ID)
+        .build();
+    let root = Row::new(Vertical, 0);
+    win.set_child(Some(&root));
+    let bar = gtk::HeaderBar::new();
+    bar.add_css_class("flat");
+    win.set_titlebar(Some(&bar));
+    let area = DrawingArea::builder()
+        .focusable(true)
+        .hexpand(true)
+        .vexpand(true)
+        .build();
+    area.set_cursor_from_name(Some("text"));
+    let scroll = ScrolledWindow::builder()
+        .child(&area)
+        .hexpand(true)
+        .vexpand(true)
+        .build();
+    scroll.add_css_class("desk");
+    let rail = Row::new(Vertical, 8);
+    rail.add_css_class("rail");
+    let side = ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&rail)
+        .build();
+    let zoom = gtk::Scale::with_range(Horizontal, 30., 250., 5.);
+    zoom.set_value(100.);
+    zoom.set_width_request(164);
+    let u = Rc::new(Ui {
+        win: win.clone(),
+        e: RefCell::new(Editor::new(doc)),
+        area,
+        scroll,
+        rail,
+        side,
+        title: label("", "heading"),
+        hint: label("", "dim-label"),
+        status: label("", "dim-label"),
+        zoom,
+        zoom_btn: Button::with_label("100 %"),
+        tools: Row::new(Horizontal, 3),
+        path: Default::default(),
+        original: source,
+        backup: data()
+            .join("recovery")
+            .join(format!("{}.docx", glib::uuid_string_random())),
+        rev: Cell::new(0),
+        blink: Cell::new(true),
+        im: gtk::IMMulticontext::new(),
+    });
+    let logo = gtk::Image::from_icon_name(ID);
+    logo.set_pixel_size(30);
+    bar.pack_start(&logo);
+    u.title.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    u.title.set_max_width_chars(44);
+    bar.set_title_widget(Some(&u.title));
+    for (key, ic) in [
+        ("Nuevo", "document-new-symbolic"),
+        ("Abrir", "document-open-symbolic"),
+        ("Guardar", "document-save-symbolic"),
+        ("Deshacer", "edit-undo-symbolic"),
+        ("Rehacer", "edit-redo-symbolic"),
+    ] {
+        bar.pack_start(&u.action(key, ic))
+    }
+    let pdf = u.action("Exportar PDF", "");
+    pdf.remove_css_class("flat");
+    pdf.add_css_class("suggested-action");
+    bar.pack_end(&pdf);
+    bar.pack_end(&u.action("Buscar", "system-search-symbolic"));
+    bar.pack_end(&u.action("Páginas", "sidebar-show-symbolic"));
+    u.ribbon(&root);
+    let body = Row::new(Horizontal, 0);
+    body.append(&u.side);
+    body.append(&u.scroll);
+    root.append(&body);
+    let foot = Row::new(Horizontal, 14);
+    foot.add_css_class("foot");
+    foot.append(&u.status);
+    u.hint.set_hexpand(true);
+    u.hint.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    foot.append(&u.hint);
+    u.zoom_btn.add_css_class("flat");
+    let z = u.zoom.clone();
+    u.zoom_btn.connect_clicked(move |_| z.set_value(100.));
+    foot.append(&u.zoom_btn);
+    foot.append(&u.zoom);
+    root.append(&foot);
+    let weak = Rc::downgrade(&u);
+    u.zoom.connect_value_changed(move |_| {
+        if let Some(u) = weak.upgrade() {
+            u.sync(false)
+        }
+    });
+    let weak = Rc::downgrade(&u);
+    u.area.set_draw_func(move |_, c, w, _| {
+        if let Some(u) = weak.upgrade() {
+            u.paint(c, w)
+        }
+    });
+    u.input();
+    u.protect();
+    u.sync(true);
+    if u.original.is_some() {
+        u.hint
+            .set_text("Original protegido · Guarda una copia para conservar los cambios")
+    }
+    OPEN.with_borrow_mut(|v| v.push(u.clone()));
+    win.present();
+    u.area.grab_focus();
+    u
+}
