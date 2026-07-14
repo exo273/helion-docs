@@ -83,3 +83,98 @@ pub struct Image {
     pub w: f64,
     pub h: f64,
 }
+#[derive(Clone, Debug, PartialEq)]
+pub struct Para {
+    pub align: u8,
+    pub list: u8,
+    pub indent: f64,
+    pub first: f64,
+    pub line: f64,
+    pub before: f64,
+    pub after: f64,
+    pub page: bool,
+    pub level: u8,
+    pub table: bool,
+    pub image: Option<Image>,
+    pub font: Font,
+}
+impl Default for Para {
+    fn default() -> Self {
+        Self {
+            align: 0,
+            list: 0,
+            indent: 0.,
+            first: 0.,
+            line: 1.15,
+            before: 0.,
+            after: 6.,
+            page: false,
+            level: 0,
+            table: false,
+            image: None,
+            font: Font::default(),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct Span {
+    pub range: Range<usize>,
+    pub style: Font,
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct Doc {
+    pub text: String,
+    pub paras: Vec<Para>,
+    pub spans: Vec<Span>,
+    pub paper: Paper,
+    pub header: String,
+    pub footer: String,
+    pub number: bool,
+}
+impl Default for Doc {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+            paras: vec![Para::default()],
+            spans: vec![],
+            paper: Paper::default(),
+            header: String::new(),
+            footer: String::new(),
+            number: false,
+        }
+    }
+}
+fn push(out: &mut Vec<Span>, range: Range<usize>, style: &Font) {
+    if range.is_empty() {
+        return;
+    }
+    if let Some(s) = out.last_mut()
+        && s.range.end == range.start
+        && &s.style == style
+    {
+        s.range.end = range.end
+    } else {
+        out.push(Span {
+            range,
+            style: style.clone(),
+        })
+    }
+}
+impl Doc {
+    pub fn index(&self, i: usize) -> usize {
+        self.text[..i].bytes().filter(|b| *b == 10).count()
+    }
+    pub fn paragraph(&self, i: usize) -> Range<usize> {
+        self.text[..i].rfind('\n').map_or(0, |v| v + 1)
+            ..self.text[i..].find('\n').map_or(self.text.len(), |v| v + i)
+    }
+    pub fn prev(&self, i: usize) -> usize {
+        self.text[..i]
+            .grapheme_indices(true)
+            .next_back()
+            .map_or(0, |p| p.0)
+    }
+    pub fn next(&self, i: usize) -> usize {
+        i + self.text[i..].graphemes(true).next().map_or(0, str::len)
+    }
+}
