@@ -177,4 +177,84 @@ impl Doc {
     pub fn next(&self, i: usize) -> usize {
         i + self.text[i..].graphemes(true).next().map_or(0, str::len)
     }
+    pub fn font(&self, i: usize) -> Font {
+        let pos = if i > 0 && self.text.as_bytes()[i - 1] != 10 {
+            i - 1
+        } else {
+            i
+        };
+        if self.text.as_bytes().get(pos).is_none_or(|c| *c == 10) {
+            return self.paras[self.index(i)].font.clone();
+        }
+        self.spans
+            .get(self.spans.partition_point(|s| s.range.end <= pos))
+            .map(|r| r.style.clone())
+            .unwrap_or_default()
+    }
+    pub fn runs(&self, r: Range<usize>) -> impl Iterator<Item = (Range<usize>, &Font)> {
+        self.spans[self.spans.partition_point(|s| s.range.end <= r.start)..]
+            .iter()
+            .take_while(move |s| s.range.start < r.end)
+            .map(move |s| (r.start.max(s.range.start)..r.end.min(s.range.end), &s.style))
+    }
+    pub fn format(&mut self, r: Range<usize>, edit: impl Fn(&mut Font)) {
+        let mut out = vec![];
+        for s in &self.spans {
+            let a = s.range.start;
+            let b = s.range.end;
+            push(&mut out, a..b.min(r.start), &s.style);
+            if a < r.end && b > r.start {
+                let mut f = s.style.clone();
+                edit(&mut f);
+                push(&mut out, a.max(r.start)..b.min(r.end), &f)
+            }
+            push(&mut out, a.max(r.end)..b, &s.style)
+        }
+        self.spans = out
+    }
+    pub fn replace(&mut self, r: Range<usize>, text: &str, font: &Font) {
+        let p = self.index(r.start);
+        let q = self.index(r.end);
+        let mut next = self.paras[p].clone();
+        next.page = false;
+        next.image = None;
+        next.font = font.clone();
+        if next.level > 0 {
+            next = Para::default()
+        }
+        let count = text.matches('\n').count();
+        if r.start == self.paragraph(r.start).start && q > p && r.end == self.paragraph(r.end).start
+        {
+            self.paras[p] = self.paras[q].clone();
+        }
+        self.paras
+            .splice(p + 1..q + 1, std::iter::repeat_n(next, count));
+        let mut out = Vec::with_capacity(self.spans.len() + 2);
+        for s in &self.spans {
+            push(&mut out, s.range.start..s.range.end.min(r.start), &s.style)
+        }
+        push(&mut out, r.start..r.start + text.len(), font);
+        for s in &self.spans {
+            if s.range.end > r.end {
+                push(
+                    &mut out,
+                    s.range.start.max(r.end) - r.len() + text.len()
+                        ..s.range.end - r.len() + text.len(),
+                    &s.style,
+                )
+            }
+        }
+        self.spans = out;
+        self.text.replace_range(r.clone(), text);
+        let mut lines = self.text[self.paragraph(r.start).start..].split('\n');
+        for para in &mut self.paras[p..=p + count] {
+            let line = lines.next().unwrap_or("");
+            if !line.contains('\u{fffc}') {
+                para.image = None
+            }
+            if line.is_empty() {
+                para.font = font.clone()
+            }
+        }
+    }
 }
