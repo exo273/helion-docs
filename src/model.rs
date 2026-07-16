@@ -257,4 +257,50 @@ impl Doc {
             }
         }
     }
+    pub fn copy_runs(&mut self, at: usize, src: &Doc, r: Range<usize>) {
+        let mut out = vec![];
+        for s in &self.spans {
+            push(&mut out, s.range.start..s.range.end.min(at), &s.style)
+        }
+        for (range, f) in src.runs(r.clone()) {
+            push(
+                &mut out,
+                at + range.start - r.start..at + range.end - r.start,
+                f,
+            )
+        }
+        for s in &self.spans {
+            push(
+                &mut out,
+                s.range.start.max(at + r.len())..s.range.end,
+                &s.style,
+            )
+        }
+        self.spans = out;
+    }
+    pub fn append(&mut self, s: &str, f: &Font) {
+        let a = self.text.len();
+        self.text.push_str(s);
+        push(&mut self.spans, a..self.text.len(), f)
+    }
+    pub fn words(&self) -> usize {
+        self.text.unicode_words().count()
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn unicode_edit() {
+        let mut d = Doc::default();
+        let f = Font::default();
+        d.replace(0..0, "Día\n🖋️", &f);
+        d.format(0..4, |s| s.bold = true);
+        assert_eq!(d.prev(d.text.len()), 5);
+        d.replace(4..5, " ", &f);
+        assert_eq!(d.paras.len(), 1);
+        assert!(d.font(3).bold);
+        assert!(!d.font(5).bold);
+        assert_eq!(d.text, "Día 🖋️")
+    }
 }
