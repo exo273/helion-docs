@@ -242,4 +242,29 @@ impl Ui {
             }
         }
     }
+    fn dialog(&self, title: &str) -> (gtk::Window, Row) {
+        let w = gtk::Window::builder()
+            .title(title)
+            .transient_for(&self.win)
+            .modal(true)
+            .default_width(365)
+            .build();
+        let body = Row::new(Vertical, 10);
+        body.add_css_class("options");
+        w.set_child(Some(&body));
+        let k = gtk::EventControllerKey::new();
+        let weak = w.downgrade();
+        k.connect_key_pressed(move |_, key, _, _| {
+            if key == gdk::Key::Escape
+                && let Some(w) = weak.upgrade()
+            {
+                w.close();
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
+        });
+        w.add_controller(k);
+        (w, body)
+    }
 }
