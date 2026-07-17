@@ -57,4 +57,189 @@ impl Ui {
             }
         }
     }
+    pub fn ribbon(self: &Rc<Self>, root: &Row) {
+        const TABS: &[(&str, &[&str])] = &[
+            (
+                "Inicio",
+                &[
+                    "Pegar",
+                    "Copiar",
+                    "Cortar",
+                    "|",
+                    "Fuente",
+                    "Tamaño",
+                    "Negrita",
+                    "Cursiva",
+                    "Subrayado",
+                    "Tachado",
+                    "Color",
+                    "Resaltado",
+                    "|",
+                    "Izquierda",
+                    "Centrar",
+                    "Derecha",
+                    "Justificar",
+                    "Viñetas",
+                    "Numeración",
+                    "|",
+                    "Estilos",
+                    "Buscar",
+                ],
+            ),
+            (
+                "Insertar",
+                &[
+                    "Salto de página",
+                    "Tabla",
+                    "Imagen",
+                    "|",
+                    "Encabezado y pie",
+                    "Número de página",
+                    "Fecha",
+                    "Símbolos",
+                ],
+            ),
+            (
+                "Formato",
+                &[
+                    "Estilos",
+                    "Normal",
+                    "Título 1",
+                    "Título 2",
+                    "Título 3",
+                    "|",
+                    "Fuente",
+                    "Tamaño",
+                    "Color",
+                    "Resaltado",
+                    "Quitar resaltado",
+                    "Limpiar formato",
+                ],
+            ),
+            (
+                "Disposición",
+                &[
+                    "Papel",
+                    "Orientación",
+                    "Márgenes",
+                    "Personalizar",
+                    "|",
+                    "Salto de página",
+                    "|",
+                    "Menos sangría",
+                    "Más sangría",
+                    "Interlineado",
+                ],
+            ),
+            (
+                "Tabla",
+                &[
+                    "Tabla",
+                    "Añadir fila",
+                    "Añadir columna",
+                    "Convertir en texto",
+                ],
+            ),
+            (
+                "Revisar",
+                &[
+                    "Buscar",
+                    "Recuento",
+                    "Seleccionar todo",
+                    "|",
+                    "Deshacer",
+                    "Rehacer",
+                ],
+            ),
+            (
+                "Vista",
+                &[
+                    "Páginas",
+                    "Ajustar ancho",
+                    "Página completa",
+                    "100 %",
+                    "Acercar",
+                    "Alejar",
+                    "|",
+                    "Claro",
+                    "Oscuro",
+                    "Sistema",
+                ],
+            ),
+            (
+                "Archivo",
+                &[
+                    "Nuevo",
+                    "Abrir",
+                    "Guardar",
+                    "Guardar como",
+                    "Exportar PDF",
+                    "Imprimir",
+                    "|",
+                    "Recuperar",
+                    "Bienvenida",
+                    "Ayuda",
+                    "Cerrar",
+                ],
+            ),
+        ];
+        let tabs = Row::new(Horizontal, 2);
+        tabs.add_css_class("tabs");
+        root.append(&arrows(&bar_scroll(&tabs)));
+        self.tools.add_css_class("ribbon");
+        let strip = bar_scroll(&self.tools);
+        strip.add_css_class("toolstrip");
+        root.append(&arrows(&strip));
+        let mut first = None;
+        for &(name, actions) in TABS {
+            let t = gtk::ToggleButton::with_label(name);
+            t.add_css_class("flat");
+            t.set_focus_on_click(false);
+            t.set_group(first.as_ref());
+            first.get_or_insert_with(|| t.clone());
+            tabs.append(&t);
+            let weak = Rc::downgrade(self);
+            let scroll = strip.downgrade();
+            t.connect_toggled(move |t| {
+                if t.is_active()
+                    && let Some(u) = weak.upgrade()
+                {
+                    while let Some(w) = u.tools.first_child() {
+                        u.tools.remove(&w)
+                    }
+                    for &key in actions {
+                        if key == "|" {
+                            u.tools.append(&gtk::Separator::new(Vertical));
+                            continue;
+                        }
+                        let icon = match key {
+                            "Pegar" => "edit-paste-symbolic",
+                            "Copiar" => "edit-copy-symbolic",
+                            "Cortar" => "edit-cut-symbolic",
+                            "Negrita" => "format-text-bold-symbolic",
+                            "Cursiva" => "format-text-italic-symbolic",
+                            "Subrayado" => "format-text-underline-symbolic",
+                            "Tachado" => "format-text-strikethrough-symbolic",
+                            "Izquierda" => "format-justify-left-symbolic",
+                            "Derecha" => "format-justify-right-symbolic",
+                            "Centrar" => "format-justify-center-symbolic",
+                            "Justificar" => "format-justify-fill-symbolic",
+                            "Viñetas" => "view-list-bullet-symbolic",
+                            "Numeración" => "view-list-ordered-symbolic",
+                            _ => "",
+                        };
+                        let b = u.action(key, icon);
+                        u.tools.append(&b)
+                    }
+                    u.update_format(&u.e.borrow());
+                    if let Some(s) = scroll.upgrade() {
+                        s.hadjustment().set_value(0.)
+                    }
+                }
+            });
+            if name == "Inicio" {
+                t.set_active(true)
+            }
+        }
+    }
 }
