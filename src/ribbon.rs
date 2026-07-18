@@ -267,4 +267,24 @@ impl Ui {
         w.add_controller(k);
         (w, body)
     }
+    fn apply(
+        self: &Rc<Self>,
+        w: &gtk::Window,
+        body: &Row,
+        f: impl Fn(&Rc<Self>) -> bool + 'static,
+    ) {
+        let weak = w.downgrade();
+        let b = button(self, "Aplicar", "", move |u| {
+            if f(u)
+                && let Some(w) = weak.upgrade()
+            {
+                w.close()
+            }
+        });
+        b.remove_css_class("flat");
+        b.add_css_class("suggested-action");
+        body.append(&b);
+        w.set_default_widget(Some(&b));
+        w.present()
+    }
 }
