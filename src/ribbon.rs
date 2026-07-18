@@ -287,4 +287,128 @@ impl Ui {
         w.set_default_widget(Some(&b));
         w.present()
     }
+    fn paper(self: &Rc<Self>, key: &str) {
+        let (w, body) = self.dialog(key);
+        let p = self.e.borrow().book.paper.clone();
+        if key == "Papel" || key == "Márgenes" || key == "Orientación" {
+            let grid = gtk::Grid::builder()
+                .column_spacing(8)
+                .row_spacing(8)
+                .column_homogeneous(true)
+                .build();
+            let mut choices: Vec<(String, Paper)> = vec![];
+            if key == "Papel" {
+                for &(name, x, y) in PAPERS {
+                    let mut v = p.clone();
+                    (v.w, v.h) = if p.w > p.h {
+                        (pt(y), pt(x))
+                    } else {
+                        (pt(x), pt(y))
+                    };
+                    choices.push((name.into(), v))
+                }
+            } else if key == "Márgenes" {
+                for (n, m) in [
+                    ("Normal", 25.4),
+                    ("Estrecho", 12.7),
+                    ("Moderado", 19.05),
+                    ("Amplio", 32.),
+                ] {
+                    let mut v = p.clone();
+                    v.margins = [pt(m); 4];
+                    choices.push((format!("{n} · {m} mm"), v))
+                }
+            } else {
+                for (n, land) in [("Vertical", false), ("Horizontal", true)] {
+                    let mut v = p.clone();
+                    if (v.w > v.h) != land {
+                        std::mem::swap(&mut v.w, &mut v.h)
+                    }
+                    choices.push((n.into(), v))
+                }
+            }
+            for (i, (name, v)) in choices.into_iter().enumerate() {
+                let weak = w.downgrade();
+                let paper = v.clone();
+                let b = button(self, &name, "", move |u| {
+                    if !paper.valid() {
+                        u.error("Reduce los márgenes primero.");
+                        return;
+                    }
+                    u.change(false, |s| s.doc().paper = paper.clone());
+                    if let Some(w) = weak.upgrade() {
+                        w.close()
+                    }
+                });
+                let col = Row::new(Vertical, 4);
+                let pic = DrawingArea::builder()
+                    .content_width(128)
+                    .content_height(86)
+                    .build();
+                let title = Label::new(Some(&name));
+                title.add_css_class("heading");
+                col.append(&pic);
+                col.append(&title);
+                if key != "Márgenes" {
+                    let dim = Label::new(Some(&format!("{:.1} × {:.1} mm", mm(v.w), mm(v.h))));
+                    dim.add_css_class("caption");
+                    col.append(&dim)
+                }
+                if v.name() == p.name() && (v.w > v.h) == (p.w > p.h) && v.margins == p.margins {
+                    b.add_css_class("chosen")
+                }
+                pic.set_draw_func(move |_, c, a, b| {
+                    let k = 78. / v.w.max(v.h);
+                    let (w, h) = (v.w * k, v.h * k);
+                    c.translate((a as f64 - w) / 2., (b as f64 - h) / 2.);
+                    c.set_source_rgb(1., 1., 1.);
+                    c.rectangle(0., 0., w, h);
+                    let _ = c.fill_preserve();
+                    c.set_source_rgb(0.42, 0.58, 0.84);
+                    c.set_line_width(1.);
+                    let _ = c.stroke();
+                    let [l, t, r, bot] = v.margins.map(|x| x * k);
+                    c.set_source_rgb(0.83, 0.9, 1.);
+                    c.rectangle(l, t, w - l - r, h - t - bot);
+                    let _ = c.fill();
+                    c.set_source_rgb(0.32, 0.5, 0.78);
+                    for i in 0..((h - t - bot) / 5.) as i32 {
+                        c.rectangle(l + 2., t + 2. + 5. * i as f64, (w - l - r - 4.).max(0.), 1.);
+                        let _ = c.fill();
+                    }
+                });
+                b.set_child(Some(&col));
+                b.add_css_class("tile");
+                let cols = if key == "Papel" { 3 } else { 2 };
+                grid.attach(&b, i as i32 % cols, i as i32 / cols, 1, 1)
+            }
+            body.append(&grid);
+            w.present();
+            return;
+        }
+        let [l, t, r, b] = p.margins;
+        let controls = [
+            ("Ancho", p.w),
+            ("Alto", p.h),
+            ("Izquierdo", l),
+            ("Superior", t),
+            ("Derecho", r),
+            ("Inferior", b),
+        ]
+        .map(|(name, x)| spin(&body, &format!("{name} (mm)"), mm(x), 0., 700., 0.1));
+        self.apply(&w, &body, move |u| {
+            let [w, h, l, t, r, b] = std::array::from_fn(|i| pt(controls[i].value()));
+            let p = Paper {
+                w,
+                h,
+                margins: [l, t, r, b],
+            };
+            if !p.valid() {
+                u.error("Revisa el tamaño de la hoja y deja espacio para el texto.");
+                return false;
+            }
+            u.change(false, |s| s.doc().paper = p);
+            true
+        })
+    }
 }
