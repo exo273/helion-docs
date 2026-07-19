@@ -411,4 +411,68 @@ impl Ui {
             true
         })
     }
+    fn search(self: &Rc<Self>) {
+        let (w, b) = self.dialog("Buscar y reemplazar");
+        let q = gtk::Entry::builder()
+            .placeholder_text("Buscar")
+            .activates_default(true)
+            .build();
+        let v = gtk::Entry::builder()
+            .placeholder_text("Reemplazar por")
+            .build();
+        b.append(&q);
+        b.append(&v);
+        let info = label("Se distinguen mayúsculas y minúsculas", "dim-label");
+        b.append(&info);
+        for name in ["Buscar siguiente", "Reemplazar", "Reemplazar todo"] {
+            let (q, v, info) = (q.clone(), v.clone(), info.clone());
+            let button = button(self, name, "", move |u| {
+                let q = q.text().to_string();
+                if q.is_empty() {
+                    return;
+                }
+                let v = v.text().to_string();
+                let e = u.e.borrow();
+                let text = &e.now.doc.text;
+                let r = e.now.selection();
+                if name == "Reemplazar todo" {
+                    let ids = text.match_indices(&q).map(|(i, _)| i).collect::<Vec<_>>();
+                    drop(e);
+                    info.set_text(&format!("{} coincidencias", ids.len()));
+                    u.change(false, |s| {
+                        for i in ids.into_iter().rev() {
+                            s.go(i, false);
+                            s.go(i + q.len(), true);
+                            s.replace(&v)
+                        }
+                    });
+                    return;
+                }
+                if name == "Reemplazar" && text[r.clone()] == q {
+                    drop(e);
+                    u.change(false, |s| s.replace(&v));
+                    return;
+                }
+                let hit = text[r.end..]
+                    .find(&q)
+                    .map(|i| r.end + i)
+                    .or_else(|| text.find(&q));
+                drop(e);
+                if let Some(i) = hit {
+                    u.go(i, false);
+                    u.go(i + q.len(), true);
+                    info.set_text("Coincidencia seleccionada")
+                } else {
+                    info.set_text("Sin resultados")
+                }
+            });
+            if name == "Buscar siguiente" {
+                button.add_css_class("suggested-action");
+                button.remove_css_class("flat");
+                w.set_default_widget(Some(&button))
+            }
+            b.append(&button)
+        }
+        w.present()
+    }
 }
