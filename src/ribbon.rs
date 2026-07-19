@@ -475,4 +475,23 @@ impl Ui {
         }
         w.present()
     }
+    fn color(self: &Rc<Self>, highlight: bool) {
+        let u = self.clone();
+        glib::spawn_future_local(async move {
+            let chooser = gtk::ColorDialog::builder().with_alpha(false).build();
+            if let Ok(v) = chooser.choose_rgba_future(Some(&u.win), None).await {
+                let n = |v: f32| (v * 255.).round() as u32;
+                let c = n(v.red()) << 16 | n(v.green()) << 8 | n(v.blue());
+                u.change(false, |s| {
+                    s.format(|f| {
+                        if highlight {
+                            f.mark = Some(c)
+                        } else {
+                            f.ink = c
+                        }
+                    })
+                })
+            }
+        });
+    }
 }
