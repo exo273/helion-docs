@@ -524,4 +524,285 @@ impl Ui {
             }
         });
     }
+    pub fn command(self: &Rc<Self>, key: &str) {
+        match key {
+            "Nuevo" => {
+                build(&self.app(), Doc::default(), None);
+            }
+            "Bienvenida" => {
+                build(&self.app(), sample::example(), None);
+            }
+            "Abrir" | "Imagen" | "Recuperar" => self.open(key == "Imagen", key == "Recuperar"),
+            "Guardar" | "Guardar como" | "Exportar PDF" => {
+                self.save(key != "Guardar", key == "Exportar PDF", false)
+            }
+            "Cerrar" => self.win.close(),
+            "Imprimir" => self.print(),
+            "Buscar" => self.search(),
+            "Deshacer" | "Rehacer" => {
+                self.e.borrow_mut().history(key == "Rehacer");
+                self.rev.set(self.rev.get() + 1);
+                self.sync(true)
+            }
+            "Pegar" | "Copiar" | "Cortar" => self.clipboard(key),
+            "Seleccionar todo" => {
+                let n = self.e.borrow().now.doc.text.len();
+                self.go(0, false);
+                self.go(n, true)
+            }
+            "Fuente" => self.font(),
+            "Color" | "Resaltado" => self.color(key == "Resaltado"),
+            "Tamaño" => {
+                let (w, b) = self.dialog(key);
+                let size = spin(&b, "Puntos", self.e.borrow().now.font().size, 4., 180., 0.5);
+                self.apply(&w, &b, move |u| {
+                    u.change(false, |s| s.format(|f| f.size = size.value()));
+                    true
+                })
+            }
+            "Negrita" | "Cursiva" | "Subrayado" | "Tachado" | "Quitar resaltado"
+            | "Limpiar formato" => self.change(false, |s| {
+                let v = s.font();
+                s.format(|f| match key {
+                    "Negrita" => f.bold = !v.bold,
+                    "Cursiva" => f.italic = !v.italic,
+                    "Subrayado" => f.underline = !v.underline,
+                    "Tachado" => f.strike = !v.strike,
+                    "Quitar resaltado" => f.mark = None,
+                    _ => *f = Font::default(),
+                })
+            }),
+            "Viñetas" | "Numeración" => self.change(false, |s| {
+                let k = if key == "Viñetas" { 1 } else { 2 };
+                let n = if s.doc.paras[s.doc.index(s.pos)].list == k {
+                    0
+                } else {
+                    k
+                };
+                s.paras(|p| p.list = n)
+            }),
+            "Izquierda" | "Centrar" | "Derecha" | "Justificar" => self.change(false, |s| {
+                s.paras(|p| {
+                    p.align = match key {
+                        "Centrar" => 1,
+                        "Derecha" => 2,
+                        "Justificar" => 3,
+                        _ => 0,
+                    }
+                })
+            }),
+            "Más sangría" | "Menos sangría" => self.change(false, |s| {
+                s.paras(|p| {
+                    p.indent =
+                        (p.indent + if key == "Más sangría" { 18. } else { -18. }).clamp(0., 250.)
+                })
+            }),
+            "Sencillo" | "1,5 líneas" | "Doble" | "1,15 líneas" => self.change(false, |s| {
+                s.paras(|p| {
+                    p.line = match key {
+                        "Sencillo" => 1.,
+                        "Doble" => 2.,
+                        "1,5 líneas" => 1.5,
+                        _ => 1.15,
+                    }
+                })
+            }),
+            "Estilos" | "Interlineado" | "Símbolos" => {
+                let (w, b) = self.dialog(key);
+                let names: &[&str] = match key {
+                    "Estilos" => &["Normal", "Título 1", "Título 2", "Título 3"],
+                    "Interlineado" => &["Sencillo", "1,15 líneas", "1,5 líneas", "Doble"],
+                    _ => &[
+                        "§", "¶", "©", "®", "™", "€", "£", "¥", "±", "≠", "≈", "≤", "≥", "→", "←",
+                        "↔", "✓", "•", "…", "—", "«", "»", "°", "∞",
+                    ],
+                };
+                let grid = gtk::Grid::builder()
+                    .row_spacing(6)
+                    .column_spacing(6)
+                    .column_homogeneous(true)
+                    .build();
+                let cols = if key == "Símbolos" { 6 } else { 1 };
+                for (i, &name) in names.iter().enumerate() {
+                    let weak = w.downgrade();
+                    let btn = button(self, name, "", move |u| {
+                        if cols == 6 {
+                            u.change(false, |s| s.replace(name))
+                        } else {
+                            u.command(name)
+                        }
+                        if let Some(w) = weak.upgrade() {
+                            w.close()
+                        }
+                    });
+                    btn.add_css_class("tile");
+                    if key == "Estilos" && i > 0 {
+                        btn.add_css_class(&format!("title-{i}"))
+                    }
+                    grid.attach(&btn, i as i32 % cols, i as i32 / cols, 1, 1)
+                }
+                b.append(&grid);
+                w.present()
+            }
+            "Normal" | "Título 1" | "Título 2" | "Título 3" => self.change(false, |s| {
+                s.style(match key {
+                    "Título 1" => 1,
+                    "Título 2" => 2,
+                    "Título 3" => 3,
+                    _ => 0,
+                })
+            }),
+            "Salto de página" => self.change(false, |s| s.enter(true)),
+            "Fecha" => {
+                if let Ok(dt) = glib::DateTime::now_local()
+                    && let Ok(t) = dt.format("%d/%m/%Y")
+                {
+                    self.change(false, |s| s.replace(&t))
+                }
+            }
+            "Encabezado y pie" => {
+                let (w, b) = self.dialog(key);
+                let e = self.e.borrow();
+                let d = &e.now.doc;
+                let header = gtk::Entry::builder()
+                    .text(&d.header)
+                    .placeholder_text("Encabezado")
+                    .build();
+                let footer = gtk::Entry::builder()
+                    .text(&d.footer)
+                    .placeholder_text("Pie de página")
+                    .build();
+                let num = gtk::CheckButton::with_label("Número de página");
+                num.set_active(d.number);
+                drop(e);
+                b.append(&header);
+                b.append(&footer);
+                b.append(&num);
+                self.apply(&w, &b, move |u| {
+                    u.change(false, |s| {
+                        let d = s.doc();
+                        d.header = header.text().into();
+                        d.footer = footer.text().into();
+                        d.number = num.is_active()
+                    });
+                    true
+                })
+            }
+            "Número de página" => self.change(false, |s| s.doc().number ^= true),
+            "Tabla" => {
+                let (w, b) = self.dialog("Insertar tabla");
+                let r = spin(&b, "Filas", 3., 1., 80., 1.);
+                let c = spin(&b, "Columnas", 3., 1., 12., 1.);
+                let a = DrawingArea::builder().content_height(120).build();
+                for v in [&r, &c] {
+                    let weak = a.downgrade();
+                    v.connect_value_changed(move |_| {
+                        if let Some(a) = weak.upgrade() {
+                            a.queue_draw()
+                        }
+                    });
+                }
+                let (rr, cc) = (r.clone(), c.clone());
+                a.set_draw_func(move |_, cr, w, h| {
+                    let nx = cc.value_as_int();
+                    let ny = rr.value_as_int().min(10);
+                    let cw = w as f64 / nx as f64;
+                    let ch = h as f64 / ny as f64;
+                    for y in 0..ny {
+                        for x in 0..nx {
+                            cr.set_source_rgba(0.24, 0.52, 0.99, if y == 0 { 0.8 } else { 0.21 });
+                            cr.rectangle(x as f64 * cw + 1., y as f64 * ch + 1., cw - 2., ch - 2.);
+                            let _ = cr.fill();
+                        }
+                    }
+                });
+                b.append(&a);
+                self.apply(&w, &b, move |u| {
+                    let text =
+                        vec!["\t".repeat(c.value_as_int() as usize - 1); r.value_as_int() as usize]
+                            .join("\n");
+                    u.change(false, |s| s.block(&text, |p| p.table = true));
+                    true
+                })
+            }
+            "Añadir fila" | "Añadir columna" | "Convertir en texto" => {
+                let e = self.e.borrow();
+                let d = &e.now.doc;
+                let idx = d.index(e.now.pos);
+                if !d.paras[idx].table {
+                    drop(e);
+                    self.hint.set_text("Coloca el cursor dentro de una tabla.");
+                    return;
+                }
+                let a = d.paras[..idx]
+                    .iter()
+                    .rposition(|p| !p.table)
+                    .map_or(0, |v| v + 1);
+                let z = idx + d.paras[idx..].iter().take_while(|p| p.table).count();
+                let ends: Vec<_> = d
+                    .text
+                    .split('\n')
+                    .scan(0, |k, t| {
+                        *k += t.len() + 1;
+                        Some((*k - 1, t.matches('\t').count()))
+                    })
+                    .collect();
+                drop(e);
+                self.change(false, |s| match key {
+                    "Añadir fila" => {
+                        let (at, n) = ends[idx];
+                        s.go(at, false);
+                        s.replace(&format!("\n{}", "\t".repeat(n)));
+                        s.go(at + 1, false)
+                    }
+                    "Añadir columna" => {
+                        for &(at, _) in ends[a..z].iter().rev() {
+                            s.go(at, false);
+                            s.replace("\t")
+                        }
+                    }
+                    _ => {
+                        for p in &mut s.doc().paras[a..z] {
+                            p.table = false
+                        }
+                    }
+                })
+            }
+            "Papel" | "Márgenes" | "Orientación" | "Personalizar" => self.paper(key),
+            "Páginas" => self.side.set_visible(!self.side.is_visible()),
+            "Acercar" => self.zoom.set_value(self.zoom.value() + 10.),
+            "Alejar" => self.zoom.set_value(self.zoom.value() - 10.),
+            "100 %" => self.zoom.set_value(100.),
+            "Ajustar ancho" | "Página completa" => {
+                let p = self.e.borrow().book.paper.clone();
+                let width = (self.scroll.width() as f64 - 2. * GAP) / p.w;
+                let height = (self.scroll.height() as f64 - 2. * GAP) / p.h;
+                self.zoom.set_value(
+                    75. * if key == "Ajustar ancho" {
+                        width
+                    } else {
+                        height.min(width)
+                    },
+                )
+            }
+            "Claro" | "Oscuro" | "Sistema" => {
+                theme(key);
+                let _ = fs::create_dir_all(data());
+                let _ = fs::write(data().join("theme"), key);
+            }
+            "Ayuda" => self.error(HELP),
+            "Recuento" => {
+                let e = self.e.borrow();
+                let d = &e.now.doc;
+                self.error(&format!(
+                    "{} páginas\n{} párrafos\n{} palabras\n{} caracteres",
+                    e.book.len(),
+                    d.paras.len(),
+                    d.words(),
+                    d.text.chars().count()
+                ))
+            }
+            _ => {}
+        }
+    }
 }
