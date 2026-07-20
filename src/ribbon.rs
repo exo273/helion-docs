@@ -494,4 +494,34 @@ impl Ui {
             }
         });
     }
+    fn font(self: &Rc<Self>) {
+        let u = self.clone();
+        glib::spawn_future_local(async move {
+            let f = u.e.borrow().now.font();
+            let mut desc = gtk::pango::FontDescription::new();
+            desc.set_family(&f.family);
+            if f.bold {
+                desc.set_weight(gtk::pango::Weight::Bold)
+            }
+            if f.italic {
+                desc.set_style(gtk::pango::Style::Italic)
+            }
+            desc.set_size((f.size * 1024.) as i32);
+            if let Ok(v) = gtk::FontDialog::new()
+                .choose_font_future(Some(&u.win), Some(&desc))
+                .await
+            {
+                u.change(false, |s| {
+                    s.format(|f| {
+                        if let Some(family) = v.family() {
+                            f.family = family.into()
+                        }
+                        f.size = (v.size() as f64 / 1024.).clamp(4., 180.);
+                        f.bold = v.weight() >= gtk::pango::Weight::Bold;
+                        f.italic = v.style() != gtk::pango::Style::Normal
+                    })
+                })
+            }
+        });
+    }
 }
