@@ -806,3 +806,14 @@ impl Ui {
         }
     }
 }
+fn spin(b: &Row, name: &str, value: f64, min: f64, max: f64, step: f64) -> gtk::SpinButton {
+    let r = Row::new(Horizontal, 12);
+    let l = label(name, "heading");
+    l.set_hexpand(true);
+    r.append(&l);
+    let s = gtk::SpinButton::with_range(min, max, step);
+    s.set_value(value);
+    r.append(&s);
+    b.append(&r);
+    s
+}
