@@ -847,3 +847,5 @@ fn arrows(scroll: &ScrolledWindow) -> Row {
     adj.connect_value_changed(update);
     row
 }
+
+const HELP: &str = "Ctrl+N   Nuevo documento\nCtrl+O   Abrir DOCX\nCtrl+S   Guardar\nCtrl+Mayús+S   Guardar como\nCtrl+P   Imprimir\nCtrl+Intro   Salto de página\nMayús+Intro   Salto de línea\nCtrl+B / I / U   Negrita, cursiva, subrayado\nCtrl+L / E / R / J   Alineación\nCtrl+1 / 5 / 2   Interlineado\nCtrl+F   Buscar y reemplazar\nCtrl+Z / Y   Deshacer y rehacer\nCtrl+rueda   Zoom\nTab   Siguiente celda de tabla";
