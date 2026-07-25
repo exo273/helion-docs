@@ -56,3 +56,45 @@ fn drawing(i: usize, im: &Image) -> String {
         r#"<w:r><w:drawing><wp:inline><wp:extent cx="{w}" cy="{h}"/><wp:docPr id="{i}" name="Imagen {i}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="{i}" name="Imagen {i}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img{i}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#
     )
 }
+fn paragraph(d: &Doc, i: usize, r: std::ops::Range<usize>) -> String {
+    let p = &d.paras[i];
+    let mut s = String::from("<w:p><w:pPr>");
+    if p.level > 0 {
+        s += &format!(r#"<w:pStyle w:val="Heading{}"/>"#, p.level)
+    }
+    if p.page {
+        s += "<w:pageBreakBefore/>"
+    }
+    if p.list > 0 {
+        s += &format!(
+            r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="{}"/></w:numPr>"#,
+            p.list
+        )
+    }
+    let indent = if p.list > 0 { p.indent + 18. } else { p.indent };
+    let first = if p.list > 0 { -18. } else { p.first };
+    s += &format!(
+        r#"<w:spacing w:before="{}" w:after="{}" w:line="{}" w:lineRule="auto"/><w:ind w:left="{}" w:{}="{}"/><w:jc w:val="{}"/>{}</w:pPr>"#,
+        tw(p.before),
+        tw(p.after),
+        (p.line * 240.).round(),
+        tw(indent),
+        if first < 0. { "hanging" } else { "firstLine" },
+        tw(first.abs()),
+        ["left", "center", "right", "both"][p.align as usize],
+        font(&p.font)
+    );
+    if let Some(im) = &p.image {
+        s += &drawing(i + 1, im)
+    }
+    for (a, f) in d.runs(r) {
+        let text = esc(&d.text[a].replace('\u{fffc}', ""))
+            .replace('\t', "</w:t><w:tab/><w:t xml:space=\"preserve\">")
+            .replace('\u{2028}', "</w:t><w:br/><w:t xml:space=\"preserve\">");
+        s += &format!(
+            r#"<w:r>{}<w:t xml:space="preserve">{text}</w:t></w:r>"#,
+            font(f)
+        )
+    }
+    s + "</w:p>"
+}
