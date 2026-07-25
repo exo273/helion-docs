@@ -98,3 +98,132 @@ fn paragraph(d: &Doc, i: usize, r: std::ops::Range<usize>) -> String {
     }
     s + "</w:p>"
 }
+pub fn encode(d: &Doc) -> Result<Vec<u8>> {
+    let mut z = ZipWriter::new(Cursor::new(vec![]));
+    put(
+        &mut z,
+        "_rels/.rels",
+        rels(&rel("doc", "officeDocument", "word/document.xml")),
+    )?;
+    let mut types = String::from(
+        r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>"#,
+    );
+    let mut links = String::new();
+    let mut body = format!("<w:document {NS}><w:body>");
+    let mut pos = 0;
+    for (i, (p, t)) in d.paras.iter().zip(d.text.split('\n')).enumerate() {
+        if let Some(im) = &p.image {
+            let file = format!("media/{}.png", i + 1);
+            put(&mut z, &format!("word/{file}"), &*im.png)?;
+            links += &rel(&format!("img{}", i + 1), "image", &file)
+        }
+        if p.table {
+            let cells: Vec<_> = t.split('\t').collect();
+            let width =
+                tw(d.paper.w - d.paper.margins[0] - d.paper.margins[2]) / cells.len() as i32;
+            let first = i == 0 || !d.paras[i - 1].table;
+            if first {
+                body += r#"<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>"#;
+                for border in ["top", "left", "bottom", "right", "insideH", "insideV"] {
+                    body += &format!(r#"<w:{border} w:val="single" w:sz="4" w:color="9AAEC8"/>"#)
+                }
+                body += "</w:tblBorders></w:tblPr><w:tblGrid>";
+                body += &format!(r#"<w:gridCol w:w="{width}"/>"#).repeat(cells.len());
+                body += "</w:tblGrid>"
+            }
+            body += "<w:tr>";
+            let mut k = pos;
+            for cell in cells {
+                body += &format!(r#"<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>"#);
+                if first {
+                    body += r#"<w:shd w:fill="E6F0FF"/>"#
+                }
+                body += "</w:tcPr>";
+                body += &paragraph(d, i, k..k + cell.len());
+                body += "</w:tc>";
+                k += cell.len() + 1
+            }
+            body += "</w:tr>";
+            if !d.paras.get(i + 1).is_some_and(|p| p.table) {
+                body += "</w:tbl>"
+            }
+        } else {
+            body += &paragraph(d, i, pos..pos + t.len())
+        }
+        pos += t.len() + 1;
+    }
+    body += "<w:sectPr>";
+    for (part, kind) in [
+        ("document", "document.main"),
+        ("styles", "styles"),
+        ("numbering", "numbering"),
+        ("header", "header"),
+        ("footer", "footer"),
+    ] {
+        if part == "header" && d.header.is_empty()
+            || part == "footer" && d.footer.is_empty() && !d.number
+        {
+            continue;
+        }
+        types += &format!(
+            r#"<Override PartName="/word/{part}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.{kind}+xml"/>"#
+        );
+        if part == "document" {
+            continue;
+        }
+        links += &rel(part, part, &format!("{part}.xml"));
+        if part == "footer" || part == "header" {
+            let footer = part == "footer";
+            let tag = if footer { "ftr" } else { "hdr" };
+            let text = esc(if footer { &d.footer } else { &d.header });
+            let num = if footer && d.number {
+                r#"<w:r><w:tab/></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>"#
+            } else {
+                ""
+            };
+            let tab = tw(d.paper.w - d.paper.margins[0] - d.paper.margins[2]);
+            put(
+                &mut z,
+                &format!("word/{part}.xml"),
+                format!(
+                    r#"<w:{tag} {NS}><w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="{tab}"/></w:tabs></w:pPr><w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t>{text}</w:t></w:r>{num}</w:p></w:{tag}>"#
+                ),
+            )?;
+            body += &format!(r#"<w:{part}Reference w:type="default" r:id="{part}"/>"#);
+        }
+    }
+    let [l, t, r, b] = d.paper.margins.map(tw);
+    body += &format!(
+        r#"<w:pgSz w:w="{}" w:h="{}" w:orient="{}"/><w:pgMar w:top="{t}" w:right="{r}" w:bottom="{b}" w:left="{l}" w:header="{}" w:footer="{}" w:gutter="0"/></w:sectPr></w:body></w:document>"#,
+        tw(d.paper.w),
+        tw(d.paper.h),
+        if d.paper.w > d.paper.h {
+            "landscape"
+        } else {
+            "portrait"
+        },
+        t / 2,
+        b / 2
+    );
+    put(&mut z, "word/document.xml", body)?;
+    let mut styles = format!(
+        r#"<w:styles {NS}><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>"#
+    );
+    for n in 1..=9 {
+        styles += &format!(
+            r#"<w:style w:type="paragraph" w:styleId="Heading{n}"><w:name w:val="heading {n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:outlineLvl w:val="{}"/></w:pPr></w:style>"#,
+            n - 1
+        )
+    }
+    put(&mut z, "word/styles.xml", styles + "</w:styles>")?;
+    put(
+        &mut z,
+        "word/numbering.xml",
+        format!(
+            r#"<w:numbering {NS}><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="2"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num></w:numbering>"#
+        ),
+    )?;
+    put(&mut z, "word/_rels/document.xml.rels", rels(&links))?;
+    put(&mut z, "[Content_Types].xml", types + "</Types>")?;
+    Ok(z.finish().map_err(msg)?.into_inner())
+}
