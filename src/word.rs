@@ -284,3 +284,33 @@ fn readfont(f: &mut Font, n: Node) {
         f.mark = Some(c)
     }
 }
+fn props(p: &mut Para, n: Node) {
+    if child(n, "jc").is_some() {
+        p.align = match val(n, "jc") {
+            "center" => 1,
+            "right" | "end" => 2,
+            "both" | "distribute" => 3,
+            _ => 0,
+        }
+    }
+    if let Some(s) = child(n, "spacing") {
+        p.after = num(att(s, "after"), p.after).clamp(0., 200.);
+        p.before = num(att(s, "before"), p.before).clamp(0., 200.);
+        if att(s, "lineRule") == "auto" || att(s, "lineRule").is_empty() {
+            p.line = (num(att(s, "line"), p.line * 12.) / 12.).clamp(0.8, 4.)
+        }
+    }
+    if let Some(s) = child(n, "ind") {
+        p.indent = num(att(s, "left"), 0.);
+        p.first = num(att(s, "firstLine"), 0.) - num(att(s, "hanging"), 0.)
+    }
+    if let Some(s) = child(n, "rPr") {
+        readfont(&mut p.font, s)
+    }
+    if let Ok(k) = val(n, "outlineLvl").parse::<u8>()
+        && k < 9
+    {
+        p.level = k + 1
+    }
+    p.page |= child(n, "pageBreakBefore").is_some() && on(val(n, "pageBreakBefore"));
+}
