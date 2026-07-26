@@ -227,3 +227,60 @@ pub fn encode(d: &Doc) -> Result<Vec<u8>> {
     put(&mut z, "[Content_Types].xml", types + "</Types>")?;
     Ok(z.finish().map_err(msg)?.into_inner())
 }
+fn child<'a>(n: Node<'a, 'a>, tag: &str) -> Option<Node<'a, 'a>> {
+    n.children().find(|v| v.has_tag_name(tag))
+}
+fn att<'a>(n: Node<'a, 'a>, k: &str) -> &'a str {
+    n.attributes()
+        .find(|a| a.name() == k)
+        .map_or("", |a| a.value())
+}
+fn val<'a>(n: Node<'a, 'a>, k: &str) -> &'a str {
+    child(n, k).map_or("", |v| att(v, "val"))
+}
+fn on(v: &str) -> bool {
+    !matches!(v, "false" | "off" | "none" | "0")
+}
+fn num(v: &str, default: f64) -> f64 {
+    v.parse::<i32>().map_or(default, |n| n as f64 / 20.)
+}
+fn color(v: &str) -> Option<u32> {
+    u32::from_str_radix(v, 16).ok().filter(|n| *n <= 0xffffff)
+}
+fn readfont(f: &mut Font, n: Node) {
+    if let Some(font) = child(n, "rFonts") {
+        let family = att(font, "ascii");
+        if !family.is_empty() {
+            f.family = family.into()
+        }
+    }
+    for (k, v) in [
+        ("b", &mut f.bold),
+        ("i", &mut f.italic),
+        ("u", &mut f.underline),
+        ("strike", &mut f.strike),
+    ] {
+        if child(n, k).is_some() {
+            *v = on(val(n, k))
+        }
+    }
+    if let Ok(sz) = val(n, "sz").parse::<u16>() {
+        f.size = (sz as f64 / 2.).clamp(4., 180.)
+    }
+    if let Some(c) = color(val(n, "color")) {
+        f.ink = c
+    }
+    if let Some(sh) = child(n, "shd") {
+        f.mark = color(att(sh, "fill"))
+    }
+    if let Some(c) = match val(n, "highlight") {
+        "yellow" => Some(0xffff00),
+        "green" => Some(0x00ff00),
+        "cyan" => Some(0x00ffff),
+        "magenta" => Some(0xff00ff),
+        "red" => Some(0xff0000),
+        _ => None,
+    } {
+        f.mark = Some(c)
+    }
+}
