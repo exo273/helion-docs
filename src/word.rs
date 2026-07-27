@@ -326,3 +326,25 @@ fn part(z: &mut ZipArchive<std::fs::File>, path: &str) -> Result<Vec<u8>> {
     }
     Ok(bytes)
 }
+pub fn image(bytes: &[u8], limit: f64) -> Result<Image> {
+    use gtk::gdk_pixbuf::{PixbufLoader, prelude::*};
+    let l = PixbufLoader::new();
+    l.connect_size_prepared(|l, w, h| {
+        if w.max(h) > 2600 {
+            let k = 2600. / w.max(h) as f64;
+            l.set_size(
+                ((w as f64 * k) as i32).max(1),
+                ((h as f64 * k) as i32).max(1),
+            )
+        }
+    });
+    l.write(bytes).map_err(msg)?;
+    l.close().map_err(msg)?;
+    let p = l.pixbuf().ok_or("Imagen no válida")?;
+    let w = (p.width() as f64 * 0.75).min(limit);
+    Ok(Image {
+        png: std::sync::Arc::new(p.save_to_bufferv("png", &[]).map_err(msg)?),
+        w,
+        h: w * p.height() as f64 / p.width() as f64,
+    })
+}
