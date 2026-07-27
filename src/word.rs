@@ -314,3 +314,15 @@ fn props(p: &mut Para, n: Node) {
     }
     p.page |= child(n, "pageBreakBefore").is_some() && on(val(n, "pageBreakBefore"));
 }
+fn part(z: &mut ZipArchive<std::fs::File>, path: &str) -> Result<Vec<u8>> {
+    let mut bytes = vec![];
+    z.by_name(path)
+        .map_err(msg)?
+        .take(32_000_001)
+        .read_to_end(&mut bytes)
+        .map_err(msg)?;
+    if bytes.len() > 32_000_000 {
+        return Err("Parte demasiado grande".into());
+    }
+    Ok(bytes)
+}
