@@ -348,3 +348,210 @@ pub fn image(bytes: &[u8], limit: f64) -> Result<Image> {
         h: w * p.height() as f64 / p.width() as f64,
     })
 }
+pub fn open(path: &Path) -> Result<Doc> {
+    let mut z = ZipArchive::new(std::fs::File::open(path).map_err(msg)?).map_err(msg)?;
+    let mut d = Doc::default();
+    d.paras.clear();
+    let xml = String::from_utf8(part(&mut z, "word/document.xml")?).map_err(msg)?;
+    let doc = Document::parse(&xml).map_err(msg)?;
+    let body = child(doc.root_element(), "body").ok_or("Falta el cuerpo del documento")?;
+    if let Some(sec) = body.descendants().find(|n| n.has_tag_name("sectPr")) {
+        if let Some(sz) = child(sec, "pgSz") {
+            d.paper.w = num(att(sz, "w"), d.paper.w);
+            d.paper.h = num(att(sz, "h"), d.paper.h)
+        }
+        if let Some(m) = child(sec, "pgMar") {
+            d.paper.margins = ["left", "top", "right", "bottom"].map(|k| num(att(m, k), 72.))
+        }
+        if !d.paper.valid() {
+            return Err("Dimensiones o márgenes incompatibles".into());
+        }
+    }
+    let optional = |z: &mut ZipArchive<_>, k: &str| {
+        part(z, k)
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok())
+            .unwrap_or_default()
+    };
+    let relxml = optional(&mut z, "word/_rels/document.xml.rels");
+    let mut rel = HashMap::new();
+    if let Ok(links) = Document::parse(&relxml) {
+        for n in links
+            .root_element()
+            .children()
+            .filter(|n| n.is_element() && att(*n, "TargetMode") != "External")
+        {
+            let path = att(n, "Target");
+            let path = if let Some(relative) = path.strip_prefix('/') {
+                relative.into()
+            } else {
+                format!("word/{path}")
+            };
+            rel.insert(att(n, "Id").to_owned(), path);
+        }
+    }
+    for (key, out) in [
+        ("headerReference", &mut d.header),
+        ("footerReference", &mut d.footer),
+    ] {
+        if let Some(n) = body.descendants().find(|n| n.has_tag_name(key))
+            && let Some(file) = rel.get(att(n, "id"))
+            && let Ok(part) = Document::parse(&optional(&mut z, file))
+        {
+            let mut field = false;
+            for t in part.descendants().filter(Node::is_element) {
+                match t.tag_name().name() {
+                    "fldChar" => field = att(t, "fldCharType") != "end",
+                    "fldSimple" | "instrText" => {
+                        if t.text()
+                            .unwrap_or(att(t, "instr"))
+                            .to_uppercase()
+                            .contains("PAGE")
+                            || att(t, "instr").contains("PAGE")
+                        {
+                            d.number = true
+                        }
+                    }
+                    "t" if !field && !t.ancestors().any(|a| a.has_tag_name("fldSimple")) => {
+                        out.push_str(t.text().unwrap_or(""))
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    let stylesxml = optional(&mut z, "word/styles.xml");
+    let mut styles = HashMap::new();
+    let mut base = Para::default();
+    if let Ok(st) = Document::parse(&stylesxml) {
+        if let Some(v) = st
+            .descendants()
+            .find(|v| v.has_tag_name("rPrDefault"))
+            .and_then(|v| child(v, "rPr"))
+        {
+            readfont(&mut base.font, v)
+        }
+        for s in st
+            .descendants()
+            .filter(|s| s.has_tag_name("style") && att(*s, "type") == "paragraph")
+        {
+            let mut p = styles
+                .get(val(s, "basedOn"))
+                .cloned()
+                .unwrap_or_else(|| base.clone());
+            if let Some(x) = child(s, "pPr") {
+                props(&mut p, x)
+            }
+            if let Some(x) = child(s, "rPr") {
+                readfont(&mut p.font, x)
+            }
+            if att(s, "default") == "1" {
+                base = p.clone()
+            }
+            styles.insert(att(s, "styleId").to_string(), p);
+        }
+    }
+    let mut numbers = HashMap::new();
+    if let Ok(n) = Document::parse(&optional(&mut z, "word/numbering.xml")) {
+        let mut kinds = HashMap::new();
+        for a in n.descendants().filter(|a| a.has_tag_name("abstractNum")) {
+            if let Some(l) = child(a, "lvl") {
+                kinds.insert(
+                    att(a, "abstractNumId"),
+                    if val(l, "numFmt") == "bullet" { 1 } else { 2 },
+                );
+            }
+        }
+        for a in n.descendants().filter(|a| a.has_tag_name("num")) {
+            numbers.insert(
+                att(a, "numId").to_owned(),
+                *kinds.get(val(a, "abstractNumId")).unwrap_or(&1),
+            );
+        }
+    }
+    let mut images = HashMap::new();
+    for node in body.children().flat_map(|n| {
+        n.descendants().filter(move |x| {
+            x.has_tag_name("tr") && n.has_tag_name("tbl") || x == &n && n.has_tag_name("p")
+        })
+    }) {
+        let table = node.has_tag_name("tr");
+        let pr = child(node, "pPr");
+        let mut p = pr
+            .and_then(|v| styles.get(val(v, "pStyle")))
+            .cloned()
+            .unwrap_or_else(|| base.clone());
+        p.table = table;
+        if let Some(s) = pr {
+            props(&mut p, s);
+            if let Some(n) = child(s, "numPr") {
+                let id = val(n, "numId");
+                if id != "0" {
+                    p.list = *numbers.get(id).unwrap_or(&1);
+                    p.indent = (p.indent - 18.).max(0.);
+                    p.first = 0.
+                }
+            }
+        }
+        if !d.paras.is_empty() {
+            d.append("\n", &p.font)
+        }
+        d.paras.push(p.clone());
+        let mut nc = 0;
+        for run in node
+            .descendants()
+            .filter(|n| n.has_tag_name("r") || n.has_tag_name("tc"))
+        {
+            if run.has_tag_name("tc") {
+                if nc > 0 {
+                    d.append("\t", &p.font)
+                }
+                nc += 1;
+                continue;
+            }
+            let mut f = p.font.clone();
+            if let Some(v) = child(run, "rPr") {
+                readfont(&mut f, v)
+            }
+            for x in run.children().filter(Node::is_element) {
+                match x.tag_name().name() {
+                    "t" => d.append(&x.text().unwrap_or("").replace(['\r', '\n', '\0'], " "), &f),
+                    "tab" => d.append(if table { " " } else { "\t" }, &f),
+                    "br" if att(x, "type") == "page" => {
+                        d.append("\n", &f);
+                        let mut next = p.clone();
+                        next.page = true;
+                        next.image = None;
+                        d.paras.push(next)
+                    }
+                    "br" | "cr" => d.append("\u{2028}", &f),
+                    "drawing" => {
+                        if let Some(blip) = x.descendants().find(|n| n.has_tag_name("blip"))
+                            && let Some(path) = rel.get(att(blip, "embed"))
+                        {
+                            if !images.contains_key(path) {
+                                let raw = part(&mut z, path)?;
+                                images.insert(path, image(&raw, d.paper.w - 100.)?);
+                            }
+                            let mut im = images[path].clone();
+                            if let Some(ex) = x.descendants().find(|n| n.has_tag_name("extent")) {
+                                im.w = (num(att(ex, "cx"), im.w * 635.) / 635.).clamp(1., 4000.);
+                                im.h = (num(att(ex, "cy"), im.h * 635.) / 635.).clamp(1., 4000.);
+                            }
+                            d.paras.last_mut().unwrap().image = Some(im);
+                            d.append("\u{fffc}", &f)
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    if d.paras.is_empty() {
+        d.paras.push(Para::default())
+    }
+    if d.paras.len() > 50000 || d.text.len() > 4_000_000 {
+        return Err("Documento demasiado grande para esta versión".into());
+    }
+    Ok(d)
+}
