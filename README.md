@@ -2,7 +2,7 @@
 
 [Hoja de ruta y pruebas por versión](ROADMAP.md) · [Compatibilidad con Word](#compatibilidad-con-word)
 
-Procesador de textos local para Linux. La primera versión usa la cinta compacta, las miniaturas y los temas de Meridian Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
+Procesador de textos local para Linux. La versión 0.2.0 reúne las mejoras de seguridad del guardado y edición de 0.1.1 y 0.2. Usa la cinta compacta, las miniaturas y los temas de Meridian Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
 
 ![Documento de ejemplo en Meridian Docs](editor.png)
 
@@ -26,14 +26,22 @@ Abre **Archivo → Bienvenida** para experimentar con una copia de la [guía edi
 
 Cuando un párrafo llega al margen inferior, continúa en la siguiente página. El cambio de zoom conserva los saltos. Pulsa **Ctrl+Intro** para iniciar un párrafo en otra página o **Mayús+Intro** para saltar de línea. Las miniaturas permiten desplazarse entre hojas.
 
+## Escritura y revisión en 0.2.0
+
+- **F7** abre el corrector local por documento. Elige el idioma, revisa sugerencias, corrige o ignora cada palabra. El diccionario personal se guarda en `~/.local/share/meridian-docs/words/`. Se necesitan diccionarios Hunspell UTF-8. Puedes colocar los pares `.dic` y `.aff` en `~/.local/share/meridian-docs/dictionaries/`. La revisión es manual.
+- **Ctrl+V** admite HTML básico del portapapeles, incluidos negrita, cursiva, subrayado y enlaces. **Ctrl+Mayús+V** usa texto sin formato. Los estilos CSS complejos, RTF e imágenes incrustadas en HTML no se importan.
+- **Ctrl+K** permite añadir o editar un enlace en la selección o bajo el cursor. Vacía la dirección para quitarlo.
+- **↑ y ↓** recuerdan la columna visual. Usa Mayús para extender la selección o arrastra hacia el borde de la ventana para desplazarte entre páginas.
+- **F1** busca atajos por nombre o tecla. La cinta muestra las combinaciones al pasar el puntero.
+
 ## Edición
 
 - **Inicio y Formato** incluyen fuentes, tamaño, color, resaltado, negrita, cursiva, tachado, subrayado, tres niveles de títulos, alineación, viñetas y numeración.
 - **Insertar** añade imágenes, fechas, símbolos, tablas, encabezado, pie y número de página. Usa Tab y Mayús+Tab para recorrer las celdas. En **Tabla** puedes añadir filas o columnas y convertir las celdas en texto tabulado.
 - **Disposición** permite ajustar también la orientación, las sangrías y el interlineado.
-- **Revisar** cuenta palabras y ofrece búsqueda y reemplazo con distinción de mayúsculas. Se puede deshacer el reemplazo global.
+- **Revisar** permite contar palabras, buscar con o sin distinción de mayúsculas y filtrar palabras completas. Selecciona un fragmento antes de abrir Buscar y marca **Solo en la selección inicial** para limitar los cambios. Ctrl+Z revierte el reemplazo conjunto.
 - **Vista** controla las miniaturas, el zoom y la apariencia clara, oscura o del sistema. El papel conserva su fondo blanco.
-- **Archivo** abre DOCX, guarda documentos, exporta PDF e imprime. **Recuperar** permite abrir los borradores guardados cada ocho segundos en el directorio de datos de la aplicación, de forma predeterminada en `~/.local/share/meridian-docs/recovery/`. Al guardar o descartar se elimina la copia temporal de la sesión.
+- **Archivo** abre DOCX, guarda documentos, exporta PDF e imprime. **Recuperar** permite abrir los borradores guardados cada ocho segundos en el directorio de datos de la aplicación, de forma predeterminada en `~/.local/share/meridian-docs/recovery/`. El inicio muestra los borradores pendientes con fecha y extracto. Se conservan al cancelar o fallar el guardado y se eliminan al guardar el documento o descartar los cambios.
 
 ### Teclado
 
@@ -55,19 +63,21 @@ Cuando un párrafo llega al margen inferior, continúa en la siguiente página. 
 
 El formato editable es DOCX. Al abrir un archivo existente, el primer guardado solicita una copia con otro nombre para preservar el original. Los siguientes guardados de esa ventana actualizan la copia. Los formatos binarios DOC y los archivos cifrados quedan fuera de esta versión.
 
-El lector admite un subconjunto de WordprocessingML. Los documentos con múltiples secciones se componen con la primera configuración de papel. Las tablas usan columnas iguales. Las imágenes se tratan como bloques, con una imagen por párrafo. Los objetos flotantes, estilos complejos, hipervínculos, listas multinivel, campos avanzados, notas al pie, comentarios y revisiones pueden simplificarse o perderse. Comprueba el contenido antes de compartirlo. Para conservar la composición visible usa **Exportar PDF**. Word puede ajustar líneas y páginas de otro modo, especialmente cuando sustituye fuentes.
+Si otra ventana tiene el destino abierto, Docs pide otro nombre. Si la copia cambia en disco, permite abrir la versión externa en otra ventana o guardar aparte. Al abrir y al exportar una copia, Docs avisa de los elementos detectados que podrían perderse. La detección es parcial.
+
+El lector admite un subconjunto de WordprocessingML. Los documentos con múltiples secciones se componen con la primera configuración de papel. Las tablas usan columnas iguales. Se admiten varias imágenes en línea por párrafo e hipervínculos de texto. Los objetos flotantes, estilos complejos, listas multinivel, campos avanzados, notas al pie, comentarios y revisiones pueden simplificarse o perderse. Comprueba el contenido antes de compartirlo. Para conservar la composición visible usa **Exportar PDF**. Word puede ajustar líneas y páginas de otro modo, especialmente cuando sustituye fuentes.
 
 Se ha comprobado el intercambio con LibreOffice Writer. Falta la verificación directa en Microsoft Word de escritorio. LibreOffice no se necesita para ejecutar la aplicación.
 
 ## Instalación
 
-En Linux x86-64 con las bibliotecas de GTK4 y libadwaita, descomprime el paquete nativo y ejecuta `./meridian-docs --install` en la carpeta MeridianDocs. Instala el ejecutable en `~/.local/bin` y registra el lanzador en el directorio de aplicaciones del usuario. El instalador utiliza el icono azul del conjunto Meridian.
+En Linux x86-64 con las bibliotecas de GTK4, libadwaita y Hunspell, descomprime el paquete nativo y ejecuta `./meridian-docs --install` en la carpeta MeridianDocs. Instala el ejecutable en `~/.local/bin` y registra el lanzador en el directorio de aplicaciones del usuario. El instalador utiliza el icono azul del conjunto Meridian.
 
-El paquete Flatpak necesita GNOME Platform 51. Instálalo con `flatpak install --user ./Meridian-Docs-0.1.0-Linux-x86_64.flatpak`. Su identificador es `io.github.exo273.MeridianDocs`.
+El paquete Flatpak necesita GNOME Platform 51. Instálalo con `flatpak install --user ./Meridian-Docs-0.2.0-Linux-x86_64.flatpak`. Su identificador es `io.github.exo273.MeridianDocs`.
 
 ## Compilación y pruebas
 
-Se necesitan Rust estable con soporte de la edición 2024, Cargo, pkg-config, GTK 4.12 o posterior, libadwaita 1.5 o posterior, Cairo y Pango. Se recomienda instalar Liberation Serif y Liberation Sans.
+Se necesitan Rust estable con soporte de la edición 2024, Cargo, pkg-config, GTK 4.12 o posterior, libadwaita 1.5 o posterior, Cairo, Pango y Hunspell con sus archivos de desarrollo. Se recomienda instalar Liberation Serif y Liberation Sans.
 
 ```sh
 cargo build --locked
