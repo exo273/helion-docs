@@ -18,31 +18,48 @@ impl Ui {
     }
     pub fn clipboard(self: &Rc<Self>, cmd: &str) {
         let cb = self.area.clipboard();
-        if cmd == "Pegar" {
+        if matches!(cmd, "Pegar" | "Pegar sin formato") {
+            let rich = cmd == "Pegar";
             let copied = CLIP.with_borrow(|v| {
                 v.as_ref()
                     .filter(|(p, _)| cb.content().as_ref() == Some(p))
                     .map(|(_, s)| s.clone())
             });
-            if let Some(s) = copied {
+            if rich && let Some(s) = copied {
                 self.change(false, |st| st.paste(&s));
                 return;
             }
             let u = self.clone();
+            let revision = u.rev.get();
+            let selection = u.e.borrow().now.selection();
             glib::spawn_future_local(async move {
-                if let Ok(Some(s)) = cb.read_text_future().await {
+                let current = || {
+                    u.rev.get() == revision
+                        && u.e.borrow().now.selection() == selection
+                        && u.win.is_sensitive()
+                };
+                if rich
+                    && cb.formats().contain_mime_type("text/html")
+                    && let Some(s) = paste::rich(&cb).await
+                {
+                    if current() {
+                        u.change(false, |st| st.paste(&s));
+                    }
+                } else if let Ok(Some(s)) = cb.read_text_future().await {
                     let s = s.replace("\r\n", "\n").replace('\r', "\n");
                     if s.len() > 2_000_000 {
                         u.error("El texto es demasiado grande.");
                         return;
                     }
-                    u.change(false, |st| st.replace(&s))
-                } else if let Ok(Some(t)) = cb.read_texture_future().await {
+                    if current() {
+                        u.change(false, |st| st.replace(&s))
+                    }
+                } else if rich && let Ok(Some(t)) = cb.read_texture_future().await {
                     let im = word::image(t.save_to_png_bytes().as_ref(), 380.);
-                    if let Ok(im) = im {
-                        u.change(false, |s| {
-                            s.block("\u{fffc}", |p| p.image = Some(im.clone()))
-                        })
+                    if current()
+                        && let Ok(im) = im
+                    {
+                        u.change(false, |s| s.insert_image(im))
                     }
                 }
             });
@@ -91,6 +108,8 @@ impl Ui {
                 K::j => "Justificar",
                 K::c => "Copiar",
                 K::x => "Cortar",
+                K::k => "Enlace",
+                K::v if shift => "Pegar sin formato",
                 K::v => "Pegar",
                 K::Return | K::KP_Enter => "Salto de página",
                 K::a => "Seleccionar todo",
@@ -144,7 +163,12 @@ impl Ui {
                 } else {
                     (idx + 1).min(b.lines.len() - 1)
                 };
-                b.lines[j].at(l.cx(i))
+                let x = self.column.get().unwrap_or_else(|| l.cx(i));
+                let target = b.vertical(d, j, x);
+                drop(e);
+                self.go(target, shift);
+                self.column.set(Some(x));
+                return true;
             }
             K::Page_Up => b.start(e.page().saturating_sub(1)),
             K::Page_Down => b.start((e.page() + 1).min(b.len() - 1)),
@@ -197,6 +221,11 @@ impl Ui {
                 self.change(false, |s| s.replace("\t"));
                 return true;
             }
+            K::F7 => {
+                drop(e);
+                self.command("Ortografía");
+                return true;
+            }
             K::F1 => {
                 drop(e);
                 self.command("Ayuda");
@@ -242,7 +271,7 @@ impl Ui {
             let Some(u) = weak.upgrade() else {
                 return Proceed;
             };
-            if !u.area.has_focus() && !m.contains(M::CONTROL_MASK) {
+            if !u.area.has_focus() && !m.contains(M::CONTROL_MASK) && !matches!(k, K::F1 | K::F7) {
                 return Proceed;
             }
             if u.key(k, m) {
@@ -284,16 +313,40 @@ impl Ui {
             }
         });
         self.area.add_controller(click);
-        let motion = gtk::EventControllerMotion::new();
+        let drag = gtk::GestureDrag::new();
+        let pointer = Rc::new(Cell::new(None::<(f64, f64)>));
+        let pos = pointer.clone();
         let weak = Rc::downgrade(self);
-        motion.connect_motion(move |g, x, y| {
-            if g.current_event_state().contains(M::BUTTON1_MASK)
-                && let Some(u) = weak.upgrade()
+        drag.connect_drag_update(move |g, dx, dy| {
+            if let Some(u) = weak.upgrade()
+                && let Some((x, y)) = g.start_point()
             {
-                u.go(u.hit(x, y), true)
+                let adj = u.scroll.vadjustment();
+                pos.set(Some((x + dx, y + dy - adj.value())));
+                u.go(u.hit(x + dx, y + dy), true);
             }
         });
-        self.area.add_controller(motion);
+        let pos = pointer.clone();
+        drag.connect_drag_end(move |_, _, _| pos.set(None));
+        let pos = pointer.clone();
+        drag.connect_cancel(move |_, _| pos.set(None));
+        self.area.add_controller(drag);
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local(Duration::from_millis(35), move || {
+            let Some(u) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            if let Some((x, y)) = pointer.get() {
+                let adj = u.scroll.vadjustment();
+                let h = adj.page_size();
+                if h > 48. && (y < 20. || y > h - 20.) {
+                    let step = if y < 20. { -16. } else { 16. };
+                    adj.set_value(adj.value() + step);
+                    u.go(u.hit(x, adj.value() + y.clamp(0., h)), true);
+                }
+            }
+            glib::ControlFlow::Continue
+        });
         let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
         let z = self.zoom.clone();
         wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
