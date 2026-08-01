@@ -4,8 +4,11 @@ mod input;
 mod install;
 mod layout;
 mod model;
+mod paste;
+mod review;
 mod ribbon;
 mod sample;
+mod spell;
 mod word;
 use editor::{Editor, State};
 use gtk::{
@@ -42,6 +45,9 @@ struct Ui {
     path: RefCell<Option<PathBuf>>,
     original: Option<PathBuf>,
     backup: PathBuf,
+    recovered: Cell<bool>,
+    stamp: RefCell<Option<String>>,
+    column: Cell<Option<f64>>,
     rev: Cell<u64>,
     blink: Cell<bool>,
     im: gtk::IMMulticontext,
@@ -94,11 +100,13 @@ impl Ui {
         ((self.area.width() as f64 - w * self.scale()) / 2.).max(GAP)
     }
     fn change(self: &Rc<Self>, typing: bool, f: impl FnOnce(&mut State)) {
+        self.column.set(None);
         self.e.borrow_mut().change(typing, f);
         self.rev.set(self.rev.get() + 1);
         self.sync(true)
     }
     fn go(self: &Rc<Self>, i: usize, extend: bool) {
+        self.column.set(None);
         self.e.borrow_mut().go(i, extend);
         self.sync(false)
     }
@@ -143,7 +151,11 @@ impl Ui {
             .set_content_height(((b.paper.h * k + GAP) * b.len() as f64 + GAP).ceil() as i32);
         self.title.set_text(&format!(
             "{}{}    ·    Meridian Docs",
-            if e.dirty() { "●  " } else { "" },
+            if e.dirty() || self.recovered.get() {
+                "●  "
+            } else {
+                ""
+            },
             self.path
                 .borrow()
                 .as_ref()
@@ -240,6 +252,14 @@ impl Ui {
     }
 }
 fn build(app: &adw::Application, doc: Doc, source: Option<PathBuf>) -> Rc<Ui> {
+    build_with_backup(app, doc, source, None)
+}
+fn build_with_backup(
+    app: &adw::Application,
+    doc: Doc,
+    source: Option<PathBuf>,
+    draft: Option<PathBuf>,
+) -> Rc<Ui> {
     let win = ApplicationWindow::builder()
         .application(app)
         .title("Meridian Docs")
@@ -287,10 +307,15 @@ fn build(app: &adw::Application, doc: Doc, source: Option<PathBuf>) -> Rc<Ui> {
         zoom_btn: Button::with_label("100 %"),
         tools: Row::new(Horizontal, 3),
         path: Default::default(),
+        recovered: Cell::new(draft.is_some()),
+        stamp: Default::default(),
+        column: Cell::new(None),
         original: source,
-        backup: data()
-            .join("recovery")
-            .join(format!("{}.docx", glib::uuid_string_random())),
+        backup: draft.unwrap_or_else(|| {
+            data()
+                .join("recovery")
+                .join(format!("{}.docx", glib::uuid_string_random()))
+        }),
         rev: Cell::new(0),
         blink: Cell::new(true),
         im: gtk::IMMulticontext::new(),
@@ -355,6 +380,11 @@ fn build(app: &adw::Application, doc: Doc, source: Option<PathBuf>) -> Rc<Ui> {
     OPEN.with_borrow_mut(|v| v.push(u.clone()));
     win.present();
     u.area.grab_focus();
+    u.notice();
+    thread_local! {static FIRST:Cell<bool>=const{Cell::new(true)}}
+    if FIRST.with(|v| v.replace(false)) {
+        u.drafts();
+    }
     u
 }
 fn main() {
