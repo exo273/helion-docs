@@ -59,6 +59,17 @@ fn typeset(ctx: &p::Context, d: &Doc, r: Range<usize>, para: &Para, w: f64) -> L
             add(p::AttrInt::new_strikethrough(true).into())
         }
     }
+    for (&at, im) in d.images.range(r.clone()) {
+        let k = (w.max(1.) / im.w)
+            .min((d.paper.h - d.paper.margins[1] - d.paper.margins[3] - 24.) / para.line / im.h)
+            .min(1.);
+        let h = (im.h * k * S) as i32;
+        let rect = p::Rectangle::new(0, -h, (im.w * k * S) as i32, h);
+        let mut a: p::Attribute = p::AttrShape::new(&rect, &rect).into();
+        a.set_start_index((at - r.start) as u32);
+        a.set_end_index((at - r.start + 3) as u32);
+        attrs.insert(a);
+    }
     l.set_attributes(Some(&attrs));
     l
 }
@@ -161,6 +172,15 @@ impl Book {
             .partition_point(|l| l.start <= pos)
             .saturating_sub(1)
     }
+    pub fn vertical(&self, d: &Doc, j: usize, x: f64) -> usize {
+        let line = &self.lines[j];
+        let pos = line.at(x);
+        if pos > line.start && self.lines.get(j + 1).is_some_and(|next| next.start == pos) {
+            d.prev(pos)
+        } else {
+            pos
+        }
+    }
     pub fn hit(&self, n: usize, x: f64, y: f64) -> usize {
         let page = &self.pages[n.min(self.len() - 1)];
         page.lines
@@ -241,24 +261,14 @@ impl Book {
                 start += cell.len() + 1;
             }
             let row_h = max_h + 2. * pad;
-            let img = para.image.as_ref().and_then(|im| {
-                let s = cairo::ImageSurface::create_from_png(&mut Cursor::new(&*im.png)).ok()?;
-                let k = (width / im.w).min((limit - top - 24.) / im.h).min(1.);
-                Some((s, im.w * k, im.h * k))
-            });
-            let extra = img.as_ref().map_or(0., |x| x.2);
             let min = if para.table {
                 row_h
             } else {
-                cols[0][0].h + extra + if para.level > 0 { 24. } else { 0. }
+                cols[0][0].h + if para.level > 0 { 24. } else { 0. }
             };
             if y + min > limit && y > top {
                 b.page();
                 y = top
-            }
-            if let Some((s, w, h)) = img {
-                b.art(Art::Picture(s, left + (width - w) / 2., y, w, h));
-                y += h
             }
             if para.list == 2 {
                 count += 1
@@ -333,6 +343,22 @@ impl Book {
                 y += para.after;
             }
             offset += text.len() + 1;
+        }
+        for l in &b.lines {
+            for (&at, im) in d.images.range(l.start..l.end) {
+                if let Ok(pic) = cairo::ImageSurface::create_from_png(&mut Cursor::new(&*im.png)) {
+                    let rect = l._layout.index_to_pos((at - l.base) as i32);
+                    let w = unit(rect.width()).abs();
+                    let h = w * im.h / im.w;
+                    b.pages[l.page].art.push(Art::Picture(
+                        pic,
+                        l.cx(at).min(l.cx(at + 3)),
+                        l.y + l.baseline - h,
+                        w,
+                        h,
+                    ));
+                }
+            }
         }
         b
     }
