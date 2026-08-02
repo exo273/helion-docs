@@ -61,6 +61,7 @@ pub struct Font {
     pub underline: bool,
     pub strike: bool,
     pub ink: u32,
+    pub link: Option<String>,
     pub mark: Option<u32>,
 }
 impl Default for Font {
@@ -73,6 +74,7 @@ impl Default for Font {
             underline: false,
             strike: false,
             ink: 0x16191f,
+            link: None,
             mark: None,
         }
     }
@@ -95,7 +97,7 @@ pub struct Para {
     pub page: bool,
     pub level: u8,
     pub table: bool,
-    pub image: Option<Image>,
+
     pub font: Font,
 }
 impl Default for Para {
@@ -111,7 +113,7 @@ impl Default for Para {
             page: false,
             level: 0,
             table: false,
-            image: None,
+
             font: Font::default(),
         }
     }
@@ -123,6 +125,9 @@ pub struct Span {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Doc {
+    pub images: std::collections::BTreeMap<usize, Image>,
+    pub language: String,
+    pub warnings: Vec<String>,
     pub text: String,
     pub paras: Vec<Para>,
     pub spans: Vec<Span>,
@@ -134,6 +139,9 @@ pub struct Doc {
 impl Default for Doc {
     fn default() -> Self {
         Self {
+            images: Default::default(),
+            language: "es-ES".into(),
+            warnings: vec![],
             text: String::new(),
             paras: vec![Para::default()],
             spans: vec![],
@@ -217,7 +225,7 @@ impl Doc {
         let q = self.index(r.end);
         let mut next = self.paras[p].clone();
         next.page = false;
-        next.image = None;
+
         next.font = font.clone();
         if next.level > 0 {
             next = Para::default()
@@ -245,13 +253,17 @@ impl Doc {
             }
         }
         self.spans = out;
+        // Image anchors are byte positions of object replacement characters.
+        let tail = self.images.split_off(&r.end);
+        self.images.split_off(&r.start);
+        self.images.extend(
+            tail.into_iter()
+                .map(|(at, im)| (at - r.len() + text.len(), im)),
+        );
         self.text.replace_range(r.clone(), text);
         let mut lines = self.text[self.paragraph(r.start).start..].split('\n');
         for para in &mut self.paras[p..=p + count] {
             let line = lines.next().unwrap_or("");
-            if !line.contains('\u{fffc}') {
-                para.image = None
-            }
             if line.is_empty() {
                 para.font = font.clone()
             }
@@ -262,6 +274,11 @@ impl Doc {
         for s in &self.spans {
             push(&mut out, s.range.start..s.range.end.min(at), &s.style)
         }
+        self.images.extend(
+            src.images
+                .range(r.clone())
+                .map(|(&pos, im)| (at + pos - r.start, im.clone())),
+        );
         for (range, f) in src.runs(r.clone()) {
             push(
                 &mut out,
