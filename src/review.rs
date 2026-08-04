@@ -65,3 +65,43 @@ fn matches(text: &str, range: Range<usize>, q: &str, case: bool, whole: bool) ->
     }
     hits
 }
+fn replace_hits(s: &mut State, hits: &[Range<usize>], v: &str) {
+    // Entry fields are single-line. Rebuild the runs once, preserving paragraphs
+    // and shifting the anchors of unmodified pictures along with their text.
+    let Some(first) = hits.first() else { return };
+    let old = &s.doc;
+    let mut out = Doc {
+        paras: old.paras.clone(),
+        paper: old.paper.clone(),
+        header: old.header.clone(),
+        footer: old.footer.clone(),
+        number: old.number,
+        language: old.language.clone(),
+        warnings: old.warnings.clone(),
+        ..Default::default()
+    };
+    let mut start = 0;
+    for r in hits
+        .iter()
+        .cloned()
+        .chain(std::iter::once(old.text.len()..old.text.len()))
+    {
+        let at = out.text.len();
+        out.images.extend(
+            old.images
+                .range(start..r.start)
+                .map(|(&i, im)| (at + (i - start), im.clone())),
+        );
+        for (span, font) in old.runs(start..r.start) {
+            out.append(&old.text[span], font);
+        }
+        if !r.is_empty()
+            && let Some((_, font)) = old.runs(r.clone()).next()
+        {
+            out.append(v, font);
+        }
+        start = r.end;
+    }
+    s.doc = Rc::new(out);
+    s.go(first.start + v.len(), false);
+}
