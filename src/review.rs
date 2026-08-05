@@ -238,4 +238,36 @@ impl Ui {
         w.present();
         q.grab_focus();
     }
+    pub fn shortcuts(self: &Rc<Self>) {
+        let (w, b) = self.dialog("Atajos de teclado");
+        let q = gtk::SearchEntry::new();
+        q.set_placeholder_text(Some("Buscar acción o tecla"));
+        b.append(&q);
+        let list = Row::new(Vertical, 8);
+        let mut rows = vec![];
+        for &(key, shortcut) in KEYS {
+            let row = Row::new(Horizontal, 22);
+            let name = label(key, "body");
+            name.set_hexpand(true);
+            row.append(&name);
+            row.append(&label(shortcut, "dim-label"));
+            list.append(&row);
+            rows.push((format!("{key} {shortcut}").to_lowercase(), row));
+        }
+        q.connect_search_changed(move |q| {
+            let t = q.text().to_lowercase();
+            for (k, r) in &rows {
+                r.set_visible(k.contains(&t))
+            }
+        });
+        b.append(
+            &ScrolledWindow::builder()
+                .min_content_height(340)
+                .min_content_width(385)
+                .child(&list)
+                .build(),
+        );
+        w.present();
+        q.grab_focus();
+    }
 }
