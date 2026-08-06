@@ -270,4 +270,73 @@ impl Ui {
         w.present();
         q.grab_focus();
     }
+    pub fn link(self: &Rc<Self>) {
+        let (w, b) = self.dialog("Editar enlace");
+        let e = self.e.borrow();
+        let mut r = e.now.selection();
+        if r.is_empty()
+            && let Some(span) = e.now.doc.spans.iter().find(|s| {
+                s.range.start <= r.start && s.range.end >= r.start && s.style.link.is_some()
+            })
+        {
+            r = span.range.clone();
+        }
+        let url = e
+            .now
+            .doc
+            .runs(r.clone())
+            .next()
+            .and_then(|(_, f)| f.link.clone())
+            .unwrap_or_default();
+        drop(e);
+        let entry = gtk::Entry::builder()
+            .placeholder_text("https://…")
+            .text(url)
+            .activates_default(true)
+            .build();
+        b.append(&label(
+            "Dirección · deja el campo vacío para quitarla",
+            "dim-label",
+        ));
+        b.append(&entry);
+        self.apply(&w, &b, move |u| {
+            let url = entry.text().trim().to_owned();
+            u.change(false, |s| {
+                let mut range = r.clone();
+                if range.is_empty() {
+                    s.replace(&url);
+                    range.end += url.len();
+                }
+                s.doc().format(range, |f| {
+                    f.link = (!url.is_empty()).then(|| url.clone());
+                    f.underline = f.link.is_some();
+                    if f.underline {
+                        f.ink = 0x215abd
+                    } else if f.ink == 0x215abd {
+                        f.ink = Font::default().ink
+                    }
+                });
+                s.pending = None;
+            });
+            true
+        });
+    }
+}
+#[test]
+fn scoped_unicode_search() {
+    let mut d = Doc::default();
+    d.append("Árbol árboles árbol ÁRBOL", &Font::default());
+    let hits = matches(
+        &d.text,
+        0.."Árbol árboles árbol".len(),
+        "árbol",
+        false,
+        true,
+    );
+    assert_eq!(hits.len(), 2);
+    let mut e = Editor::new(d);
+    e.change(false, |s| replace_hits(s, &hits, "flor"));
+    assert_eq!(e.now.doc.text, "flor árboles flor ÁRBOL");
+    e.history(false);
+    assert_eq!(e.now.doc.text, "Árbol árboles árbol ÁRBOL");
 }
