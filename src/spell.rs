@@ -67,3 +67,79 @@ impl Dictionary {
         result
     }
 }
+fn dictionaries() -> BTreeMap<String, PathBuf> {
+    let mut out = BTreeMap::new();
+    let mut dirs = vec![
+        glib::user_data_dir().join("meridian-docs/dictionaries"),
+        glib::user_data_dir().join("hunspell"),
+        PathBuf::from("/usr/share/hunspell"),
+        PathBuf::from("/usr/share/myspell/dicts"),
+        PathBuf::from("/usr/share/myspell"),
+    ];
+    dirs.extend(
+        fs::read_dir("/opt/onlyoffice/desktopeditors/dictionaries")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path()),
+    );
+    for root in [
+        glib::user_data_dir().join("flatpak"),
+        PathBuf::from("/var/lib/flatpak"),
+    ] {
+        let runtime = root
+            .join("runtime/org.gnome.Platform.Locale")
+            .join(std::env::consts::ARCH);
+        for ver in fs::read_dir(runtime).into_iter().flatten().flatten() {
+            for lang in fs::read_dir(ver.path().join("active/files"))
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                dirs.push(
+                    lang.path()
+                        .join("share")
+                        .join(lang.file_name())
+                        .join("hunspell"),
+                );
+            }
+        }
+    }
+    for dir in dirs {
+        for file in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = file.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("dic") {
+                continue;
+            }
+            let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let code = stem.replace('-', "_");
+            if !code
+                .split('_')
+                .all(|s| (2..=8).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphabetic()))
+                || code.starts_with("hyph_")
+            {
+                continue;
+            }
+            let aff = p.with_extension("aff");
+            if std::io::BufRead::lines(std::io::BufReader::new(match fs::File::open(aff) {
+                Ok(f) => f,
+                Err(_) => continue,
+            }))
+            .take(80)
+            .map_while(std::result::Result::ok)
+            .any(|line| {
+                line.trim_start_matches('\u{feff}')
+                    .split_whitespace()
+                    .take(2)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .eq_ignore_ascii_case("SET UTF-8")
+            }) {
+                out.entry(code).or_insert(p);
+            }
+        }
+    }
+    out
+}
