@@ -231,4 +231,74 @@ impl Ui {
         });
         win.present();
     }
+    fn check_word(self: &Rc<Self>, box_: &Row, state: Rc<RefCell<Review>>) {
+        while let Some(c) = box_.first_child() {
+            box_.remove(&c)
+        }
+        let hit = state.borrow_mut().next(&self.e.borrow().now.doc.text);
+        let Some((start, w)) = hit else {
+            box_.append(&label("Revisión terminada", "heading"));
+            return;
+        };
+        self.go(start, false);
+        self.go(start + w.len(), true);
+        let title = label(&w, "title-3");
+        title.set_max_width_chars(30);
+        title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        box_.append(&title);
+        let values = state.borrow().dict.suggest(&w);
+        let entry = gtk::Entry::builder()
+            .placeholder_text("Escribe una corrección")
+            .text(values.first().map_or(w.as_str(), String::as_str))
+            .build();
+        box_.append(&entry);
+        for value in values {
+            let e = entry.clone();
+            let b = Button::with_label(&value);
+            b.add_css_class("flat");
+            b.connect_clicked(move |_| e.set_text(&value));
+            box_.append(&b);
+        }
+        let actions = Row::new(Horizontal, 4);
+        box_.append(&actions);
+        for name in ["Ignorar", "Añadir al diccionario", "Cambiar"] {
+            let (w, entry, state, parent) =
+                (w.clone(), entry.clone(), state.clone(), box_.downgrade());
+            let action = button(self, name, "", move |u| {
+                let Some(parent) = parent.upgrade() else {
+                    return;
+                };
+                let mut st = state.borrow_mut();
+                if name == "Cambiar" {
+                    let v = entry.text();
+                    u.change(false, |s| s.replace(&v));
+                    st.pos = start + v.len()
+                } else {
+                    if name == "Añadir al diccionario" {
+                        let write = || -> std::io::Result<()> {
+                            fs::create_dir_all(st.path.parent().unwrap())?;
+                            let mut file = fs::OpenOptions::new()
+                                .create(true)
+                                .append(true)
+                                .open(&st.path)?;
+                            writeln!(file, "{w}")
+                        };
+                        if let Err(e) = write() {
+                            u.error(&e.to_string());
+                            return;
+                        }
+                        st.skip.insert(w.clone());
+                    }
+                    st.pos = start + w.len();
+                }
+                drop(st);
+                u.check_word(&parent, state.clone())
+            });
+            if name == "Cambiar" {
+                action.remove_css_class("flat");
+                action.add_css_class("suggested-action")
+            }
+            actions.append(&action);
+        }
+    }
 }
