@@ -143,3 +143,92 @@ fn dictionaries() -> BTreeMap<String, PathBuf> {
     }
     out
 }
+use std::io::Write;
+use unicode_segmentation::UnicodeSegmentation;
+struct Review {
+    dict: Dictionary,
+    skip: HashSet<String>,
+    path: PathBuf,
+    pos: usize,
+}
+impl Review {
+    fn next(&mut self, text: &str) -> Option<(usize, String)> {
+        for (offset, w) in text[self.pos..].unicode_word_indices() {
+            if w.chars().any(char::is_alphabetic) && !self.skip.contains(w) && !self.dict.correct(w)
+            {
+                self.pos += offset;
+                return Some((self.pos, w.into()));
+            }
+        }
+        None
+    }
+}
+impl Ui {
+    pub fn spell(self: &Rc<Self>) {
+        let dicts = dictionaries();
+        if dicts.is_empty() {
+            self.error("Instala un diccionario Hunspell UTF-8, por ejemplo hunspell-es.");
+            return;
+        }
+        let (win, b) = self.dialog("Ortografía");
+        b.append(&label("Idioma del documento", "heading"));
+        let codes = dicts.keys().map(String::as_str).collect::<Vec<_>>();
+        let lang = gtk::DropDown::from_strings(&codes);
+        let current = self.e.borrow().now.doc.language.replace('-', "_");
+        lang.set_selected(
+            codes
+                .iter()
+                .position(|&c| c == current)
+                .or_else(|| {
+                    codes
+                        .iter()
+                        .position(|c| c.split('_').next() == current.split('_').next())
+                })
+                .unwrap_or(0) as u32,
+        );
+        b.append(&lang);
+        let choices = Row::new(Vertical, 6);
+        b.append(&choices);
+        let weak = Rc::downgrade(self);
+        let refresh = move |lang: &gtk::DropDown| {
+            let Some(u) = weak.upgrade() else { return };
+            let Some((code, path)) = dicts.iter().nth(lang.selected() as usize) else {
+                return;
+            };
+            let Some(dict) = Dictionary::open(path) else {
+                u.error("No se pudo abrir el diccionario");
+                return;
+            };
+            let path = data().join("words").join(format!("{code}.txt"));
+            let skip = fs::read_to_string(&path)
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_owned)
+                .collect();
+            u.check_word(
+                &choices,
+                Rc::new(RefCell::new(Review {
+                    dict,
+                    skip,
+                    path,
+                    pos: 0,
+                })),
+            );
+        };
+        refresh(&lang);
+        let weak = Rc::downgrade(self);
+        lang.connect_selected_notify(move |l| {
+            if let Some(u) = weak.upgrade()
+                && let Some(item) = l
+                    .selected_item()
+                    .and_then(|x| x.downcast::<gtk::StringObject>().ok())
+            {
+                u.change(false, |s| {
+                    s.doc().language = item.string().replace('_', "-")
+                });
+            }
+            refresh(l)
+        });
+        win.present();
+    }
+}
