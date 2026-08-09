@@ -112,9 +112,9 @@ fn picture() {
     surf.write_to_png(&mut png).unwrap();
     let im = word::image(&png, 200.).unwrap();
     let mut s = State::default();
-    s.block("\u{fffc}", |p| p.image = Some(im.clone()));
+    s.insert_image(im);
     let v = roundtrip(&s.doc);
-    assert_eq!(v.paras[0].image.as_ref().unwrap().w, 60.);
+    assert_eq!(v.images.values().next().unwrap().w, 60.);
     assert_eq!(Book::new(&v).len(), 1)
 }
 #[test]
@@ -153,4 +153,63 @@ fn rich_clipboard() {
     assert_eq!(s.doc.text, "Inicio Texto con énfasis");
     assert!(!s.doc.font(9).italic);
     assert!(s.doc.font(s.pos).italic)
+}
+
+#[test]
+fn inline_images_edit_and_paste() {
+    let mut s = State::default();
+    s.replace("Á\u{fffc}\u{fffc} fin");
+    for (at, w) in [(2, 80), (5, 120)] {
+        let surf = cairo::ImageSurface::create(cairo::Format::ARgb32, w, 60).unwrap();
+        let mut png = vec![];
+        surf.write_to_png(&mut png).unwrap();
+        s.doc().images.insert(at, word::image(&png, 200.).unwrap());
+    }
+    s.go(5, false);
+    s.enter(false);
+    assert_eq!(s.doc.images[&6].w, 90.);
+    s.go(5, true);
+    s.replace("");
+    s.go(2, false);
+    s.go(8, true);
+    let mut dst = State::default();
+    dst.replace("Hola ");
+    dst.paste(&s);
+    let d = roundtrip(&dst.doc);
+    assert_eq!(d.images.len(), 2);
+    assert_eq!(d.images[&5].w, 60.);
+    assert_eq!(d.images[&8].w, 90.);
+    assert_eq!(d.text, dst.doc.text);
+    let b = Book::new(&d);
+    assert!(b.lines[0].cx(11) - b.lines[0].cx(5) > 145.);
+    assert!(b.pdf(&d).is_ok());
+}
+#[test]
+fn document_language_and_links() {
+    let mut d = Doc {
+        language: "es-CL".into(),
+        ..Default::default()
+    };
+    d.append("Ir a ", &Font::default());
+    d.append(
+        "edición",
+        &Font {
+            bold: true,
+            link: Some("https://example.org/?a=1&b=2".into()),
+            ..Default::default()
+        },
+    );
+    let other = roundtrip(&d);
+    assert_eq!(other.language, d.language);
+    assert_eq!(other.font(7), d.font(7));
+    assert!(other.warnings.is_empty());
+}
+#[test]
+fn preferred_column() {
+    let mut d = Doc::default();
+    d.replace(0..0, "abcdefgh\nx\nabcdefgh", &Font::default());
+    let b = Book::new(&d);
+    let x = b.lines[0].cx(6);
+    assert_eq!(b.vertical(&d, 1, x), 10);
+    assert_eq!(b.vertical(&d, 2, x), 17);
 }
