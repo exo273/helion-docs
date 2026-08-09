@@ -302,3 +302,16 @@ impl Ui {
         }
     }
 }
+#[test]
+fn spanish_when_installed() {
+    let dicts = dictionaries();
+    if let Some(p) = dicts.get("es_ES") {
+        let d = Dictionary::open(p).unwrap();
+        assert!(d.correct("documento"));
+        assert!(!d.correct("documnto"));
+        assert!(d.suggest("documnto").iter().any(|s| s == "documento"));
+    } else {
+        assert!(std::env::var_os("REQUIRE_SPANISH").is_none());
+        eprintln!("Sin diccionario es_ES")
+    }
+}
