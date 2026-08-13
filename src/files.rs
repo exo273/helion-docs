@@ -93,7 +93,7 @@ impl Ui {
                 if image {
                     let w = {
                         let e = u.e.borrow();
-                        let p = &e.book.paper;
+                        let p = &e.now.section().paper;
                         p.w - p.margins[0] - p.margins[2]
                     };
                     let im = fs::read(p)
@@ -256,7 +256,7 @@ impl Ui {
     }
     pub fn print(&self) {
         let e = self.e.borrow();
-        let paper = &e.book.paper;
+        let paper = e.book.paper(0);
         let setup = gtk::PageSetup::new();
         let size = gtk::PaperSize::new_custom(
             "meridian",
@@ -274,9 +274,22 @@ impl Ui {
         let doc = e.now.doc.clone();
         drop(e);
         let book = layout::Book::new(&doc);
+        let papers: Vec<_> = (0..book.len()).map(|i| book.paper(i).clone()).collect();
+        op.connect_request_page_setup(move |_, _, i, setup| {
+            if let Some(p) = papers.get(i as usize) {
+                setup.set_paper_size(&gtk::PaperSize::new_custom(
+                    "meridian",
+                    p.name(),
+                    p.w,
+                    p.h,
+                    gtk::Unit::Points,
+                ));
+            }
+        });
         op.connect_draw_page(move |_, ctx, n| {
             let c = ctx.cairo_context();
-            let k = (ctx.width() / book.paper.w).min(ctx.height() / book.paper.h);
+            let k = (ctx.width() / book.paper(n as usize).w)
+                .min(ctx.height() / book.paper(n as usize).h);
             c.scale(k, k);
             book.paint(&c, &doc, n as usize, 0..0, None)
         });
@@ -563,7 +576,18 @@ fn gtk_recovery() {
     assert_eq!(fs::read(&source).unwrap(), bytes);
     fs::remove_file(source).unwrap();
     assert!(backup.exists());
-    for cmd in ["Buscar", "Enlace", "Ayuda", "Ortografía"] {
+    for cmd in [
+        "Buscar",
+        "Enlace",
+        "Ayuda",
+        "Ortografía",
+        "Sección",
+        "Columnas",
+        "Párrafo",
+        "Encabezado y pie",
+        "Regla",
+        "Marcas ¶",
+    ] {
         u.command(cmd)
     }
     let cb = u.area.clipboard();
