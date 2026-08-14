@@ -25,7 +25,14 @@ fn rgb(n: u32) -> (u16, u16, u16) {
     let v = |i: u32| (((n >> i) & 255) * 257) as u16;
     (v(16), v(8), v(0))
 }
-fn typeset(ctx: &p::Context, d: &Doc, r: Range<usize>, para: &Para, w: f64) -> Layout {
+fn typeset(
+    ctx: &p::Context,
+    d: &Doc,
+    r: Range<usize>,
+    para: &Para,
+    w: f64,
+    paper: &Paper,
+) -> Layout {
     let l = Layout::new(ctx);
     l.set_text(&d.text[r.clone()]);
     l.set_width((w.max(10.) * S) as i32);
@@ -36,6 +43,13 @@ fn typeset(ctx: &p::Context, d: &Doc, r: Range<usize>, para: &Para, w: f64) -> L
         2 => p::Alignment::Right,
         _ => p::Alignment::Left,
     });
+    if !para.tabs.is_empty() {
+        let mut tabs = p::TabArray::new(para.tabs.len() as i32, false);
+        for (i, x) in para.tabs.iter().enumerate() {
+            tabs.set_tab(i as i32, p::TabAlign::Left, (x * S).round() as i32)
+        }
+        l.set_tabs(Some(&tabs));
+    }
     l.set_justify(para.align == 3);
     l.set_font_description(Some(&desc(&para.font)));
     let attrs = p::AttrList::new();
@@ -61,7 +75,7 @@ fn typeset(ctx: &p::Context, d: &Doc, r: Range<usize>, para: &Para, w: f64) -> L
     }
     for (&at, im) in d.images.range(r.clone()) {
         let k = (w.max(1.) / im.w)
-            .min((d.paper.h - d.paper.margins[1] - d.paper.margins[3] - 24.) / para.line / im.h)
+            .min((paper.h - paper.margins[1] - paper.margins[3] - 24.) / para.line / im.h)
             .min(1.);
         let h = (im.h * k * S) as i32;
         let rect = p::Rectangle::new(0, -h, (im.w * k * S) as i32, h);
@@ -114,13 +128,17 @@ enum Art {
 }
 #[derive(Default)]
 struct Page {
+    paper: Paper,
+    band: Band,
+    number: u32,
+    offset: f64,
+    index: usize,
     lines: Vec<usize>,
     art: Vec<Art>,
 }
 pub struct Book {
     pub lines: Vec<Line>,
     pages: Vec<Page>,
-    pub paper: Paper,
 }
 fn context() -> p::Context {
     let ctx = pc::create_context(
@@ -151,8 +169,45 @@ fn label(c: &cairo::Context, t: &str, x: f64, y: f64, w: f64, size: f64, right: 
     pc::show_layout(c, &l)
 }
 impl Book {
-    fn page(&mut self) {
-        self.pages.push(Page::default())
+    fn page(&mut self, sec: &Section, first: bool) {
+        let n = self.pages.last().map_or(1, |p| p.number.saturating_add(1));
+        let number = if first { sec.restart.unwrap_or(n) } else { n };
+        let band = if first && sec.first.is_some() {
+            sec.first.as_ref()
+        } else if number.is_multiple_of(2) {
+            sec.even.as_ref()
+        } else {
+            None
+        };
+        let offset = self.pages.last().map_or(0., |p| p.offset + p.paper.h);
+        self.pages.push(Page {
+            index: self.pages.len(),
+            paper: sec.paper.clone(),
+            band: band.unwrap_or(&sec.normal).clone(),
+            number,
+            offset,
+            ..Default::default()
+        })
+    }
+    pub fn paper(&self, n: usize) -> &Paper {
+        &self.pages[n].paper
+    }
+    pub fn width(&self) -> f64 {
+        self.pages.iter().map(|p| p.paper.w).fold(0., f64::max)
+    }
+    pub fn origin(&self, n: usize, k: f64) -> f64 {
+        self.pages.get(n).map_or_else(
+            || self.pages.last().unwrap().offset + self.pages.last().unwrap().paper.h,
+            |p| p.offset,
+        ) * k
+            + (n + 1) as f64 * crate::GAP
+    }
+    pub fn at_y(&self, y: f64, k: f64) -> usize {
+        self.pages
+            .partition_point(|p| {
+                (p.offset + p.paper.h) * k + crate::GAP <= y - p.index as f64 * crate::GAP
+            })
+            .min(self.len() - 1)
     }
     fn art(&mut self, a: Art) {
         self.pages.last_mut().unwrap().art.push(a)
@@ -199,26 +254,65 @@ impl Book {
     pub fn new(d: &Doc) -> Self {
         let ctx = context();
         let mut b = Self {
-            paper: d.paper.clone(),
             lines: vec![],
             pages: vec![],
         };
-        b.page();
-        let [left, top, right, bottom] = d.paper.margins;
-        let width = d.paper.w - left - right;
-        let limit = d.paper.h - bottom;
+        let mut sec = &d.initial;
+        b.page(sec, true);
+        let mut column = 0;
+        let mut top = sec.paper.margins[1];
         let mut y = top;
+        let mut bottom_used = y;
         let mut offset = 0;
         let mut count = 0;
-        for (i, (para, text)) in d.paras.iter().zip(d.text.split('\n')).enumerate() {
-            if para.page && i > 0 {
-                b.page();
-                y = top
+        let texts: Vec<_> = d.text.split('\n').collect();
+        for (i, (para, &text)) in d.paras.iter().zip(&texts).enumerate() {
+            if let Some(next) = para.section.as_deref() {
+                let shared = next.continuous
+                    && next.paper == sec.paper
+                    && !para.page
+                    && next.restart.is_none();
+                sec = next;
+                column = 0;
+                if shared {
+                    top = bottom_used;
+                } else {
+                    b.page(sec, true);
+                    top = sec.paper.margins[1];
+                }
+                y = top;
+                bottom_used = y;
+            } else if para.page && i > 0 {
+                b.page(sec, false);
+                column = 0;
+                top = sec.paper.margins[1];
+                y = top;
+                bottom_used = y;
+            }
+            let paper = &sec.paper;
+            let left = paper.margins[0];
+            let limit = paper.h - paper.margins[3];
+            let (width, gap) = sec.geometry();
+            let stride = width + gap;
+            // A column following a continuous break starts below all previous columns.
+            macro_rules! advance {
+                () => {{
+                    if column + 1 < sec.columns && top < limit - 12. {
+                        column += 1;
+                    } else {
+                        b.page(sec, false);
+                        column = 0;
+                        top = paper.margins[1];
+                        bottom_used = top;
+                    }
+                    y = top;
+                }};
             }
             if y > top {
-                y += para.before
+                y += para.before;
             }
-            let indent = para.indent.clamp(0., width - 36.) + if para.list > 0 { 18. } else { 0. };
+            let indent = (para.indent + if para.list > 0 { 18. } else { 0. })
+                .clamp(0., (width - 12.).max(0.));
             let mut cols = vec![];
             let mut start = offset;
             let cells: Vec<_> = if para.table {
@@ -230,7 +324,14 @@ impl Book {
             let pad = if para.table { 5. } else { 0. };
             let mut max_h: f64 = 0.;
             for cell in cells {
-                let l = typeset(&ctx, d, start..start + cell.len(), para, cw - 2. * pad);
+                let l = typeset(
+                    &ctx,
+                    d,
+                    start..start + cell.len(),
+                    para,
+                    cw - 2. * pad,
+                    paper,
+                );
                 let mut it = l.iter();
                 let mut col = vec![];
                 let mut height = 0.;
@@ -261,14 +362,48 @@ impl Book {
                 start += cell.len() + 1;
             }
             let row_h = max_h + 2. * pad;
-            let min = if para.table {
+            let mut min = if para.table {
                 row_h
+            } else if para.together || para.level > 0 || (para.widow && cols[0].len() <= 3) {
+                max_h
             } else {
-                cols[0][0].h + if para.level > 0 { 24. } else { 0. }
+                cols[0]
+                    .iter()
+                    .take(if para.widow { 2 } else { 1 })
+                    .map(|l| l.h)
+                    .sum()
             };
-            if y + min > limit && y > top {
-                b.page();
-                y = top
+            if para.keep_next
+                && let Some(next) = d.paras.get(i + 1)
+                && !next.page
+                && next.section.is_none()
+            {
+                let from = offset + text.len() + 1;
+                let next_layout = typeset(
+                    &ctx,
+                    d,
+                    from..from + texts[i + 1].len(),
+                    next,
+                    width - next.indent,
+                    paper,
+                );
+                let mut it = next_layout.iter();
+                let mut required = unit(it.line_extents().1.height()) * next.line;
+                if next.together || next.level > 0 || (next.widow && next_layout.line_count() <= 3)
+                {
+                    while it.next_line() {
+                        required += unit(it.line_extents().1.height()) * next.line;
+                    }
+                } else if next.widow && it.next_line() {
+                    required += unit(it.line_extents().1.height()) * next.line;
+                }
+                min = max_h + para.after + next.before + required;
+            }
+            if top > paper.margins[1] && top + min > limit {
+                column = sec.columns - 1;
+            }
+            if y + min > limit && (y > top || top > paper.margins[1]) {
+                advance!();
             }
             if para.list == 2 {
                 count += 1
@@ -282,66 +417,92 @@ impl Book {
                     } else {
                         format!("{count}.")
                     },
-                    left + indent - 20.,
+                    left + column as f64 * stride + indent - 20.,
                     y,
                     para.font.size,
                 ))
             }
             if para.table {
                 // Keep text offsets ordered by cell, even when one row spans sheets.
-                let first_page = b.len() - 1;
-                let mut heights = vec![0.0f64];
-                for col in cols.iter_mut() {
+                let mut heights = vec![y];
+                for col in &mut cols {
                     let mut segment = 0;
                     let mut yy = y + pad;
                     for line in col {
                         if yy + line.h + pad > limit && yy > top + pad {
                             segment += 1;
                             yy = top + pad;
-                            if segment == heights.len() {
-                                heights.push(0.)
+                            if heights.len() == segment {
+                                heights.push(top);
                             }
                         }
-                        line.page = first_page + segment;
+                        line.page = segment;
                         line.y = yy;
                         yy += line.h;
                         heights[segment] = heights[segment].max(yy + pad);
                     }
                 }
-                for (segment, bottom) in heights.into_iter().enumerate() {
+                let mut positions = vec![];
+                let start_top = top;
+                for (segment, end) in heights.into_iter().enumerate() {
                     if segment > 0 {
-                        b.page();
-                        y = top
+                        advance!();
                     }
+                    let dx = column as f64 * stride;
+                    positions.push((
+                        b.len() - 1,
+                        dx,
+                        if segment == 0 { 0. } else { top - start_top },
+                    ));
+                    let height = if segment == 0 {
+                        end - y
+                    } else {
+                        end - start_top
+                    };
                     for j in 0..cols.len() {
                         b.art(Art::Cell(
-                            left + indent + j as f64 * cw,
+                            left + dx + indent + j as f64 * cw,
                             y,
                             cw,
-                            bottom - y,
+                            height,
                             i == 0 || !d.paras[i - 1].table,
                         ));
                     }
-                    y = bottom;
+                    y += height;
+                    bottom_used = bottom_used.max(y);
                 }
-                for line in cols.into_iter().flatten() {
-                    b.pages[line.page].lines.push(b.lines.len());
+                for mut line in cols.into_iter().flatten() {
+                    let (page, dx, dy) = positions[line.page];
+                    line.page = page;
+                    line.x += dx;
+                    line.y += dy;
+                    b.pages[page].lines.push(b.lines.len());
                     b.lines.push(line);
                 }
             } else {
-                for mut line in cols.into_iter().flatten() {
-                    if y + line.h > limit && y > top {
-                        b.page();
-                        y = top
+                let mut lines = cols.remove(0).into_iter().peekable();
+                let mut placed = 0;
+                while let Some(mut line) = lines.next() {
+                    let stranded = para.widow
+                        && placed >= 2
+                        && lines.len() == 1
+                        && y + line.h + lines.peek().unwrap().h > limit;
+                    if (stranded || y + line.h > limit) && y > top {
+                        advance!();
+                        placed = 0;
                     }
                     line.page = b.len() - 1;
+                    line.x += column as f64 * stride;
                     line.y = y;
                     y += line.h;
+                    placed += 1;
+                    bottom_used = bottom_used.max(y);
                     b.pages[line.page].lines.push(b.lines.len());
                     b.lines.push(line);
                 }
                 y += para.after;
             }
+            bottom_used = bottom_used.max(y);
             offset += text.len() + 1;
         }
         for l in &b.lines {
@@ -365,12 +526,13 @@ impl Book {
     pub fn paint(
         &self,
         c: &cairo::Context,
-        d: &Doc,
+        _d: &Doc,
         n: usize,
         sel: Range<usize>,
         cursor: Option<usize>,
     ) {
-        let p = &self.paper;
+        let p = self.paper(n);
+        let band = &self.pages[n].band;
         let [left, top, right, bot] = p.margins;
         let _ = c.save();
         c.rectangle(0., 0., p.w, p.h);
@@ -379,15 +541,15 @@ impl Book {
         let _ = c.paint();
         let w = p.w - left - right;
         c.set_source_rgb(0.26, 0.31, 0.4);
-        if !d.header.is_empty() {
-            label(c, &d.header, left, (top - 11.) / 2., w, 9., false)
+        if !band.header.is_empty() {
+            label(c, &band.header, left, (top - 11.) / 2., w, 9., false)
         }
         let fy = p.h - (bot + 11.) / 2.;
-        if !d.footer.is_empty() {
-            label(c, &d.footer, left, fy, w - 36., 9., false)
+        if !band.footer.is_empty() {
+            label(c, &band.footer, left, fy, w - 36., 9., false)
         }
-        if d.number {
-            label(c, &(n + 1).to_string(), left, fy, w, 9., true)
+        if band.number {
+            label(c, &self.pages[n].number.to_string(), left, fy, w, 9., true)
         }
         for art in &self.pages[n].art {
             match art {
@@ -446,10 +608,14 @@ impl Book {
         let _ = c.restore();
     }
     pub fn pdf(&self, d: &Doc) -> Result<Vec<u8>> {
-        let surface = cairo::PdfSurface::for_stream(self.paper.w, self.paper.h, Vec::<u8>::new())
-            .map_err(|e| e.to_string())?;
+        let surface =
+            cairo::PdfSurface::for_stream(self.paper(0).w, self.paper(0).h, Vec::<u8>::new())
+                .map_err(|e| e.to_string())?;
         let c = cairo::Context::new(&surface).map_err(|e| e.to_string())?;
         for n in 0..self.len() {
+            surface
+                .set_size(self.paper(n).w, self.paper(n).h)
+                .map_err(|e| e.to_string())?;
             self.paint(&c, d, n, 0..0, None);
             c.show_page().map_err(|e| e.to_string())?
         }
@@ -459,5 +625,62 @@ impl Book {
             .map_err(|e| e.to_string())?
             .downcast::<Vec<u8>>()
             .unwrap())
+    }
+}
+
+impl Book {
+    pub fn guides(&self, c: &cairo::Context, d: &Doc, n: usize, ruler: bool, marks: bool) {
+        if !ruler && !marks {
+            return;
+        }
+        let paper = self.paper(n);
+        let _ = c.save();
+        c.set_source_rgba(0.21, 0.48, 0.84, 0.85);
+        if ruler {
+            c.set_line_width(0.6);
+            let left = paper.margins[0];
+            let width = paper.w - left - paper.margins[2];
+            for i in 0..=(mm(width) / 5.) as usize {
+                let x = left + pt(i as f64 * 5.);
+                c.move_to(x, -2.);
+                c.line_to(x, if i % 2 == 0 { -7. } else { -4. });
+                let _ = c.stroke();
+                if i % 2 == 0 {
+                    label(c, &(i / 2).to_string(), x + 1., -10., 14., 6., false)
+                }
+            }
+        }
+        if marks {
+            for &i in &self.pages[n].lines {
+                let l = &self.lines[i];
+                let y = l.y + l.baseline - 9.;
+                for (at, ch) in d.text[l.start..l.end].char_indices() {
+                    let symbol = match ch {
+                        ' ' => "·",
+                        '\t' => "→",
+                        '\u{2028}' => "↵",
+                        _ => continue,
+                    };
+                    label(c, symbol, l.cx(l.start + at), y, 12., 8., false)
+                }
+                if d.text.as_bytes().get(l.end).is_none_or(|&b| b == 10) {
+                    label(c, "¶", l.cx(l.end) + 1., y, 12., 8., false);
+                }
+                let idx = d.index(l.start);
+                let para = &d.paras[idx];
+                if (para.page || para.section.is_some()) && d.paragraph(l.start).start == l.start {
+                    label(
+                        c,
+                        if para.section.is_some() { "§" } else { "↡" },
+                        l.x - 15.,
+                        y,
+                        12.,
+                        9.,
+                        false,
+                    )
+                }
+            }
+        }
+        let _ = c.restore();
     }
 }
