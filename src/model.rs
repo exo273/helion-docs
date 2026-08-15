@@ -86,7 +86,50 @@ pub struct Image {
     pub h: f64,
 }
 #[derive(Clone, Debug, PartialEq)]
+pub struct Section {
+    pub paper: Paper,
+    pub normal: Band,
+    pub first: Option<Band>,
+    pub even: Option<Band>,
+    pub restart: Option<u32>,
+    pub continuous: bool,
+    pub columns: usize,
+    pub gap: f64,
+}
+impl Default for Section {
+    fn default() -> Self {
+        Self {
+            paper: Paper::default(),
+            normal: Band::default(),
+            first: None,
+            even: None,
+            restart: None,
+            continuous: false,
+            columns: 1,
+            gap: 24.,
+        }
+    }
+}
+impl Section {
+    pub fn geometry(&self) -> (f64, f64) {
+        let w = self.paper.w - self.paper.margins[0] - self.paper.margins[2];
+        let gap = self.gap.clamp(0., (w / self.columns as f64 - 16.).max(0.));
+        ((w + gap) / self.columns as f64 - gap, gap)
+    }
+}
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct Band {
+    pub header: String,
+    pub footer: String,
+    pub number: bool,
+}
+#[derive(Clone, Debug, PartialEq)]
 pub struct Para {
+    pub section: Option<Box<Section>>,
+    pub tabs: Vec<f64>,
+    pub widow: bool,
+    pub together: bool,
+    pub keep_next: bool,
     pub align: u8,
     pub list: u8,
     pub indent: f64,
@@ -103,6 +146,11 @@ pub struct Para {
 impl Default for Para {
     fn default() -> Self {
         Self {
+            section: None,
+            tabs: vec![],
+            widow: true,
+            together: false,
+            keep_next: false,
             align: 0,
             list: 0,
             indent: 0.,
@@ -131,10 +179,7 @@ pub struct Doc {
     pub text: String,
     pub paras: Vec<Para>,
     pub spans: Vec<Span>,
-    pub paper: Paper,
-    pub header: String,
-    pub footer: String,
-    pub number: bool,
+    pub initial: Section,
 }
 impl Default for Doc {
     fn default() -> Self {
@@ -145,10 +190,7 @@ impl Default for Doc {
             text: String::new(),
             paras: vec![Para::default()],
             spans: vec![],
-            paper: Paper::default(),
-            header: String::new(),
-            footer: String::new(),
-            number: false,
+            initial: Section::default(),
         }
     }
 }
@@ -169,6 +211,18 @@ fn push(out: &mut Vec<Span>, range: Range<usize>, style: &Font) {
     }
 }
 impl Doc {
+    pub fn section_index(&self, i: usize) -> usize {
+        self.paras[..=i]
+            .iter()
+            .rposition(|p| p.section.is_some())
+            .unwrap_or(0)
+    }
+    pub fn section(&self, i: usize) -> &Section {
+        self.paras[self.section_index(i)]
+            .section
+            .as_deref()
+            .unwrap_or(&self.initial)
+    }
     pub fn index(&self, i: usize) -> usize {
         self.text[..i].bytes().filter(|b| *b == 10).count()
     }
@@ -225,6 +279,7 @@ impl Doc {
         let q = self.index(r.end);
         let mut next = self.paras[p].clone();
         next.page = false;
+        next.section = None;
 
         next.font = font.clone();
         if next.level > 0 {
@@ -233,7 +288,14 @@ impl Doc {
         let count = text.matches('\n').count();
         if r.start == self.paragraph(r.start).start && q > p && r.end == self.paragraph(r.end).start
         {
+            let prev = self.paras[p].section.take();
             self.paras[p] = self.paras[q].clone();
+            self.paras[p].section = self.paras[p].section.take().or(prev);
+            if p == 0
+                && let Some(sec) = self.paras[p].section.take()
+            {
+                self.initial = *sec;
+            }
         }
         self.paras
             .splice(p + 1..q + 1, std::iter::repeat_n(next, count));
@@ -264,7 +326,7 @@ impl Doc {
         let mut lines = self.text[self.paragraph(r.start).start..].split('\n');
         for para in &mut self.paras[p..=p + count] {
             let line = lines.next().unwrap_or("");
-            if line.is_empty() {
+            if line.is_empty() && count == 0 {
                 para.font = font.clone()
             }
         }
