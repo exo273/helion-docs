@@ -25,6 +25,8 @@ impl Ui {
                 continue;
             };
             let active = match b.widget_name().as_str() {
+                "Regla" => self.ruler.get(),
+                "Marcas ¶" => self.marks.get(),
                 "Negrita" => f.bold,
                 "Cursiva" => f.italic,
                 "Subrayado" => f.underline,
@@ -49,10 +51,10 @@ impl Ui {
                     false
                 }
                 "Papel" => {
-                    b.set_label(&format!("{}  ▾", e.book.paper.name()));
+                    b.set_label(&format!("{}  ▾", e.now.section().paper.name()));
                     false
                 }
-                "Número de página" => e.now.doc.number,
+                "Número de página" => e.now.section().normal.number,
                 _ => false,
             };
             if active {
@@ -125,6 +127,10 @@ impl Ui {
             (
                 "Disposición",
                 &[
+                    "Sección",
+                    "Columnas",
+                    "Párrafo",
+                    "|",
                     "Papel",
                     "Orientación",
                     "Márgenes",
@@ -162,6 +168,8 @@ impl Ui {
             (
                 "Vista",
                 &[
+                    "Regla",
+                    "Marcas ¶",
                     "Páginas",
                     "Ajustar ancho",
                     "Página completa",
@@ -297,7 +305,7 @@ impl Ui {
     }
     fn paper(self: &Rc<Self>, key: &str) {
         let (w, body) = self.dialog(key);
-        let p = self.e.borrow().book.paper.clone();
+        let p = self.e.borrow().now.section().paper.clone();
         if key == "Papel" || key == "Márgenes" || key == "Orientación" {
             let grid = gtk::Grid::builder()
                 .column_spacing(8)
@@ -343,7 +351,7 @@ impl Ui {
                         u.error("Reduce los márgenes primero.");
                         return;
                     }
-                    u.change(false, |s| s.doc().paper = paper.clone());
+                    u.change(false, |s| s.section_mut().paper = paper.clone());
                     if let Some(w) = weak.upgrade() {
                         w.close()
                     }
@@ -415,7 +423,7 @@ impl Ui {
                 u.error("Revisa el tamaño de la hoja y deja espacio para el texto.");
                 return false;
             }
-            u.change(false, |s| s.doc().paper = p);
+            u.change(false, |s| s.section_mut().paper = p);
             true
         })
     }
@@ -604,35 +612,20 @@ impl Ui {
                     self.change(false, |s| s.replace(&t))
                 }
             }
-            "Encabezado y pie" => {
-                let (w, b) = self.dialog(key);
-                let e = self.e.borrow();
-                let d = &e.now.doc;
-                let header = gtk::Entry::builder()
-                    .text(&d.header)
-                    .placeholder_text("Encabezado")
-                    .build();
-                let footer = gtk::Entry::builder()
-                    .text(&d.footer)
-                    .placeholder_text("Pie de página")
-                    .build();
-                let num = gtk::CheckButton::with_label("Número de página");
-                num.set_active(d.number);
-                drop(e);
-                b.append(&header);
-                b.append(&footer);
-                b.append(&num);
-                self.apply(&w, &b, move |u| {
-                    u.change(false, |s| {
-                        let d = s.doc();
-                        d.header = header.text().into();
-                        d.footer = footer.text().into();
-                        d.number = num.is_active()
-                    });
-                    true
-                })
+            "Encabezado y pie" => self.bands(),
+            "Número de página" => self.change(false, |s| s.section_mut().normal.number ^= true),
+            "Sección" => self.sections(),
+            "Columnas" => self.columns(),
+            "Párrafo" => self.paragraph_options(),
+            "Regla" | "Marcas ¶" => {
+                let flag = if key == "Regla" {
+                    &self.ruler
+                } else {
+                    &self.marks
+                };
+                flag.set(!flag.get());
+                self.sync(false);
             }
-            "Número de página" => self.change(false, |s| s.doc().number ^= true),
             "Tabla" => {
                 let (w, b) = self.dialog("Insertar tabla");
                 let r = spin(&b, "Filas", 3., 1., 80., 1.);
@@ -718,7 +711,7 @@ impl Ui {
             "Alejar" => self.zoom.set_value(self.zoom.value() - 10.),
             "100 %" => self.zoom.set_value(100.),
             "Ajustar ancho" | "Página completa" => {
-                let p = self.e.borrow().book.paper.clone();
+                let p = self.e.borrow().now.section().paper.clone();
                 let width = (self.scroll.width() as f64 - 2. * GAP) / p.w;
                 let height = (self.scroll.height() as f64 - 2. * GAP) / p.h;
                 self.zoom.set_value(
@@ -758,6 +751,9 @@ fn spin(b: &Row, name: &str, value: f64, min: f64, max: f64, step: f64) -> gtk::
     l.set_hexpand(true);
     r.append(&l);
     let s = gtk::SpinButton::with_range(min, max, step);
+    if step < 1. {
+        s.set_digits(1);
+    }
     s.set_value(value);
     r.append(&s);
     b.append(&r);
@@ -792,4 +788,232 @@ fn arrows(scroll: &ScrolledWindow) -> Row {
     adj.connect_changed(refresh);
     adj.connect_value_changed(update);
     row
+}
+
+impl Ui {
+    fn sections(self: &Rc<Self>) {
+        let (win, b) = self.dialog("Secciones");
+        b.append(&label("Iniciar una sección en el cursor", "heading"));
+        for (name, continuous) in [("Página siguiente", false), ("Continua · misma hoja", true)] {
+            let weak = win.downgrade();
+            let action = button(self, name, "", move |u| {
+                u.change(false, |s| s.split_section(continuous));
+                if let Some(win) = weak.upgrade() {
+                    win.close()
+                }
+            });
+            action.remove_css_class("flat");
+            b.append(&action);
+        }
+        let e = self.e.borrow();
+        let d = &e.now.doc;
+        let index = d.section_index(d.index(e.now.pos));
+        if index > 0 {
+            b.append(&gtk::Separator::new(Horizontal));
+            b.append(&label("Sección actual", "heading"));
+            let weak = win.downgrade();
+            let join = button(
+                self,
+                "Usar la sección anterior y quitar el salto",
+                "",
+                move |u| {
+                    u.change(false, |s| s.doc().paras[index].section = None);
+                    if let Some(win) = weak.upgrade() {
+                        win.close()
+                    }
+                },
+            );
+            b.append(&join);
+        }
+        let note = label(
+            "Papel, márgenes y orientación se aplican a la sección activa. Si cambian o se reinicia la numeración, la sección empieza en otra hoja.",
+            "dim-label",
+        );
+        note.set_wrap(true);
+        note.set_max_width_chars(42);
+        b.append(&note);
+        win.present()
+    }
+    fn columns(self: &Rc<Self>) {
+        let (win, b) = self.dialog("Columnas de la sección");
+        let sec = self.e.borrow().now.section().clone();
+        let row = Row::new(Horizontal, 8);
+        b.append(&row);
+        let n = spin(&b, "Columnas", sec.columns as f64, 1., 12., 1.);
+        let gap = spin(&b, "Separación (mm)", mm(sec.gap), 0., 100., 0.5);
+        gap.set_digits(1);
+        for count in 1..=3 {
+            let a = DrawingArea::builder()
+                .content_width(80)
+                .content_height(82)
+                .build();
+            a.set_draw_func(move |_, c, w, _| {
+                let step = (w as f64 - 10.) / count as f64;
+                c.set_source_rgb(0.28, 0.56, 0.93);
+                for j in 0..count {
+                    for k in 0..10 {
+                        c.rectangle(7. + step * j as f64, 8. + 7. * k as f64, step - 4., 3.);
+                    }
+                }
+                let _ = c.fill();
+            });
+            let pick = Button::builder()
+                .child(&a)
+                .hexpand(true)
+                .tooltip_text(format!("{count} columnas"))
+                .build();
+            let n = n.clone();
+            pick.connect_clicked(move |_| n.set_value(count as f64));
+            row.append(&pick);
+        }
+        self.apply(&win, &b, move |u| {
+            u.change(false, |s| {
+                let sec = s.section_mut();
+                sec.columns = n.value_as_int() as usize;
+                sec.gap = pt(gap.value());
+                sec.gap = sec.geometry().1;
+            });
+            true
+        });
+    }
+    fn paragraph_options(self: &Rc<Self>) {
+        let (win, b) = self.dialog("Párrafo y paginación");
+        let p = {
+            let e = self.e.borrow();
+            e.now.doc.paras[e.now.doc.index(e.now.pos)].clone()
+        };
+        let indent = spin(&b, "Sangría izquierda (mm)", mm(p.indent), 0., 250., 0.5);
+        let first = spin(&b, "Primera línea (mm)", mm(p.first), -250., 250., 0.5);
+        indent.set_digits(1);
+        first.set_digits(1);
+        b.append(&label(
+            "Usa un valor negativo para sangría francesa.",
+            "dim-label",
+        ));
+        let before = spin(&b, "Espacio anterior (pt)", p.before, 0., 200., 1.);
+        let after = spin(&b, "Espacio posterior (pt)", p.after, 0., 200., 1.);
+        b.append(&label(
+            "Tabuladores izquierdos en mm, separados por espacios",
+            "heading",
+        ));
+        let tabs = gtk::Entry::builder()
+            .text(
+                p.tabs
+                    .iter()
+                    .map(|&x| format!("{:.2}", mm(x)))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            )
+            .placeholder_text("15  35  60")
+            .build();
+        b.append(&tabs);
+        let checks = [
+            ("Evitar líneas viudas y huérfanas", p.widow),
+            ("Mantener las líneas juntas", p.together),
+            ("Mantener con el párrafo siguiente", p.keep_next),
+        ]
+        .map(|(name, v)| {
+            let c = gtk::CheckButton::with_label(name);
+            c.set_active(v);
+            b.append(&c);
+            c
+        });
+        let error = label("", "error");
+        b.append(&error);
+        self.apply(&win, &b, move |u| {
+            let mut stops = vec![];
+            for x in tabs.text().split_whitespace() {
+                match x.replace(',', ".").parse::<f64>() {
+                    Ok(v) if v > 0. && pt(v) < 2000. => stops.push(pt(v)),
+                    _ => {
+                        error.set_text("Introduce distancias válidas en milímetros.");
+                        return false;
+                    }
+                }
+            }
+            stops.sort_by(f64::total_cmp);
+            stops.dedup();
+            u.change(false, |s| {
+                s.paras(|p| {
+                    p.first = pt(first.value());
+                    p.indent = pt(indent.value()).max(-p.first);
+                    p.before = before.value();
+                    p.after = after.value();
+                    p.tabs = stops.clone();
+                    p.widow = checks[0].is_active();
+                    p.together = checks[1].is_active();
+                    p.keep_next = checks[2].is_active();
+                })
+            });
+            true
+        });
+    }
+    fn bands(self: &Rc<Self>) {
+        let (win, b) = self.dialog("Encabezado y pie de la sección");
+        let sec = self.e.borrow().now.section().clone();
+        let mut rows = vec![];
+        for (idx, (name, band)) in [
+            ("General · páginas impares", Some(&sec.normal)),
+            ("Primera página distinta", sec.first.as_ref()),
+            ("Páginas pares distintas", sec.even.as_ref()),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let check = gtk::CheckButton::with_label(name);
+            check.set_active(band.is_some());
+            if idx == 0 {
+                b.append(&label(name, "heading"))
+            } else {
+                b.append(&check)
+            }
+            let band = band.cloned().unwrap_or_default();
+            let row = Row::new(Horizontal, 6);
+            let header = gtk::Entry::builder()
+                .text(band.header)
+                .placeholder_text("Encabezado")
+                .build();
+            let footer = gtk::Entry::builder()
+                .text(band.footer)
+                .placeholder_text("Pie de página")
+                .build();
+            let num = gtk::CheckButton::with_label("Número");
+            num.set_active(band.number);
+            row.append(&header);
+            row.append(&footer);
+            row.append(&num);
+            b.append(&row);
+            check
+                .bind_property("active", &row, "sensitive")
+                .sync_create()
+                .build();
+            rows.push((check, header, footer, num));
+        }
+        let restart = spin(
+            &b,
+            "Iniciar en · 0 para continuar",
+            sec.restart.unwrap_or(0) as f64,
+            0.,
+            99999.,
+            1.,
+        );
+        self.apply(&win, &b, move |u| {
+            let band = |i: usize| {
+                let (check, h, f, n) = &rows[i];
+                check.is_active().then(|| Band {
+                    header: h.text().into(),
+                    footer: f.text().into(),
+                    number: n.is_active(),
+                })
+            };
+            u.change(false, |s| {
+                let sec = s.section_mut();
+                sec.normal = band(0).unwrap();
+                sec.first = band(1);
+                sec.even = band(2);
+                sec.restart = (restart.value_as_int() > 0).then(|| restart.value_as_int() as u32);
+            });
+            true
+        });
+    }
 }
