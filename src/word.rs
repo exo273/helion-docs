@@ -62,14 +62,26 @@ fn paragraph(links: &mut String, d: &Doc, i: usize, r: std::ops::Range<usize>) -
     if p.level > 0 {
         s += &format!(r#"<w:pStyle w:val="Heading{}"/>"#, p.level)
     }
+    s += &format!(
+        r#"<w:keepNext w:val="{}"/><w:keepLines w:val="{}"/>"#,
+        p.keep_next, p.together
+    );
     if p.page {
         s += "<w:pageBreakBefore/>"
     }
+    s += &format!(r#"<w:widowControl w:val="{}"/>"#, p.widow);
     if p.list > 0 {
         s += &format!(
             r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="{}"/></w:numPr>"#,
             p.list
         )
+    }
+    if !p.tabs.is_empty() {
+        s += "<w:tabs>";
+        for &x in &p.tabs {
+            s += &format!(r#"<w:tab w:val="left" w:pos="{}"/>"#, tw(x));
+        }
+        s += "</w:tabs>";
     }
     let indent = if p.list > 0 { p.indent + 18. } else { p.indent };
     let first = if p.list > 0 { -18. } else { p.first };
@@ -142,12 +154,107 @@ pub fn encode(d: &Doc) -> Result<Vec<u8>> {
         put(&mut z, &format!("word/{file}"), &*im.png)?;
         links += &rel(&format!("img{}", i + 1), "image", &file);
     }
+    let configs = std::iter::once(&d.initial)
+        .chain(d.paras.iter().filter_map(|p| p.section.as_deref()))
+        .collect::<Vec<_>>();
+    let even = configs.iter().any(|s| s.even.is_some());
+    let mut sections = vec![];
+    let mut section_id = 0;
+    let mut register = |name: &str, kind: &str| {
+        types += &format!(
+            r#"<Override PartName="/word/{name}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.{kind}+xml"/>"#
+        );
+        if name != "document" {
+            links += &rel(name, kind, &format!("{name}.xml"));
+        }
+    };
+    for (name, kind) in [
+        ("document", "document.main"),
+        ("styles", "styles"),
+        ("numbering", "numbering"),
+        ("settings", "settings"),
+    ] {
+        register(name, kind)
+    }
+    let toggle = if even { "<w:evenAndOddHeaders/>" } else { "" };
+    put(
+        &mut z,
+        "word/settings.xml",
+        format!("<w:settings {NS}>{toggle}</w:settings>"),
+    )?;
+    for (i, sec) in configs.iter().enumerate() {
+        let mut xml = String::from("<w:sectPr>");
+        let paper = &sec.paper;
+        let [l, t, r, b] = paper.margins.map(tw);
+        for (kind, tag) in [("header", "hdr"), ("footer", "ftr")] {
+            for (mode, band) in [
+                ("default", Some(&sec.normal)),
+                ("first", sec.first.as_ref()),
+                (
+                    "even",
+                    even.then_some(sec.even.as_ref().unwrap_or(&sec.normal)),
+                ),
+            ] {
+                let Some(band) = band else { continue };
+                let name = format!("{kind}{i}{mode}");
+                let footer = kind == "footer";
+                let text = esc(if footer { &band.footer } else { &band.header });
+                let num = if footer && band.number {
+                    r#"<w:r><w:tab/></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>"#
+                } else {
+                    ""
+                };
+                let tab = tw(paper.w) - l - r;
+                register(&name, kind);
+                put(
+                    &mut z,
+                    &format!("word/{name}.xml"),
+                    format!(
+                        r#"<w:{tag} {NS}><w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="{tab}"/></w:tabs></w:pPr><w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>{num}</w:p></w:{tag}>"#
+                    ),
+                )?;
+                xml += &format!(r#"<w:{kind}Reference w:type="{mode}" r:id="{name}"/>"#);
+            }
+        }
+        xml += &format!(
+            r#"<w:type w:val="{}"/><w:pgSz w:w="{}" w:h="{}" w:orient="{}"/><w:pgMar w:top="{t}" w:right="{r}" w:bottom="{b}" w:left="{l}" w:header="{}" w:footer="{}" w:gutter="0"/>"#,
+            if sec.continuous {
+                "continuous"
+            } else {
+                "nextPage"
+            },
+            tw(paper.w),
+            tw(paper.h),
+            if paper.w > paper.h {
+                "landscape"
+            } else {
+                "portrait"
+            },
+            t / 2,
+            b / 2
+        );
+        if let Some(n) = sec.restart {
+            xml += &format!(r#"<w:pgNumType w:start="{n}"/>"#);
+        }
+        xml += &format!(
+            r#"<w:cols w:num="{}" w:space="{}"/>"#,
+            sec.columns,
+            tw(sec.geometry().1)
+        );
+        if sec.first.is_some() {
+            xml += "<w:titlePg/>"
+        }
+        sections.push(xml + "</w:sectPr>");
+    }
     for (i, (p, t)) in d.paras.iter().zip(d.text.split('\n')).enumerate() {
+        let ends = d
+            .paras
+            .get(i + 1)
+            .is_some_and(|next| next.section.is_some());
         if p.table {
             let cells: Vec<_> = t.split('\t').collect();
-            let width =
-                tw(d.paper.w - d.paper.margins[0] - d.paper.margins[2]) / cells.len() as i32;
-            let first = i == 0 || !d.paras[i - 1].table;
+            let width = tw(configs[section_id].geometry().0) / cells.len() as i32;
+            let first = i == 0 || p.section.is_some() || !d.paras[i - 1].table;
             if first {
                 body += r#"<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>"#;
                 for border in ["top", "left", "bottom", "right", "insideH", "insideV"] {
@@ -170,67 +277,29 @@ pub fn encode(d: &Doc) -> Result<Vec<u8>> {
                 k += cell.len() + 1
             }
             body += "</w:tr>";
-            if !d.paras.get(i + 1).is_some_and(|p| p.table) {
-                body += "</w:tbl>"
+            if ends || !d.paras.get(i + 1).is_some_and(|p| p.table) {
+                body += "</w:tbl>";
+                if ends {
+                    body += &format!(
+                        r#"<w:p><w:pPr><w:pStyle w:val="MeridianSectionBreak"/>{}</w:pPr></w:p>"#,
+                        sections[section_id]
+                    );
+                }
             }
         } else {
-            body += &paragraph(&mut links, d, i, pos..pos + t.len())
+            let mut xml = paragraph(&mut links, d, i, pos..pos + t.len());
+            if ends {
+                xml.insert_str(xml.find("</w:pPr>").unwrap(), &sections[section_id]);
+            }
+            body += &xml;
+        }
+        if ends {
+            section_id += 1;
         }
         pos += t.len() + 1;
     }
-    body += "<w:sectPr>";
-    for (part, kind) in [
-        ("document", "document.main"),
-        ("styles", "styles"),
-        ("numbering", "numbering"),
-        ("header", "header"),
-        ("footer", "footer"),
-    ] {
-        if part == "header" && d.header.is_empty()
-            || part == "footer" && d.footer.is_empty() && !d.number
-        {
-            continue;
-        }
-        types += &format!(
-            r#"<Override PartName="/word/{part}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.{kind}+xml"/>"#
-        );
-        if part == "document" {
-            continue;
-        }
-        links += &rel(part, part, &format!("{part}.xml"));
-        if part == "footer" || part == "header" {
-            let footer = part == "footer";
-            let tag = if footer { "ftr" } else { "hdr" };
-            let text = esc(if footer { &d.footer } else { &d.header });
-            let num = if footer && d.number {
-                r#"<w:r><w:tab/></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>"#
-            } else {
-                ""
-            };
-            let tab = tw(d.paper.w - d.paper.margins[0] - d.paper.margins[2]);
-            put(
-                &mut z,
-                &format!("word/{part}.xml"),
-                format!(
-                    r#"<w:{tag} {NS}><w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="{tab}"/></w:tabs></w:pPr><w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t>{text}</w:t></w:r>{num}</w:p></w:{tag}>"#
-                ),
-            )?;
-            body += &format!(r#"<w:{part}Reference w:type="default" r:id="{part}"/>"#);
-        }
-    }
-    let [l, t, r, b] = d.paper.margins.map(tw);
-    body += &format!(
-        r#"<w:pgSz w:w="{}" w:h="{}" w:orient="{}"/><w:pgMar w:top="{t}" w:right="{r}" w:bottom="{b}" w:left="{l}" w:header="{}" w:footer="{}" w:gutter="0"/></w:sectPr></w:body></w:document>"#,
-        tw(d.paper.w),
-        tw(d.paper.h),
-        if d.paper.w > d.paper.h {
-            "landscape"
-        } else {
-            "portrait"
-        },
-        t / 2,
-        b / 2
-    );
+    body += &sections[section_id];
+    body += "</w:body></w:document>";
     put(&mut z, "word/document.xml", body)?;
     let mut styles = format!(
         r#"<w:styles {NS}><w:docDefaults><w:rPrDefault><w:rPr><w:lang w:val="{}"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>"#,
@@ -312,6 +381,25 @@ fn readfont(f: &mut Font, n: Node) {
     }
 }
 fn props(p: &mut Para, n: Node) {
+    for (tag, target) in [
+        ("keepLines", &mut p.together),
+        ("keepNext", &mut p.keep_next),
+        ("widowControl", &mut p.widow),
+    ] {
+        if child(n, tag).is_some() {
+            *target = on(val(n, tag));
+        }
+    }
+    if let Some(tabs) = child(n, "tabs") {
+        p.tabs = tabs
+            .children()
+            .filter(|t| t.has_tag_name("tab") && att(*t, "val") != "clear")
+            .map(|t| num(att(t, "pos"), 0.))
+            .filter(|v| *v > 0. && *v < 2000.)
+            .collect();
+        p.tabs.sort_by(f64::total_cmp);
+        p.tabs.dedup();
+    }
     if child(n, "jc").is_some() {
         p.align = match val(n, "jc") {
             "center" => 1,
@@ -383,18 +471,6 @@ pub fn open(path: &Path) -> Result<Doc> {
     let doc = Document::parse(&xml).map_err(msg)?;
     let body = child(doc.root_element(), "body").ok_or("Falta el cuerpo del documento")?;
     d.warnings = limitations(body);
-    if let Some(sec) = body.descendants().find(|n| n.has_tag_name("sectPr")) {
-        if let Some(sz) = child(sec, "pgSz") {
-            d.paper.w = num(att(sz, "w"), d.paper.w);
-            d.paper.h = num(att(sz, "h"), d.paper.h)
-        }
-        if let Some(m) = child(sec, "pgMar") {
-            d.paper.margins = ["left", "top", "right", "bottom"].map(|k| num(att(m, k), 72.))
-        }
-        if !d.paper.valid() {
-            return Err("Dimensiones o márgenes incompatibles".into());
-        }
-    }
     let optional = |z: &mut ZipArchive<_>, k: &str| {
         part(z, k)
             .ok()
@@ -422,36 +498,106 @@ pub fn open(path: &Path) -> Result<Doc> {
             rel.insert(att(n, "Id").to_owned(), path);
         }
     }
-    for (key, out) in [
-        ("headerReference", &mut d.header),
-        ("footerReference", &mut d.footer),
-    ] {
-        if let Some(n) = body.descendants().find(|n| n.has_tag_name(key))
-            && let Some(file) = rel.get(att(n, "id"))
-            && let Ok(part) = Document::parse(&optional(&mut z, file))
+    let even = Document::parse(&optional(&mut z, "word/settings.xml")).is_ok_and(|s| {
+        s.descendants()
+            .any(|n| n.has_tag_name("evenAndOddHeaders") && on(att(n, "val")))
+    });
+    let mut sections = Vec::new();
+    let mut sec = Section::default();
+    let mut modes = [Band::default(), Band::default(), Band::default()];
+    for n in body.children().filter_map(|n| {
+        if n.has_tag_name("sectPr") {
+            Some(n)
+        } else {
+            child(n, "pPr").and_then(|p| child(p, "sectPr"))
+        }
+    }) {
+        if let Some(sz) = child(n, "pgSz") {
+            sec.paper.w = num(att(sz, "w"), sec.paper.w);
+            sec.paper.h = num(att(sz, "h"), sec.paper.h);
+        }
+        if let Some(m) = child(n, "pgMar") {
+            sec.paper.margins = ["left", "top", "right", "bottom"].map(|k| num(att(m, k), 72.));
+        }
+        if !sec.paper.valid() {
+            return Err("Dimensiones o márgenes incompatibles".into());
+        }
+        sec.continuous = val(n, "type") == "continuous";
+        sec.restart = child(n, "pgNumType").and_then(|p| att(p, "start").parse().ok());
+        sec.columns = 1;
+        sec.gap = 24.;
+        if let Some(cols) = child(n, "cols") {
+            let num_cols = att(cols, "num").parse::<usize>().unwrap_or(1);
+            if num_cols > 12 || att(cols, "equalWidth") == "0" {
+                d.warnings
+                    .push("Columnas de ancho desigual o más de 12 columnas".into());
+            }
+            sec.columns = num_cols.clamp(1, 12);
+            sec.gap = num(att(cols, "space"), 24.).clamp(0., 500.);
+        }
+        for reference in n
+            .children()
+            .filter(|v| v.has_tag_name("headerReference") || v.has_tag_name("footerReference"))
         {
+            let mode = match att(reference, "type") {
+                "first" => 1,
+                "even" => 2,
+                _ => 0,
+            };
+            let band = &mut modes[mode];
+            let footer = reference.has_tag_name("footerReference");
+            let target = if footer {
+                band.number = false;
+                &mut band.footer
+            } else {
+                &mut band.header
+            };
+            target.clear();
+            let Some(path) = rel.get(att(reference, "id")) else {
+                continue;
+            };
+            let raw = optional(&mut z, path);
+            let Ok(part) = Document::parse(&raw) else {
+                continue;
+            };
             let mut field = false;
             for t in part.descendants().filter(Node::is_element) {
                 match t.tag_name().name() {
                     "fldChar" => field = att(t, "fldCharType") != "end",
                     "fldSimple" | "instrText" => {
-                        if t.text()
-                            .unwrap_or(att(t, "instr"))
-                            .to_uppercase()
-                            .contains("PAGE")
-                            || att(t, "instr").contains("PAGE")
+                        let code = t
+                            .attribute((
+                                "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+                                "instr",
+                            ))
+                            .unwrap_or(t.text().unwrap_or(""));
+                        if code
+                            .split_whitespace()
+                            .next()
+                            .is_some_and(|s| s.eq_ignore_ascii_case("PAGE"))
                         {
-                            d.number = true
+                            band.number = true;
+                        } else {
+                            d.warnings.push("Campos de encabezado o pie".into());
                         }
                     }
                     "t" if !field && !t.ancestors().any(|a| a.has_tag_name("fldSimple")) => {
-                        out.push_str(t.text().unwrap_or(""))
+                        target.push_str(t.text().unwrap_or(""))
                     }
+                    "drawing" | "pict" => d.warnings.push("Imagen en encabezado o pie".into()),
                     _ => {}
                 }
             }
         }
+        sec.normal = modes[0].clone();
+        sec.first =
+            (child(n, "titlePg").is_some() && on(val(n, "titlePg"))).then(|| modes[1].clone());
+        sec.even = even.then(|| modes[2].clone());
+        sections.push(sec.clone());
     }
+    let mut sections = sections.into_iter();
+    d.initial = sections.next().unwrap_or_default();
+    let mut new_section = false;
     let stylesxml = optional(&mut z, "word/styles.xml");
     let mut styles = HashMap::new();
     let mut base = Para::default();
@@ -512,6 +658,13 @@ pub fn open(path: &Path) -> Result<Doc> {
     }) {
         let table = node.has_tag_name("tr");
         let pr = child(node, "pPr");
+        if pr.is_some_and(|v| {
+            val(v, "pStyle") == "MeridianSectionBreak" && child(v, "sectPr").is_some()
+        }) && !node.descendants().any(|v| v.has_tag_name("r"))
+        {
+            new_section = true;
+            continue;
+        }
         let mut p = pr
             .and_then(|v| styles.get(val(v, "pStyle")))
             .cloned()
@@ -531,7 +684,12 @@ pub fn open(path: &Path) -> Result<Doc> {
         if !d.paras.is_empty() {
             d.append("\n", &p.font)
         }
-        d.paras.push(p.clone());
+        let mut current = p.clone();
+        if new_section {
+            current.section = Some(Box::new(sections.next().unwrap_or_default()));
+        }
+        new_section = pr.is_some_and(|v| child(v, "sectPr").is_some());
+        d.paras.push(current);
         let mut nc = 0;
         for run in node
             .descendants()
@@ -571,7 +729,7 @@ pub fn open(path: &Path) -> Result<Doc> {
                         {
                             if !images.contains_key(path) {
                                 let raw = part(&mut z, path)?;
-                                images.insert(path, image(&raw, d.paper.w - 100.)?);
+                                images.insert(path, image(&raw, d.initial.paper.w - 100.)?);
                             }
                             let mut im = images[path].clone();
                             if let Some(ex) = x.descendants().find(|n| n.has_tag_name("extent")) {
@@ -598,15 +756,11 @@ pub fn open(path: &Path) -> Result<Doc> {
 
 fn limitations(body: Node) -> Vec<String> {
     let mut items = std::collections::BTreeSet::new();
-    let mut sections = 0;
+
     for n in body.descendants().filter(Node::is_element) {
         let item = match n.tag_name().name() {
-            "sectPr" => {
-                sections += 1;
-                if sections < 2 {
-                    continue;
-                }
-                "Varias secciones o tamaños de papel"
+            "type" if matches!(att(n, "val"), "evenPage" | "oddPage" | "nextColumn") => {
+                "Saltos especiales de sección"
             }
             "anchor" => "Objetos flotantes",
             "fldSimple" | "fldChar" | "instrText" => "Campos automáticos",
@@ -634,5 +788,5 @@ fn warn_about_loss() {
         "<body><p><sectPr/><commentReference/><anchor/><ins/><fldSimple/></p><sectPr/></body>",
     )
     .unwrap();
-    assert_eq!(limitations(xml.root_element()).len(), 5);
+    assert_eq!(limitations(xml.root_element()).len(), 4);
 }
