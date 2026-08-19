@@ -116,40 +116,12 @@ impl State {
         }
     }
     pub fn style(&mut self, level: u8) {
-        let r = self.selection();
-        let start = self.doc.paragraph(r.start).start;
-        let end = self
-            .doc
-            .paragraph(if r.is_empty() {
-                r.end
-            } else {
-                self.doc.prev(r.end)
-            })
-            .end;
-        let mut f = Font::default();
-        if level > 0 {
-            f.family = "Liberation Sans".into();
-            f.size = match level {
-                1 => 25.,
-                2 => 18.,
-                _ => 14.,
-            };
-            f.bold = true;
-            f.ink = if level == 1 { 0x163766 } else { 0x215abd }
-        }
-        self.paras(|p| {
-            p.level = level;
-            p.keep_next = level > 0;
-            p.font = f.clone();
-            p.before = if level == 0 { 0. } else { 8. };
-            p.after = 8.
-        });
-        self.doc().format(start..end, |s| {
-            let link = s.link.take();
-            *s = f.clone();
-            s.link = link
-        });
-        self.pending = Some(f)
+        let id = if level == 0 {
+            "Normal".to_string()
+        } else {
+            format!("Heading{level}")
+        };
+        self.apply_style(&id);
     }
     pub fn insert_image(&mut self, im: Image) {
         self.block("\u{fffc}", |p| p.align = 1);
