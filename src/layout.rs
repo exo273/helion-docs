@@ -122,7 +122,7 @@ impl Line {
     }
 }
 enum Art {
-    Mark(String, f64, f64, f64),
+    Mark(String, f64, f64, f64, f64),
     Cell(f64, f64, f64, f64, bool),
     Picture(cairo::ImageSurface, f64, f64, f64, f64),
 }
@@ -264,7 +264,7 @@ impl Book {
         let mut y = top;
         let mut bottom_used = y;
         let mut offset = 0;
-        let mut count = 0;
+        let markers = d.markers();
         let texts: Vec<_> = d.text.split('\n').collect();
         for (i, (para, &text)) in d.paras.iter().zip(&texts).enumerate() {
             if let Some(next) = para.section.as_deref() {
@@ -311,8 +311,17 @@ impl Book {
             if y > top {
                 y += para.before;
             }
-            let indent = (para.indent + if para.list > 0 { 18. } else { 0. })
-                .clamp(0., (width - 12.).max(0.));
+            let marker = &markers[i];
+            let marker_w = para
+                .marker_width()
+                .max(marker.len() as f64 * para.font.size * 0.58 + 5.);
+            let indent = (para.indent
+                + if para.list > 0 {
+                    marker_w + para.depth as f64 * 18.
+                } else {
+                    0.
+                })
+            .clamp(0., (width - 12.).max(0.));
             let mut cols = vec![];
             let mut start = offset;
             let cells: Vec<_> = if para.table {
@@ -405,22 +414,14 @@ impl Book {
             if y + min > limit && (y > top || top > paper.margins[1]) {
                 advance!();
             }
-            if para.list == 2 {
-                count += 1
-            } else {
-                count = 0
-            }
             if para.list != 0 {
                 b.art(Art::Mark(
-                    if para.list == 1 {
-                        "•".to_string()
-                    } else {
-                        format!("{count}.")
-                    },
-                    left + column as f64 * stride + indent - 20.,
+                    marker.clone(),
+                    left + column as f64 * stride + indent - marker_w,
                     y,
                     para.font.size,
-                ))
+                    marker_w,
+                ));
             }
             if para.table {
                 // Keep text offsets ordered by cell, even when one row spans sheets.
@@ -563,9 +564,9 @@ impl Book {
                     c.set_line_width(0.55);
                     let _ = c.stroke();
                 }
-                Art::Mark(t, x, y, s) => {
+                Art::Mark(t, x, y, s, w) => {
                     c.set_source_rgb(0.1, 0.1, 0.1);
-                    label(c, t, *x, *y, 20., *s, false)
+                    label(c, t, *x, *y, *w, *s, false)
                 }
                 Art::Picture(pic, x, y, w, h) => {
                     let _ = c.save();
