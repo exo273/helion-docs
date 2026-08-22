@@ -9,6 +9,8 @@ mod review;
 mod ribbon;
 mod sample;
 mod spell;
+mod styles;
+mod templates;
 mod word;
 use editor::{Editor, State};
 use gtk::{
