@@ -31,6 +31,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("Doble", "Ctrl+2"),
     ("Salto de página", "Ctrl+Intro"),
     ("Salto de línea", "Mayús+Intro"),
+    ("Cambiar nivel de lista", "Tab / Mayús+Tab"),
     ("Cambiar de celda", "Tab / Mayús+Tab"),
     ("Acercar", "Ctrl++"),
     ("Alejar", "Ctrl+−"),
@@ -71,6 +72,7 @@ fn replace_hits(s: &mut State, hits: &[Range<usize>], v: &str) {
     let Some(first) = hits.first() else { return };
     let old = &s.doc;
     let mut out = Doc {
+        styles: old.styles.clone(),
         paras: old.paras.clone(),
         initial: old.initial.clone(),
         language: old.language.clone(),
