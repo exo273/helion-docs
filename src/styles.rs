@@ -85,3 +85,51 @@ pub fn defaults() -> Styles {
     );
     out
 }
+fn rebase(f: &mut Font, old: &Font, new: &Font) {
+    macro_rules! update{($($key:ident),*)=>{$(if f.$key==old.$key{f.$key=new.$key.clone();})*}}
+    update!(family, size, ink, bold, italic, underline);
+}
+
+impl Para {
+    pub fn marker_width(&self) -> f64 {
+        (self.font.size * (1.2 + 0.9 * self.depth as f64)).max(18.)
+    }
+    pub fn list_indent(&self) -> f64 {
+        self.marker_width() + self.depth as f64 * 18.
+    }
+    pub fn num_id(&self) -> u64 {
+        if self.list == 1 {
+            1
+        } else {
+            2 + self.series as u64
+        }
+    }
+}
+impl Doc {
+    pub fn markers(&self) -> Vec<String> {
+        let mut groups = HashMap::<u32, [usize; 9]>::new();
+        self.paras
+            .iter()
+            .map(|p| {
+                let n = p.depth as usize;
+                match p.list {
+                    1 => ["•", "◦", "▪"][n % 3].into(),
+                    2 => {
+                        let counters = groups.entry(p.series).or_default();
+                        for x in &mut counters[..n] {
+                            *x = (*x).max(1);
+                        }
+                        counters[n] += 1;
+                        counters[n + 1..].fill(0);
+                        counters[..=n]
+                            .iter()
+                            .map(usize::to_string)
+                            .collect::<Vec<_>>()
+                            .join(".")
+                    }
+                    _ => String::new(),
+                }
+            })
+            .collect()
+    }
+}
