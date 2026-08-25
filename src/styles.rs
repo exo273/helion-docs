@@ -132,4 +132,74 @@ impl Doc {
             })
             .collect()
     }
+    // Recompute only inherited properties. Local emphasis, links and highlighting survive changes.
+    fn restyle(&mut self, old: &Styles, selection: Option<(usize, usize, &str)>) {
+        let mut offset = 0;
+        let mut spans = Vec::new();
+        for (i, line) in self.text.split('\n').enumerate() {
+            let p = &mut self.paras[i];
+            let before = resolve(old, &p.style_id);
+            let selected = selection.is_some_and(|(a, b, _)| i >= a && i <= b);
+            let old_font = p.font.clone();
+            if let Some((_, _, id)) = selection.filter(|_| selected) {
+                p.style_id = id.into();
+            }
+            let after = resolve(&self.styles, &p.style_id);
+            if selected || before != after {
+                p.font = after.font();
+                if selected || before.level != after.level {
+                    p.level = after.level.unwrap_or(0);
+                    p.keep_next = p.level > 0;
+                    p.before = if p.level > 0 { 8. } else { 0. };
+                }
+                if selected || before.after != after.after {
+                    p.after = after.after.unwrap_or(6.);
+                }
+            }
+            let new_font = p.font.clone();
+            let end = (offset + line.len() + 1).min(self.text.len());
+            for (range, f) in self.runs(offset..end) {
+                let mut a = old_font.clone();
+                let mut b = new_font.clone();
+                if !f.character.is_empty() {
+                    resolve(old, &f.character).apply(&mut a);
+                    resolve(&self.styles, &f.character).apply(&mut b);
+                }
+                let mut style = f.clone();
+                rebase(&mut style, &a, &b);
+                spans.push(Span { range, style });
+            }
+            offset = end;
+        }
+        self.spans = spans;
+    }
+}
+impl State {
+    pub fn define(&mut self, id: &str, style: Style) {
+        let d = self.doc();
+        let old = d.styles.clone();
+        d.styles.insert(id.into(), style);
+        d.restyle(&old, None);
+        self.pending = None;
+    }
+    pub fn apply_style(&mut self, id: &str) {
+        let style = resolve(&self.doc.styles, id);
+        if style.character {
+            self.format(|f| {
+                f.character = id.into();
+                style.apply(f)
+            });
+        } else {
+            let r = self.selection();
+            let a = self.doc.index(r.start);
+            let b = self.doc.index(if r.is_empty() {
+                r.end
+            } else {
+                self.doc.prev(r.end)
+            });
+            let old = self.doc.styles.clone();
+            self.doc().restyle(&old, Some((a, b, id)));
+            self.pending = Some(style.font());
+        }
+    }
 }
