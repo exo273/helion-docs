@@ -202,4 +202,61 @@ impl State {
             self.pending = Some(style.font());
         }
     }
+    pub fn list_depth(&mut self, increase: bool) {
+        self.paras(|p| {
+            if p.list != 0 {
+                p.depth = if increase {
+                    (p.depth + 1).min(8)
+                } else {
+                    p.depth.saturating_sub(1)
+                }
+            }
+        });
+    }
+    pub fn sequence(&mut self, restart: bool) {
+        let a = self.doc.index(self.selection().start);
+        let series = if restart {
+            self.doc
+                .paras
+                .iter()
+                .map(|p| p.series)
+                .max()
+                .unwrap_or(0)
+                .saturating_add(1)
+        } else {
+            self.doc.paras[..a]
+                .iter()
+                .rev()
+                .find(|p| p.list == 2)
+                .map_or(0, |p| p.series)
+        };
+        let prev = self.doc.paras[a].series;
+        for (j, p) in self.doc().paras[a..].iter_mut().enumerate() {
+            if j > 0 && (p.list != 2 || p.series != prev) {
+                break;
+            }
+            p.list = 2;
+            p.series = series;
+            if j == 0 && restart {
+                p.depth = 0;
+            }
+        }
+    }
+}
+
+fn field(b: &Row, name: &str, control: &impl IsA<gtk::Widget>) {
+    let row = Row::new(Horizontal, 12);
+    let key = label(name, "heading");
+    key.set_width_chars(15);
+    row.append(&key);
+    control.set_hexpand(true);
+    row.append(control);
+    b.append(&row);
+}
+fn name_entry(value: &str, hint: &str) -> gtk::Entry {
+    gtk::Entry::builder()
+        .text(value)
+        .placeholder_text(hint)
+        .max_length(100)
+        .build()
 }
