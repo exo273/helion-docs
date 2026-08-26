@@ -260,3 +260,16 @@ fn name_entry(value: &str, hint: &str) -> gtk::Entry {
         .max_length(100)
         .build()
 }
+fn valid_parent(map: &Styles, current: &str, mut id: String) -> bool {
+    for _ in 0..=map.len() {
+        if id.is_empty() {
+            return true;
+        }
+        if id == current {
+            return false;
+        }
+        let Some(s) = map.get(&id) else { return false };
+        id = s.parent.clone();
+    }
+    false
+}
