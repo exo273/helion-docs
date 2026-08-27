@@ -329,4 +329,81 @@ impl Ui {
         }
         w.present();
     }
+    pub fn styles_dialog(self: &Rc<Self>) {
+        let (w, b) = self.dialog("Estilos del documento");
+        let d = self.e.borrow().now.doc.clone();
+        let stack = gtk::Stack::new();
+        let tabs = gtk::StackSwitcher::builder()
+            .stack(&stack)
+            .halign(gtk::Align::Center)
+            .build();
+        b.append(&tabs);
+        b.append(&stack);
+        for (character, title) in [(false, "Párrafo"), (true, "Carácter")] {
+            let panel = Row::new(Vertical, 8);
+            let items = Row::new(Vertical, 5);
+            let mut styles = d
+                .styles
+                .iter()
+                .filter(|(_, s)| s.character == character)
+                .collect::<Vec<_>>();
+            styles.sort_by_key(|(id, _)| match id.as_str() {
+                "Normal" => 0,
+                "MeridianHeadings" => 1,
+                "Heading1" | "Heading2" | "Heading3" => 2,
+                v if v.starts_with("Heading") => 4,
+                _ => 3,
+            });
+            for (id, def) in styles {
+                let line = Row::new(Horizontal, 5);
+                let weak = w.downgrade();
+                let sid = id.clone();
+                let pick = button(self, &def.name, "", move |u| {
+                    u.change(false, |s| s.apply_style(&sid));
+                    if let Some(w) = weak.upgrade() {
+                        w.close()
+                    }
+                });
+                let font = resolve(&d.styles, id).font();
+                let preview = label("", "body");
+                preview.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                preview.set_max_width_chars(24);
+                preview.set_markup(&format!(r##"<span font_family="{}" size="{}" weight="{}" style="{}" foreground="#{:06x}">{}</span>"##,
+                    glib::markup_escape_text(&font.family),(font.size.clamp(10.,21.)*1024.) as i32,if font.bold{"bold"}else{"normal"},if font.italic{"italic"}else{"normal"},font.ink,glib::markup_escape_text(&def.name)));
+                pick.set_child(Some(&preview));
+                pick.set_hexpand(true);
+                pick.add_css_class("style-preview");
+                let weak = w.downgrade();
+                let sid = id.clone();
+                let edit = button(self, "Editar estilo", "document-edit-symbolic", move |u| {
+                    if let Some(w) = weak.upgrade() {
+                        w.close()
+                    }
+                    u.edit_style(Some(sid.clone()), character);
+                });
+                line.append(&pick);
+                line.append(&edit);
+                items.append(&line)
+            }
+            panel.append(
+                &ScrolledWindow::builder()
+                    .min_content_width(390)
+                    .min_content_height(330)
+                    .child(&items)
+                    .build(),
+            );
+            let weak = w.downgrade();
+            let new = button(self, "+ Crear estilo", "", move |u| {
+                if let Some(w) = weak.upgrade() {
+                    w.close()
+                }
+                u.edit_style(None, character);
+            });
+            new.remove_css_class("flat");
+            new.add_css_class("suggested-action");
+            panel.append(&new);
+            stack.add_titled(&panel, Some(title), title);
+        }
+        w.present()
+    }
 }
