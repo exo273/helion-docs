@@ -273,3 +273,60 @@ fn valid_parent(map: &Styles, current: &str, mut id: String) -> bool {
     }
     false
 }
+
+impl Ui {
+    pub fn lists_dialog(self: &Rc<Self>) {
+        let (w, b) = self.dialog("Lista multinivel");
+        let preview = Row::new(Horizontal, 8);
+        for (k, text) in [
+            (
+                2,
+                "1    Título\n    1.1   Subtítulo\n    1.2   Subtítulo\n2    Título",
+            ),
+            (
+                1,
+                "•    Elemento\n    ◦    Subnivel\n    ◦    Subnivel\n•    Elemento",
+            ),
+        ] {
+            let win = w.downgrade();
+            let btn = button(self, text, "", move |u| {
+                u.change(false, |s| s.paras(|p| p.list = k));
+                if let Some(w) = win.upgrade() {
+                    w.close()
+                }
+            });
+            btn.set_child(Some(&label(text, "body")));
+            btn.add_css_class("tile");
+            btn.set_hexpand(true);
+            preview.append(&btn);
+        }
+        b.append(&preview);
+        for (i, name) in [
+            "Aumentar nivel    ·    Tab",
+            "Disminuir nivel    ·    Mayús+Tab",
+            "Reiniciar en 1",
+            "Continuar lista anterior",
+            "Quitar lista",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let win = w.downgrade();
+            b.append(&button(self, name, "", move |u| {
+                u.change(false, |s| match i {
+                    0 | 1 => s.list_depth(i == 0),
+                    2 | 3 => s.sequence(i == 2),
+                    _ => s.paras(|p| {
+                        p.list = 0;
+                        p.depth = 0;
+                        p.series = 0;
+                    }),
+                });
+                if let Some(w) = win.upgrade() {
+                    w.close()
+                }
+            }));
+        }
+        w.present();
+    }
+}
