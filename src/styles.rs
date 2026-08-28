@@ -406,4 +406,158 @@ impl Ui {
         }
         w.present()
     }
+    pub(crate) fn edit_style(self: &Rc<Self>, id: Option<String>, character: bool) {
+        let (w, b) = self.dialog(if character {
+            "Estilo de carácter"
+        } else {
+            "Estilo de párrafo"
+        });
+        let map = self.e.borrow().now.doc.styles.clone();
+        let new = id.is_none();
+        let id = id
+            .unwrap_or_else(|| format!("Meridian{}", glib::uuid_string_random().replace('-', "")));
+        let def = map.get(&id).cloned().unwrap_or_else(|| Style {
+            character,
+            parent: if character {
+                String::new()
+            } else {
+                "Normal".into()
+            },
+            ..Default::default()
+        });
+        let name = name_entry(&def.name, "Nombre del estilo");
+        field(&b, "Nombre", &name);
+        let mut ids = vec![String::new()];
+        let mut names = vec!["Sin base"];
+        for (key, s) in &map {
+            if s.character == character && valid_parent(&map, &id, key.clone()) {
+                ids.push(key.clone());
+                names.push(&s.name);
+            }
+        }
+        let parent = gtk::DropDown::from_strings(&names);
+        parent.set_selected(ids.iter().position(|v| v == &def.parent).unwrap_or(0) as u32);
+        field(&b, "Basado en", &parent);
+        let family = name_entry(def.family.as_deref().unwrap_or(""), "Heredar fuente");
+        field(&b, "Fuente", &family);
+        let size = name_entry(
+            &def.size.map(|x| x.to_string()).unwrap_or_default(),
+            "Heredar tamaño",
+        );
+        field(&b, "Tamaño (pt)", &size);
+        let ink = name_entry(
+            &def.ink.map(|x| format!("#{x:06X}")).unwrap_or_default(),
+            "Heredar color",
+        );
+        let row = Row::new(Horizontal, 4);
+        row.append(&ink);
+        let color = gtk::ColorDialogButton::new(Some(
+            gtk::ColorDialog::builder().with_alpha(false).build(),
+        ));
+        let f = resolve(&map, &id).font();
+        color.set_rgba(&gdk::RGBA::new(
+            ((f.ink >> 16) & 255) as f32 / 255.,
+            ((f.ink >> 8) & 255) as f32 / 255.,
+            (f.ink & 255) as f32 / 255.,
+            1.,
+        ));
+        let entry = ink.clone();
+        color.connect_rgba_notify(move |c| {
+            let v = c.rgba();
+            entry.set_text(&format!(
+                "#{:02X}{:02X}{:02X}",
+                (v.red() * 255.).round() as u8,
+                (v.green() * 255.).round() as u8,
+                (v.blue() * 255.).round() as u8
+            ));
+        });
+        row.append(&color);
+        field(&b, "Color", &row);
+        let [bold, italic, underline] = [
+            ("Negrita", def.bold),
+            ("Cursiva", def.italic),
+            ("Subrayado", def.underline),
+        ]
+        .map(|(title, v)| {
+            let pick = gtk::DropDown::from_strings(&["Heredar", "Sí", "No"]);
+            pick.set_selected(match v {
+                None => 0,
+                Some(true) => 1,
+                Some(false) => 2,
+            });
+            field(&b, title, &pick);
+            pick
+        });
+        let after = name_entry(
+            &def.after.map(|x| x.to_string()).unwrap_or_default(),
+            "Heredar espaciado",
+        );
+        if !character {
+            field(&b, "Después (pt)", &after);
+        }
+        let status = label("Los campos vacíos heredan el estilo base.", "dim-label");
+        b.append(&status);
+        self.apply(&w, &b, move |u| {
+            let title = name.text().trim().to_string();
+            if title.is_empty()
+                || map.iter().any(|(k, v)| {
+                    *k != id && v.character == character && v.name.eq_ignore_ascii_case(&title)
+                })
+            {
+                status.set_text("Usa un nombre único.");
+                return false;
+            }
+            let value = |e: &gtk::Entry, min: f64, max: f64| -> Option<Option<f64>> {
+                if e.text().trim().is_empty() {
+                    return Some(None);
+                }
+                let v = e.text().replace(',', ".").parse::<f64>().ok()?;
+                (min..=max)
+                    .contains(&v)
+                    .then_some(Some((v * 2.).round() / 2.))
+            };
+            let (Some(size), Some(after)) = (value(&size, 4., 180.), value(&after, 0., 200.))
+            else {
+                status.set_text("Tamaño de 4 a 180 pt y espacio de 0 a 200 pt.");
+                return false;
+            };
+            let c = ink.text();
+            let c = c.trim().trim_start_matches('#');
+            let ink = if c.is_empty() {
+                None
+            } else if c.len() == 6
+                && let Ok(v) = u32::from_str_radix(c, 16)
+            {
+                Some(v)
+            } else {
+                status.set_text("Elige un color o escribe #RRGGBB.");
+                return false;
+            };
+            let flag = |pick: &gtk::DropDown| match pick.selected() {
+                1 => Some(true),
+                2 => Some(false),
+                _ => None,
+            };
+            let style = Style {
+                name: title,
+                character,
+                parent: ids[parent.selected() as usize].clone(),
+                family: (!family.text().trim().is_empty()).then(|| family.text().trim().into()),
+                size,
+                ink,
+                bold: flag(&bold),
+                italic: flag(&italic),
+                underline: flag(&underline),
+                after,
+                level: def.level,
+            };
+            u.change(false, |s| {
+                s.define(&id, style);
+                if new {
+                    s.apply_style(&id);
+                }
+            });
+            true
+        });
+    }
 }
