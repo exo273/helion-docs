@@ -191,3 +191,62 @@ pub fn example(index: usize) -> Doc {
     }
     Rc::unwrap_or_clone(s.doc)
 }
+fn save(folder: &Path, title: &str, d: &Doc) -> Result<()> {
+    let title = title.trim();
+    if title.is_empty()
+        || title.starts_with('.')
+        || title.contains('/')
+        || title.len() > 160
+        || title.chars().any(char::is_control)
+    {
+        return Err("Elige un nombre válido para la plantilla.".into());
+    }
+    fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    let target = folder.join(format!("{title}.docx"));
+    if target.exists() {
+        return Err("Ya existe una plantilla con ese nombre.".into());
+    }
+    files::checked_write(&target, &word::encode(d)?, None).map(|_| ())
+}
+impl Ui {
+    pub fn save_template(self: &Rc<Self>) {
+        let (w, b) = self.dialog("Guardar como plantilla");
+        let input = gtk::Entry::builder()
+            .placeholder_text("Nombre de la plantilla")
+            .activates_default(true)
+            .build();
+        b.append(&input);
+        let msg = label(
+            "Se guardará una copia local con todo el contenido, incluidas las imágenes.",
+            "dim-label",
+        );
+        msg.set_wrap(true);
+        msg.set_max_width_chars(40);
+        b.append(&msg);
+        if !self.e.borrow().now.doc.warnings.is_empty() {
+            let warn = label(
+                "Algunos elementos importados pueden perderse en la copia.",
+                "warning",
+            );
+            warn.set_wrap(true);
+            b.append(&warn);
+        }
+        self.apply(&w, &b, move |u| {
+            match save(
+                &data().join("templates"),
+                &input.text(),
+                &u.e.borrow().now.doc,
+            ) {
+                Ok(()) => {
+                    u.hint
+                        .set_text("Plantilla guardada en Archivo → Plantillas");
+                    true
+                }
+                Err(e) => {
+                    msg.set_text(&e);
+                    false
+                }
+            }
+        });
+    }
+}
