@@ -249,4 +249,109 @@ impl Ui {
             }
         });
     }
+    pub fn gallery(self: &Rc<Self>) {
+        let (w, b) = self.dialog("Nuevo desde una plantilla");
+        let content = Row::new(Vertical, 12);
+        b.append(
+            &ScrolledWindow::builder()
+                .min_content_width(760)
+                .max_content_height(525)
+                .propagate_natural_height(true)
+                .child(&content)
+                .build(),
+        );
+        let mut saved = fs::read_dir(data().join("templates"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|f| f.path())
+            .filter(|p| p.extension().is_some_and(|v| v == "docx"))
+            .collect::<Vec<_>>();
+        saved.sort();
+        for own in [false, true] {
+            content.append(&label(
+                if own {
+                    "Mis plantillas"
+                } else {
+                    "Meridian Docs"
+                },
+                "heading",
+            ));
+            if own && saved.is_empty() {
+                content.append(&label(
+                    "Usa Archivo → Guardar plantilla para añadir tu primer diseño.",
+                    "dim-label",
+                ));
+                break;
+            }
+            let grid = gtk::Grid::builder()
+                .column_homogeneous(true)
+                .column_spacing(8)
+                .row_spacing(8)
+                .build();
+            content.append(&grid);
+            for i in 0..if own { saved.len() } else { NAMES.len() } {
+                let name = if own {
+                    saved[i]
+                        .file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned()
+                } else {
+                    NAMES[i].to_string()
+                };
+                let doc = if own {
+                    match word::open(&saved[i]) {
+                        Ok(d) => d,
+                        Err(_) => {
+                            grid.attach(
+                                &label("Plantilla ilegible", "dim-label"),
+                                (i % 4) as i32,
+                                (i / 4) as i32,
+                                1,
+                                1,
+                            );
+                            continue;
+                        }
+                    }
+                } else {
+                    example(i)
+                };
+                let preview = DrawingArea::builder()
+                    .content_width(150)
+                    .content_height(208)
+                    .build();
+                let d = Rc::new(doc);
+                let page = d.clone();
+                let book = layout::Book::new(&page);
+                preview.set_draw_func(move |_, cr, width, height| {
+                    let p = book.paper(0);
+                    let k = (width as f64 / p.w).min(height as f64 / p.h);
+                    cr.translate(
+                        (width as f64 - p.w * k) / 2.,
+                        (height as f64 - p.h * k) / 2.,
+                    );
+                    cr.scale(k, k);
+                    book.paint(cr, &page, 0, 0..0, None);
+                });
+                let tile = Row::new(Vertical, 8);
+                tile.append(&preview);
+                let text = label(&name, "heading");
+                text.set_max_width_chars(16);
+                text.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                tile.append(&text);
+                let weak = w.downgrade();
+                let btn = button(self, &name, "", move |u| {
+                    if let Some(w) = weak.upgrade() {
+                        w.close()
+                    }
+                    build(&u.app(), (*d).clone(), None);
+                });
+                btn.add_css_class("tile");
+                btn.set_child(Some(&tile));
+                grid.attach(&btn, (i % 4) as i32, (i / 4) as i32, 1, 1);
+            }
+        }
+        w.present()
+    }
 }
