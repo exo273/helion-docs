@@ -355,3 +355,14 @@ impl Ui {
         w.present()
     }
 }
+#[test]
+fn private_template() {
+    let folder = std::env::temp_dir().join(glib::uuid_string_random().as_str());
+    let doc = example(1);
+    assert!(save(&folder, "../original", &doc).is_err());
+    save(&folder, "Mi carta", &doc).unwrap();
+    assert!(save(&folder, "Mi carta", &example(0)).is_err());
+    let loaded = word::open(&folder.join("Mi carta.docx")).unwrap();
+    assert_eq!(doc.text, loaded.text);
+    fs::remove_dir_all(folder).unwrap();
+}
