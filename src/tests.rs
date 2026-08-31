@@ -415,3 +415,128 @@ fn writer_sections() {
         Some(1)
     );
 }
+
+fn assert_contract(d: &Doc) {
+    let labels = d
+        .markers()
+        .into_iter()
+        .filter(|m| !m.is_empty())
+        .collect::<Vec<_>>();
+    assert_eq!(labels, ["1", "1.1", "1.2", "2"]);
+    assert_eq!(
+        d.paras
+            .iter()
+            .filter(|p| p.list == 2 && p.depth == 0 && (p.font.size - 19.).abs() < 0.1)
+            .count(),
+        2
+    );
+}
+#[test]
+fn template_contract() {
+    for i in 0..4 {
+        let doc = templates::example(i);
+        let restored = roundtrip(&doc);
+        assert_eq!(restored.text, doc.text);
+        assert_eq!(Book::new(&restored).len(), 1);
+    }
+    let mut s = State {
+        doc: Rc::new(templates::example(2)),
+        ..Default::default()
+    };
+    let mut all = s.doc.styles["MeridianHeadings"].clone();
+    all.ink = Some(0x155975);
+    s.define("MeridianHeadings", all);
+    let mut title = s.doc.styles["Heading2"].clone();
+    title.size = Some(19.);
+    s.define("Heading2", title);
+    let d = roundtrip(&s.doc);
+    assert_contract(&d);
+    assert!(
+        d.paras
+            .iter()
+            .filter(|p| p.level > 0)
+            .all(|p| p.font.ink == 0x155975)
+    );
+    if let Ok(dir) = std::env::var("DOCS_FIXTURES") {
+        let path = Path::new(&dir).join("Contrato");
+        fs::write(path.with_extension("docx"), word::encode(&d).unwrap()).unwrap();
+        fs::write(path.with_extension("pdf"), Book::new(&d).pdf(&d).unwrap()).unwrap();
+    }
+}
+#[test]
+#[ignore = "set WRITER_CONTRACT to the round trip of Contrato.docx"]
+fn writer_contract() {
+    let d = word::open(Path::new(&std::env::var("WRITER_CONTRACT").unwrap())).unwrap();
+    assert_contract(&d);
+    assert_contract(&roundtrip(&d));
+}
+#[test]
+fn inherited_styles_and_local_emphasis() {
+    use crate::styles::Style;
+    let mut s = State::default();
+    s.replace("Este título\nOtro título");
+    s.anchor = 0;
+    s.define(
+        "Base",
+        Style {
+            name: "Base".into(),
+            size: Some(17.),
+            ..Default::default()
+        },
+    );
+    s.define(
+        "Hijo",
+        Style {
+            name: "Hijo".into(),
+            parent: "Base".into(),
+            bold: Some(true),
+            ..Default::default()
+        },
+    );
+    s.apply_style("Hijo");
+    s.go(0, false);
+    s.go(4, true);
+    s.format(|f| f.underline = true);
+    s.define(
+        "Especial",
+        Style {
+            name: "Especial".into(),
+            parent: "Emphasis".into(),
+            character: true,
+            ink: Some(0xff0000),
+            ..Default::default()
+        },
+    );
+    s.apply_style("Especial");
+    s.doc = Rc::new(roundtrip(&s.doc));
+    let mut parent = s.doc.styles["Base"].clone();
+    parent.size = Some(23.);
+    s.define("Base", parent);
+    let mut special = s.doc.styles["Especial"].clone();
+    special.ink = Some(0x00aa00);
+    s.define("Especial", special);
+    let d = roundtrip(&s.doc);
+    assert_eq!(d.font(1).size, 23.);
+    assert_eq!(d.font(d.text.len()).size, 23.);
+    assert!(d.font(1).italic && d.font(1).bold && d.font(1).underline);
+    assert_eq!(d.font(1).ink, 0x00aa00);
+    assert!(!d.font(8).italic);
+}
+#[test]
+fn restart_continue() {
+    let mut s = State::default();
+    s.replace("a\nb\nc\nd");
+    s.anchor = 0;
+    s.paras(|p| p.list = 2);
+    s.go(2, false);
+    s.list_depth(true);
+    assert_eq!(s.doc.markers(), ["1", "1.1", "2", "3"]);
+    s.go(4, false);
+    s.sequence(true);
+    assert_eq!(roundtrip(&s.doc).markers(), ["1", "1.1", "1", "2"]);
+    s.sequence(false);
+    assert_eq!(roundtrip(&s.doc).markers(), ["1", "1.1", "2", "3"]);
+    s.go(2, false);
+    s.list_depth(false);
+    assert_eq!(s.doc.markers(), ["1", "2", "3", "4"]);
+}
