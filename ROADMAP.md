@@ -2,7 +2,7 @@
 
 Partimos de la [versión 0.1.0](https://github.com/exo273/meridian-docs/commit/a7bdb81bf2ecfd038700931f73f5d90540917d73). Las versiones siguientes son propuestas. Cada casilla describe un resultado que se pueda verificar. Al completarla, enlazar la prueba o el documento de ejemplo correspondiente.
 
-**Versión actual · 0.4.0.** El siguiente bloque previsto es 0.5, tablas.
+**Versión actual · 0.5.0.** El siguiente bloque previsto es 0.6, imágenes y objetos.
 
 ## 0.1.0 · Base disponible
 
@@ -59,12 +59,16 @@ Verificado con LibreOffice Writer. Sigue pendiente la comprobación en Microsoft
 
 ## 0.5 · Tablas
 
-- [ ] Representar filas y celdas de forma independiente, con varios párrafos por celda. Intro crea un párrafo y Tab en la última celda añade una fila.
-- [ ] Ajustar anchos y alturas arrastrando. Insertar, eliminar, combinar, dividir y distribuir celdas.
-- [ ] Repetir encabezados al cambiar de página y elegir si se puede dividir una fila.
-- [ ] Incorporar la galería de estilos de Slides, con vista previa, fondos, texto por zona, bordes y estilos personalizados con nombre.
+- [x] Representar filas y celdas de forma independiente, con varios párrafos por celda. Intro crea un párrafo y Tab en la última celda añade una fila.
+- [x] Ajustar anchos y alturas arrastrando. Insertar, eliminar, combinar en horizontal, dividir y distribuir celdas.
+- [x] Repetir encabezados al cambiar de página y elegir si se puede dividir una fila.
+- [x] Incorporar la galería de estilos de Slides, con vista previa, fondos, texto por zona, bordes y estilos personalizados con nombre.
 
 **Prueba de salida.** Editar una tabla de tres páginas con columnas desiguales, una celda combinada y encabezado repetido. Comparar la vista del editor, el DOCX reabierto y el PDF.
+
+[Tabla DOCX](Tablas.docx) · [PDF](Tablas.pdf) · [Edición](src/table.rs) · [Galería](src/table_style.rs) · [Pruebas](src/tests.rs)
+
+La muestra de 54 filas usa alturas mínimas de 32 puntos. Docs y Writer repiten el encabezado y terminan las páginas en P-19, P-39 y P-52. El DOCX guardado de nuevo en Writer se abrió en Docs conservando las tres páginas, la combinación horizontal y las proporciones de columna. Falta comprobarlo en Microsoft Word de escritorio.
 
 ## 0.6 · Imágenes y objetos
 
