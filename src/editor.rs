@@ -59,11 +59,25 @@ impl State {
             self.pending = Some(f)
         }
     }
+    pub fn paste_text(&mut self, text: &str) {
+        if self.doc.paras[self.doc.index(self.pos)].table.is_some() {
+            self.replace(&text.replace('\n', "\u{2029}").replace('\t', "    "))
+        } else {
+            self.replace(text)
+        }
+    }
     pub fn paste(&mut self, source: &State) {
         let r = source.selection();
         let dest = self.selection().start;
         let src = &source.doc;
-        let whole = self.doc.paragraph(dest).is_empty();
+        if self.doc.paras[self.doc.index(dest)].table.is_some()
+            && src.text[r.clone()].contains(['\t', '\n'])
+        {
+            self.paste_text(&src.text[r]);
+            return;
+        }
+        let whole = self.doc.paragraph(dest).is_empty()
+            && self.doc.paras[self.doc.index(dest)].table.is_none();
         self.replace(&src.text[r.clone()]);
         let base = self.doc.index(dest);
         let d = self.doc();
@@ -83,6 +97,10 @@ impl State {
     }
     pub fn enter(&mut self, page: bool) {
         let i = self.doc.index(self.pos);
+        if !page && self.doc.paras[i].table.is_some() {
+            self.replace("\u{2029}");
+            return;
+        }
         if !page && self.doc.paras[i].list != 0 && self.doc.paragraph(self.pos).is_empty() {
             self.doc().paras[i].list = 0;
             return;
@@ -91,7 +109,7 @@ impl State {
         let i = self.doc.index(self.pos);
         let p = &mut self.doc().paras[i];
         p.page = page;
-        p.table = false;
+        p.table = None;
     }
     pub fn format(&mut self, edit: impl Fn(&mut Font)) {
         let r = self.selection();
