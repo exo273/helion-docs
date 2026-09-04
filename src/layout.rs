@@ -32,6 +32,7 @@ fn typeset(
     para: &Para,
     w: f64,
     paper: &Paper,
+    ink: Option<u32>,
 ) -> Layout {
     let l = Layout::new(ctx);
     l.set_text(&d.text[r.clone()]);
@@ -60,7 +61,7 @@ fn typeset(
             attrs.insert(a)
         };
         add(p::AttrFontDesc::new(&desc(f)).into());
-        let (a, b, c) = rgb(f.ink);
+        let (a, b, c) = rgb(ink.unwrap_or(f.ink));
         add(p::AttrColor::new_foreground(a, b, c).into());
         if let Some(n) = f.mark {
             let (a, b, c) = rgb(n);
@@ -121,9 +122,33 @@ impl Line {
         (self.base + i + extra).clamp(self.start, self.end)
     }
 }
+#[derive(Copy, Clone)]
+pub struct Edge {
+    pub row: usize,
+    pub col: usize,
+    pub height: f64,
+    pub width: f64,
+}
+#[derive(Clone)]
+struct Tile {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    fill: u32,
+    border: Option<u32>,
+    edge: Edge,
+    range: Range<usize>,
+}
+struct Header {
+    tiles: Vec<Tile>,
+    lines: Range<usize>,
+    location: (usize, usize),
+}
 enum Art {
+    Repeat(Range<usize>, f64, f64),
     Mark(String, f64, f64, f64, f64),
-    Cell(f64, f64, f64, f64, bool),
+    Cell(Tile),
     Picture(cairo::ImageSurface, f64, f64, f64, f64),
 }
 #[derive(Default)]
@@ -236,10 +261,28 @@ impl Book {
             pos
         }
     }
+    pub fn edge(&self, n: usize, x: f64, y: f64) -> Option<Edge> {
+        self.pages[n].art.iter().find_map(|a| {
+            if let Art::Cell(t) = a {
+                if t.edge.col > 0 && (x - t.x - t.w).abs() < 3. && y >= t.y && y <= t.y + t.h {
+                    return Some(t.edge);
+                }
+                if (y - t.y - t.h).abs() < 3. && x >= t.x && x <= t.x + t.w {
+                    return Some(Edge { col: 0, ..t.edge });
+                }
+            }
+            None
+        })
+    }
     pub fn hit(&self, n: usize, x: f64, y: f64) -> usize {
         let page = &self.pages[n.min(self.len() - 1)];
+        let target = page.art.iter().find_map(|a| match a {
+            Art::Cell(t) if x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h => Some(t),
+            _ => None,
+        });
         page.lines
             .iter()
+            .filter(|&&i| target.is_none_or(|t| t.range.contains(&self.lines[i].start)))
             .map(|&i| &self.lines[i])
             .min_by(|a, b| {
                 let dist = |l: &Line| {
@@ -249,7 +292,10 @@ impl Book {
                 };
                 dist(a).total_cmp(&dist(b))
             })
-            .map_or(self.start(n), |l| l.at(x))
+            .map_or_else(
+                || target.map_or(self.start(n), |t| t.range.start),
+                |l| l.at(x),
+            )
     }
     pub fn new(d: &Doc) -> Self {
         let ctx = context();
@@ -264,6 +310,8 @@ impl Book {
         let mut y = top;
         let mut bottom_used = y;
         let mut offset = 0;
+        let mut header: Option<Header> = None;
+        let mut first = 0;
         let markers = d.markers();
         let texts: Vec<_> = d.text.split('\n').collect();
         for (i, (para, &text)) in d.paras.iter().zip(&texts).enumerate() {
@@ -324,15 +372,24 @@ impl Book {
             .clamp(0., (width - 12.).max(0.));
             let mut cols = vec![];
             let mut start = offset;
-            let cells: Vec<_> = if para.table {
+            let cells: Vec<_> = if para.table.is_some() {
                 text.split('\t').collect()
             } else {
                 vec![text]
             };
-            let cw = (width - indent) / cells.len() as f64;
-            let pad = if para.table { 5. } else { 0. };
+            let row = para.table.as_ref().map(|r| r.normalized(cells.len()));
+            if row.is_some() && d.table_start(i) {
+                first = i;
+                header = None
+            }
+            let geom = row.as_ref().map_or_else(
+                || vec![(0., width - indent)],
+                |r| r.geometry(width - indent),
+            );
+            let pad = if para.table.is_some() { 5. } else { 0. };
             let mut max_h: f64 = 0.;
-            for cell in cells {
+            for (j, cell) in cells.into_iter().enumerate() {
+                let (dx, cw) = geom[j];
                 let l = typeset(
                     &ctx,
                     d,
@@ -340,6 +397,8 @@ impl Book {
                     para,
                     cw - 2. * pad,
                     paper,
+                    row.as_ref()
+                        .and_then(|r| r.look.paint(i - first, j, d.table_end(i)).1),
                 );
                 let mut it = l.iter();
                 let mut col = vec![];
@@ -351,7 +410,7 @@ impl Book {
                     let a = start + line.start_index() as usize;
                     col.push(Line {
                         page: 0,
-                        x: left + indent + cols.len() as f64 * cw + pad + unit(rect.x()),
+                        x: left + indent + dx + pad + unit(rect.x()),
                         y: 0.,
                         h,
                         start: a,
@@ -370,9 +429,13 @@ impl Book {
                 cols.push(col);
                 start += cell.len() + 1;
             }
-            let row_h = max_h + 2. * pad;
-            let mut min = if para.table {
-                row_h
+            let row_h = (max_h + 2. * pad).max(row.as_ref().map_or(0., |r| r.height));
+            let mut min = if let Some(r) = &row {
+                if r.keep || r.repeat || r.height >= max_h + 2. * pad {
+                    row_h
+                } else {
+                    cols.iter().map(|col| col[0].h).fold(0., f64::max) + 2. * pad
+                }
             } else if para.together || para.level > 0 || (para.widow && cols[0].len() <= 3) {
                 max_h
             } else {
@@ -395,6 +458,7 @@ impl Book {
                     next,
                     width - next.indent,
                     paper,
+                    None,
                 );
                 let mut it = next_layout.iter();
                 let mut required = unit(it.line_extents().1.height()) * next.line;
@@ -423,62 +487,103 @@ impl Book {
                     marker_w,
                 ));
             }
-            if para.table {
-                // Keep text offsets ordered by cell, even when one row spans sheets.
-                let mut heights = vec![y];
-                for col in &mut cols {
-                    let mut segment = 0;
-                    let mut yy = y + pad;
-                    for line in col {
-                        if yy + line.h + pad > limit && yy > top + pad {
-                            segment += 1;
-                            yy = top + pad;
-                            if heights.len() == segment {
-                                heights.push(top);
-                            }
-                        }
-                        line.page = segment;
-                        line.y = yy;
-                        yy += line.h;
-                        heights[segment] = heights[segment].max(yy + pad);
-                    }
-                }
-                let mut positions = vec![];
-                let start_top = top;
-                for (segment, end) in heights.into_iter().enumerate() {
-                    if segment > 0 {
-                        advance!();
-                    }
+            if let Some(row) = row {
+                let mut indices = vec![0; cols.len()];
+                let mut remaining = row.height;
+                let mut segment = 0;
+                loop {
                     let dx = column as f64 * stride;
-                    positions.push((
-                        b.len() - 1,
-                        dx,
-                        if segment == 0 { 0. } else { top - start_top },
-                    ));
-                    let height = if segment == 0 {
-                        end - y
-                    } else {
-                        end - start_top
-                    };
-                    for j in 0..cols.len() {
-                        b.art(Art::Cell(
-                            left + dx + indent + j as f64 * cw,
+                    let location = (b.len() - 1, column);
+                    if let Some(h) = &mut header
+                        && h.location != location
+                    {
+                        let t = &h.tiles[0];
+                        let sx = left + dx + indent - t.x;
+                        let sy = y - t.y;
+                        let need = if segment == 0 {
+                            min
+                        } else {
+                            cols.iter()
+                                .zip(&indices)
+                                .filter_map(|(v, &k)| v.get(k))
+                                .map(|l| l.h)
+                                .fold(0., f64::max)
+                                + 2. * pad
+                        };
+                        if y + t.h + need <= limit {
+                            for tile in &h.tiles {
+                                b.art(Art::Cell(Tile {
+                                    x: tile.x + sx,
+                                    y: tile.y + sy,
+                                    ..tile.clone()
+                                }))
+                            }
+                            b.art(Art::Repeat(h.lines.clone(), sx, sy));
+                            y += t.h;
+                        }
+                        h.location = location;
+                    }
+                    let mut height = remaining.min((limit - y).max(0.));
+                    let mut done = true;
+                    for (col, k) in cols.iter_mut().zip(&mut indices) {
+                        let mut yy = y + pad;
+                        while let Some(line) = col.get_mut(*k) {
+                            if yy + line.h + pad > limit && yy > y + pad {
+                                done = false;
+                                break;
+                            }
+                            line.page = location.0;
+                            line.x += dx;
+                            line.y = yy;
+                            yy += line.h;
+                            *k += 1;
+                        }
+                        height = height.max(yy + pad - y);
+                    }
+                    let mut tiles = vec![];
+                    let mut edge = 0;
+                    for (j, &(x, w)) in geom.iter().enumerate() {
+                        edge += row.cells[j].span;
+                        let tile = Tile {
+                            x: left + indent + dx + x,
                             y,
-                            cw,
-                            height,
-                            i == 0 || !d.paras[i - 1].table,
-                        ));
+                            w,
+                            h: height,
+                            fill: row.cells[j]
+                                .fill
+                                .unwrap_or_else(|| row.look.paint(i - first, j, d.table_end(i)).0),
+                            border: row.look.border,
+                            range: cols[j][0].start..cols[j].last().unwrap().end + 1,
+                            edge: Edge {
+                                row: i,
+                                col: if edge < row.widths.len() { edge } else { 0 },
+                                height,
+                                width: width - indent,
+                            },
+                        };
+                        b.art(Art::Cell(tile.clone()));
+                        tiles.push(tile);
+                    }
+                    if i == first && row.repeat && done && segment == 0 {
+                        header = Some(Header {
+                            tiles,
+                            lines: b.lines.len()
+                                ..b.lines.len() + cols.iter().map(Vec::len).sum::<usize>(),
+                            location,
+                        })
                     }
                     y += height;
                     bottom_used = bottom_used.max(y);
+                    if done {
+                        break;
+                    }
+                    remaining = (remaining - height).max(0.);
+                    segment += 1;
+                    advance!();
                 }
-                for mut line in cols.into_iter().flatten() {
-                    let (page, dx, dy) = positions[line.page];
-                    line.page = page;
-                    line.x += dx;
-                    line.y += dy;
-                    b.pages[page].lines.push(b.lines.len());
-                    b.lines.push(line);
+                for line in cols.into_iter().flatten() {
+                    b.pages[line.page].lines.push(b.lines.len());
+                    b.lines.push(line)
                 }
             } else {
                 let mut lines = cols.remove(0).into_iter().peekable();
@@ -554,15 +659,28 @@ impl Book {
         }
         for art in &self.pages[n].art {
             match art {
-                Art::Cell(x, y, w, h, first) => {
-                    c.rectangle(*x, *y, *w, *h);
-                    if *first {
-                        c.set_source_rgb(0.90, 0.94, 1.);
-                        let _ = c.fill_preserve();
+                Art::Repeat(ids, dx, dy) => {
+                    for i in ids.clone() {
+                        let l = &self.lines[i];
+                        c.move_to(l.x + dx, l.y + dy + l.baseline);
+                        pc::show_layout_line(c, &l.line)
                     }
-                    c.set_source_rgb(0.59, 0.67, 0.79);
-                    c.set_line_width(0.55);
-                    let _ = c.stroke();
+                }
+                Art::Cell(t) => {
+                    let set = |n| {
+                        let (r, g, b) = rgb(n);
+                        c.set_source_rgb(r as f64 / 65535., g as f64 / 65535., b as f64 / 65535.)
+                    };
+                    c.rectangle(t.x, t.y, t.w, t.h);
+                    set(t.fill);
+                    let _ = c.fill_preserve();
+                    if let Some(n) = t.border {
+                        set(n);
+                        c.set_line_width(0.55);
+                        let _ = c.stroke();
+                    } else {
+                        c.new_path()
+                    }
                 }
                 Art::Mark(t, x, y, s, w) => {
                     c.set_source_rgb(0.1, 0.1, 0.1);
