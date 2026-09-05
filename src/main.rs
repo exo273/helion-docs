@@ -10,6 +10,8 @@ mod ribbon;
 mod sample;
 mod spell;
 mod styles;
+mod table;
+mod table_style;
 mod templates;
 mod word;
 use editor::{Editor, State};
@@ -50,6 +52,7 @@ struct Ui {
     recovered: Cell<bool>,
     stamp: RefCell<Option<String>>,
     column: Cell<Option<f64>>,
+    table_guide: Cell<Option<(bool, f64)>>,
     ruler: Cell<bool>,
     marks: Cell<bool>,
     rev: Cell<u64>,
@@ -142,6 +145,15 @@ impl Ui {
             b.paint(c, &e.now.doc, n, sel.clone(), cursor);
             b.guides(c, &e.now.doc, n, self.ruler.get(), self.marks.get());
             let _ = c.restore();
+        }
+        if let Some((vertical, pos)) = self.table_guide.get() {
+            c.set_source_rgba(0.17, 0.48, 0.96, 0.85);
+            if vertical {
+                c.rectangle(pos, top, 1.5, bottom - top)
+            } else {
+                c.rectangle(0., pos, w as f64, 1.5)
+            }
+            let _ = c.fill();
         }
     }
     fn sync(self: &Rc<Self>, changed: bool) {
@@ -319,6 +331,7 @@ fn build_with_backup(
         recovered: Cell::new(draft.is_some()),
         stamp: Default::default(),
         column: Cell::new(None),
+        table_guide: Cell::new(None),
         ruler: Cell::new(false),
         marks: Cell::new(false),
         original: source,
