@@ -144,7 +144,7 @@ pub struct Para {
     pub after: f64,
     pub page: bool,
     pub level: u8,
-    pub table: bool,
+    pub table: Option<crate::table::GridRow>,
 
     pub font: Font,
 }
@@ -168,7 +168,7 @@ impl Default for Para {
             after: 6.,
             page: false,
             level: 0,
-            table: false,
+            table: None,
 
             font: Font::default(),
         }
