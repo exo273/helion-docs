@@ -7,12 +7,16 @@ pub fn example() -> Doc {
     s.doc().initial.normal.number = true;
     let mut line = |t: &str, level: u8, page: bool, list: u8, table: bool| {
         if !s.doc.text.is_empty() {
-            s.enter(page)
+            if !page && s.doc.paras.last().unwrap().table.is_some() {
+                s.replace("\n")
+            } else {
+                s.enter(page)
+            }
         }
         s.style(level);
         s.paras(|p| {
             p.list = list;
-            p.table = table
+            p.table = table.then(Default::default)
         });
         if table {
             s.format(|f| {
