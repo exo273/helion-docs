@@ -128,4 +128,30 @@ impl State {
             self.doc().paras[first + k].table = Some(row);
         }
     }
+    pub fn table_tab(&mut self, back: bool) {
+        let Some(g) = Grid::at(&self.doc, self.pos) else {
+            return;
+        };
+        let row = g.current();
+        let target = if back {
+            if g.j > 0 {
+                Some(row.cells[g.j - 1].start)
+            } else if g.i > 0 {
+                Some(g.rows[g.i - 1].cells.last().unwrap().start)
+            } else {
+                None
+            }
+        } else if g.j + 1 < row.cells.len() {
+            Some(row.cells[g.j + 1].start)
+        } else if g.i + 1 < g.rows.len() {
+            Some(g.rows[g.i + 1].range.start)
+        } else {
+            None
+        };
+        if let Some(at) = target {
+            self.go(at, false)
+        } else if !back {
+            let _ = self.table_edit("Añadir fila");
+        }
+    }
 }
