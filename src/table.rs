@@ -79,3 +79,53 @@ pub struct Grid {
     pub i: usize,
     pub j: usize,
 }
+impl Grid {
+    pub fn at(d: &Doc, pos: usize) -> Option<Self> {
+        let index = d.index(pos);
+        d.paras[index].table.as_ref()?;
+        let mut first = index;
+        while !d.table_start(first) {
+            first -= 1
+        }
+        let mut start = d.paragraph(pos).start;
+        for _ in first..index {
+            start = d.paragraph(start - 1).start;
+        }
+        let mut rows = vec![];
+        for k in first..d.paras.len() {
+            let range = d.paragraph(start);
+            let cells: Vec<_> = d.text[range.clone()]
+                .split('\t')
+                .scan(start, |at, t| {
+                    let r = *at..*at + t.len();
+                    *at = r.end + 1;
+                    Some(r)
+                })
+                .collect();
+            let row = d.paras[k].table.as_ref()?.normalized(cells.len());
+            start = range.end + 1;
+            rows.push(RowInfo { range, cells, row });
+            if d.table_end(k) {
+                break;
+            }
+        }
+        let i = index - first;
+        let j = rows[i].cells.partition_point(|r| r.end < pos);
+        Some(Self { first, rows, i, j })
+    }
+    fn current(&self) -> &RowInfo {
+        &self.rows[self.i]
+    }
+}
+impl State {
+    pub fn insert_table(&mut self, text: &str) {
+        self.block(text, |p| p.table = Some(GridRow::default()));
+        let first = self.doc.index(self.pos);
+        for (k, t) in text.split('\n').enumerate() {
+            let mut row = GridRow::default().normalized(t.split('\t').count());
+            row.start = k == 0;
+            row.repeat = k == 0;
+            self.doc().paras[first + k].table = Some(row);
+        }
+    }
+}
