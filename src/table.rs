@@ -158,4 +158,197 @@ impl State {
         let f = self.doc.font(r.start);
         self.doc().replace(r, s, &f);
     }
+    pub fn table_edit(&mut self, key: &str) -> Result<()> {
+        let g = Grid::at(&self.doc, self.pos).ok_or("Coloca el cursor dentro de una tabla.")?;
+        let row = g.current();
+        let i = g.first + g.i;
+        let j = g.j;
+        let start = row.cells[j].start;
+        let mut dest = start;
+        match key {
+            "Añadir fila" | "Insertar encima" => {
+                let above = key == "Insertar encima";
+                let n = row.row.widths.len();
+                let mut next = row.row.clone();
+                next.cells = vec![GridCell::default(); n];
+                next.height = 0.;
+                next.repeat = false;
+                next.start = false;
+                let idx = if above { i } else { i + 1 };
+                if above {
+                    dest = row.range.start;
+                    let section = self.doc().paras[i].section.take();
+                    let old = self.doc().paras[i].table.take();
+                    self.splice(dest..dest, &format!("{}\n", "\t".repeat(n - 1)));
+                    self.doc().paras[i].section = section;
+                    let mut old = old.unwrap();
+                    next.start = old.start;
+                    old.start = false;
+                    next.repeat = old.repeat;
+                    old.repeat = false;
+                    self.doc().paras[i + 1].table = Some(old);
+                } else {
+                    let at = row.range.end;
+                    self.splice(at..at, &format!("\n{}", "\t".repeat(n - 1)));
+                    dest = at + 1;
+                }
+                self.doc().paras[idx].table = Some(next);
+            }
+            "Eliminar fila" => {
+                if g.rows.len() == 1 {
+                    self.splice(row.range.clone(), "");
+                    self.doc().paras[i].table = None;
+                    dest = row.range.start;
+                } else if g.i == 0 {
+                    let section = self.doc().paras[i].section.take();
+                    self.splice(row.range.start..g.rows[1].range.start, "");
+                    let p = &mut self.doc().paras[i];
+                    p.section = section;
+                    let meta = p.table.as_mut().unwrap();
+                    meta.start = true;
+                    meta.repeat = row.row.repeat;
+                    dest = row.range.start;
+                } else {
+                    self.splice(row.range.start - 1..row.range.end, "");
+                    dest = row.range.start - 1;
+                }
+            }
+            "Añadir columna" | "Insertar izquierda" | "Eliminar columna" => {
+                let remove = key == "Eliminar columna";
+                let mut col = row.row.column(j);
+                if key == "Añadir columna" {
+                    col += row.row.cells[j].span
+                }
+                if remove && row.row.widths.len() == 1 {
+                    return Err("La tabla necesita al menos una columna.".into());
+                }
+                if g.rows
+                    .iter()
+                    .any(|r| r.row.widths.len() != row.row.widths.len())
+                {
+                    return Err(
+                        "Distribuye primero las filas con distinto número de columnas.".into(),
+                    );
+                }
+                for (k, r) in g.rows.iter().enumerate().rev() {
+                    let mut meta = r.row.clone();
+                    let mut c = 0;
+                    let mut x = 0;
+                    while c < meta.cells.len() && x + meta.cells[c].span <= col {
+                        x += meta.cells[c].span;
+                        c += 1
+                    }
+                    if remove {
+                        meta.widths.remove(col);
+                        if meta.cells[c].span > 1 {
+                            meta.cells[c].span -= 1
+                        } else {
+                            let range = r.cells[c].clone();
+                            self.splice(
+                                if c == 0 {
+                                    range.start..range.end + 1
+                                } else {
+                                    range.start - 1..range.end
+                                },
+                                "",
+                            );
+                            meta.cells.remove(c);
+                        }
+                    } else {
+                        let mean = meta.widths.iter().sum::<f64>() / meta.widths.len() as f64;
+                        meta.widths.insert(col, mean);
+                        if x < col {
+                            meta.cells[c].span += 1
+                        } else {
+                            let at = r.cells.get(c).map_or(r.range.end, |v| v.start);
+                            self.splice(at..at, "\t");
+                            meta.cells.insert(c, GridCell::default());
+                        }
+                    }
+                    self.doc().paras[g.first + k].table = Some(meta);
+                }
+                let at = self
+                    .doc
+                    .text
+                    .split_inclusive('\n')
+                    .take(i)
+                    .map(str::len)
+                    .sum::<usize>();
+                let new = Grid::at(&self.doc, at).unwrap();
+                let idx = j + usize::from(key == "Añadir columna");
+                dest = new.current().cells[idx.min(new.current().cells.len() - 1)].start;
+            }
+            "Combinar" => {
+                let r = self.selection();
+                if r.start < row.range.start || r.end > row.range.end {
+                    return Err("Selecciona celdas de una misma fila.".into());
+                }
+                let a = row.cells.partition_point(|x| x.end < r.start);
+                let b = row.cells.partition_point(|x| x.end < r.end).max(a + 1);
+                if b >= row.cells.len() {
+                    return Err(
+                        "Selecciona dos celdas o sitúate a la izquierda de la unión.".into(),
+                    );
+                }
+                let mut meta = row.row.clone();
+                meta.cells[a].span = meta.cells[a..=b].iter().map(|c| c.span).sum();
+                meta.cells.drain(a + 1..=b);
+                for cell in row.cells[a..b].iter().rev() {
+                    self.splice(cell.end..cell.end + 1, "\u{2029}");
+                }
+                self.doc().paras[i].table = Some(meta);
+                dest = row.cells[a].start;
+            }
+            "Dividir" => {
+                let mut meta = row.row.clone();
+                let span = meta.cells[j].span;
+                if span == 1 {
+                    return Err("Elige una celda combinada.".into());
+                }
+                let range = row.cells[j].clone();
+                let breaks = self.doc.text[range.clone()]
+                    .match_indices(PARA)
+                    .take(span - 1)
+                    .map(|(k, _)| k + start)
+                    .collect::<Vec<_>>();
+                self.splice(range.end..range.end, &"\t".repeat(span - 1 - breaks.len()));
+                for k in breaks.into_iter().rev() {
+                    self.splice(k..k + PARA.len_utf8(), "\t");
+                }
+                meta.cells[j].span = 1;
+                meta.cells
+                    .splice(j + 1..j + 1, vec![GridCell::default(); span - 1]);
+                self.doc().paras[i].table = Some(meta);
+            }
+            "Distribuir columnas" | "Distribuir filas" | "Convertir en texto" => {
+                let height = g.rows.iter().map(|r| r.row.height).fold(0., f64::max);
+                for (k, r) in g.rows.iter().enumerate().rev() {
+                    let mut meta = r.row.clone();
+                    match key {
+                        "Distribuir columnas" => meta.widths.fill(1.),
+                        "Distribuir filas" => meta.height = height,
+                        _ => {
+                            self.doc().paras[g.first + k].table = None;
+                            let text = &self.doc.text[r.range.clone()];
+                            for at in text
+                                .match_indices(PARA)
+                                .map(|(idx, _)| r.range.start + idx)
+                                .collect::<Vec<_>>()
+                                .into_iter()
+                                .rev()
+                            {
+                                self.splice(at..at + 3, "\n");
+                            }
+                            continue;
+                        }
+                    }
+                    self.doc().paras[g.first + k].table = Some(meta);
+                }
+                dest = g.rows[0].range.start;
+            }
+            _ => return Err("Acción desconocida".into()),
+        }
+        self.go(dest, false);
+        Ok(())
+    }
 }
