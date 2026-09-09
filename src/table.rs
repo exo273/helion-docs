@@ -154,4 +154,8 @@ impl State {
             let _ = self.table_edit("Añadir fila");
         }
     }
+    fn splice(&mut self, r: Range<usize>, s: &str) {
+        let f = self.doc.font(r.start);
+        self.doc().replace(r, s, &f);
+    }
 }
