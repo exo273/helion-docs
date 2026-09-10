@@ -352,3 +352,42 @@ impl State {
         Ok(())
     }
 }
+
+impl State {
+    pub fn resize_table(&mut self, edge: layout::Edge, dx: f64, dy: f64) {
+        let at = self
+            .doc
+            .text
+            .split_inclusive('\n')
+            .take(edge.row)
+            .map(str::len)
+            .sum();
+        let Some(g) = Grid::at(&self.doc, at) else {
+            return;
+        };
+        if edge.col == 0 {
+            self.doc().paras[edge.row].table.as_mut().unwrap().height =
+                (edge.height + dy).clamp(0., 1500.);
+            return;
+        }
+        let mut widths = g.current().row.sizes(edge.width);
+        let j = edge.col;
+        if j >= widths.len() {
+            return;
+        }
+        let min = 16f64.min((widths[j - 1] + widths[j]) * 0.45);
+        let change = dx.clamp(min - widths[j - 1], widths[j] - min);
+        widths[j - 1] += change;
+        widths[j] -= change;
+        for (k, r) in g.rows.iter().enumerate() {
+            if r.row.widths.len() == widths.len() {
+                self.doc().paras[g.first + k]
+                    .table
+                    .as_mut()
+                    .unwrap()
+                    .widths
+                    .clone_from(&widths)
+            }
+        }
+    }
+}
