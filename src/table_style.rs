@@ -96,3 +96,7 @@ impl Look {
         (self.fill[z], self.ink[z])
     }
 }
+fn rgba(n: u32) -> gdk::RGBA {
+    let f = |s: u32| ((n >> s) & 255) as f32 / 255.;
+    gdk::RGBA::new(f(16), f(8), f(0), 1.)
+}
