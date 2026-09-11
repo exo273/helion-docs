@@ -80,4 +80,19 @@ impl Look {
             flags,
         }
     }
+    pub fn paint(&self, i: usize, j: usize, last: bool) -> (u32, Option<u32>) {
+        let [head, stripes, first, total] = self.flags;
+        let z = if head && i == 0 {
+            0
+        } else if total && last {
+            4
+        } else if first && j == 0 {
+            3
+        } else if stripes && i.is_multiple_of(2) {
+            2
+        } else {
+            1
+        };
+        (self.fill[z], self.ink[z])
+    }
 }
