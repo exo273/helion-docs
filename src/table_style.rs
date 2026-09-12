@@ -157,3 +157,65 @@ fn sample(look: Rc<Cell<Look>>, large: bool, labels: Vec<Vec<String>>) -> Drawin
     });
     a
 }
+impl Ui {
+    pub fn table_command(self: &Rc<Self>, key: &str) {
+        let g = {
+            let e = self.e.borrow();
+            Grid::at(&e.now.doc, e.now.pos)
+        };
+        let Some(g) = g else {
+            self.error("Coloca el cursor dentro de una tabla.");
+            return;
+        };
+        let items: &[&str] = match key {
+            "Filas" => &["Insertar encima", "Añadir fila", "Eliminar fila"],
+            "Columnas de tabla" => &["Insertar izquierda", "Añadir columna", "Eliminar columna"],
+            "Distribuir" => &["Distribuir columnas", "Distribuir filas"],
+            "Opciones de fila" => {
+                let (w, b) = self.dialog(key);
+                let repeat = gtk::CheckButton::with_label("Repetir la primera fila en cada página");
+                repeat.set_active(g.rows[0].row.repeat);
+                b.append(&repeat);
+                let split =
+                    gtk::CheckButton::with_label("Permitir dividir esta fila entre páginas");
+                split.set_active(!g.rows[g.i].row.keep);
+                b.append(&split);
+                let height = gtk::SpinButton::with_range(0., 1500., 1.);
+                height.set_value(g.rows[g.i].row.height);
+                b.append(&Label::new(Some("Altura mínima en puntos · 0 automática")));
+                b.append(&height);
+                self.apply(&w, &b, move |u| {
+                    u.change(false, |s| {
+                        let p = &mut s.doc().paras;
+                        p[g.first].table.as_mut().unwrap().repeat = repeat.is_active();
+                        let r = p[g.first + g.i].table.as_mut().unwrap();
+                        r.keep = !split.is_active();
+                        r.height = height.value();
+                    });
+                    true
+                });
+                return;
+            }
+            "Estilos de tabla" => return self.table_gallery(g),
+            _ => {
+                let mut result = Ok(());
+                self.change(false, |s| result = s.table_edit(key));
+                if let Err(e) = result {
+                    self.error(&e)
+                }
+                return;
+            }
+        };
+        let (w, b) = self.dialog(key);
+        for &item in items {
+            let weak = w.downgrade();
+            b.append(&button(self, item, "", move |u| {
+                if let Some(w) = weak.upgrade() {
+                    w.close()
+                }
+                u.table_command(item)
+            }))
+        }
+        w.present()
+    }
+}
