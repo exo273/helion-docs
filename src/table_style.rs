@@ -100,3 +100,60 @@ fn rgba(n: u32) -> gdk::RGBA {
     let f = |s: u32| ((n >> s) & 255) as f32 / 255.;
     gdk::RGBA::new(f(16), f(8), f(0), 1.)
 }
+fn sample(look: Rc<Cell<Look>>, large: bool, labels: Vec<Vec<String>>) -> DrawingArea {
+    let a = DrawingArea::builder()
+        .content_width(if large { 245 } else { 82 })
+        .content_height(if large { 158 } else { 48 })
+        .build();
+    a.set_draw_func(move |_, c, w, h| {
+        let look = look.get();
+        let set = |n| {
+            let v = rgba(n);
+            c.set_source_rgb(v.red() as f64, v.green() as f64, v.blue() as f64)
+        };
+        let dx = w as f64 / 3.;
+        let dy = h as f64 / 5.;
+        for i in 0..5 {
+            for j in 0..3 {
+                let (bg, fg) = look.paint(i, j, i == 4);
+                let x = dx * j as f64;
+                let y = dy * i as f64;
+                set(bg);
+                c.rectangle(x, y, dx, dy);
+                let _ = c.fill();
+                if let Some(n) = look.border {
+                    set(n);
+                    c.rectangle(x, y, dx, dy);
+                    c.set_line_width(0.65);
+                    let _ = c.stroke();
+                }
+                set(fg.unwrap_or(0x20242b));
+                if large {
+                    let fallback = [
+                        ["Zona", "Cantidad", "Importe"],
+                        ["Norte", "15", "120"],
+                        ["Centro", "10", "80"],
+                        ["Sur", "20", "160"],
+                        ["Total", "45", "360"],
+                    ];
+                    let text = labels
+                        .get(i)
+                        .and_then(|v| v.get(j))
+                        .filter(|t| !t.is_empty())
+                        .map_or(fallback[i][j], String::as_str);
+                    let _ = c.save();
+                    c.rectangle(x + 4., y, dx - 8., dy);
+                    c.clip();
+                    c.move_to(x + 7., y + dy / 2. + 4.);
+                    c.set_font_size(12.);
+                    let _ = c.show_text(text);
+                    let _ = c.restore();
+                } else {
+                    c.rectangle(x + 4., y + dy / 2., dx * 0.52, 1.5);
+                    let _ = c.fill();
+                }
+            }
+        }
+    });
+    a
+}
