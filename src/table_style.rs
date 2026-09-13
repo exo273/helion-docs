@@ -218,4 +218,182 @@ impl Ui {
         }
         w.present()
     }
+    fn table_gallery(self: &Rc<Self>, g: Grid) {
+        let (w, b) = self.dialog("Estilos de tabla");
+        let path = data().join("table-styles.json");
+        let library = fs::read(&path)
+            .ok()
+            .and_then(|v| serde_json::from_slice::<BTreeMap<String, Look>>(&v).ok())
+            .unwrap_or_default();
+        let look = Rc::new(Cell::new(g.rows[0].row.look));
+        let labels = {
+            let e = self.e.borrow();
+            g.rows
+                .iter()
+                .take(5)
+                .map(|r| {
+                    r.cells
+                        .iter()
+                        .take(3)
+                        .map(|c| e.now.doc.text[c.clone()].chars().take(25).collect())
+                        .collect()
+                })
+                .collect()
+        };
+        let preview = sample(look.clone(), true, labels);
+        let panels = Row::new(Horizontal, 18);
+        let left = Row::new(Vertical, 8);
+        let colors = gtk::Grid::builder()
+            .column_spacing(10)
+            .row_spacing(5)
+            .build();
+        left.append(&preview);
+        panels.append(&left);
+        panels.append(&colors);
+        let mut picks = vec![];
+        let mut flags = vec![];
+        for (i, title) in ["Zona", "Fondo", "Texto"].iter().enumerate() {
+            colors.attach(&Label::new(Some(title)), i as i32, 0, 1, 1)
+        }
+        for (i, title) in [
+            "Encabezado",
+            "Impares",
+            "Pares",
+            "Primera columna",
+            "Totales",
+            "Bordes",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let y = i as i32 + 1;
+            if i == 1 {
+                colors.attach(&Label::new(Some(title)), 0, y, 1, 1)
+            } else {
+                let check = gtk::CheckButton::with_label(title);
+                let idx = flags.len();
+                let l = look.clone();
+                let p = preview.clone();
+                check.connect_toggled(move |c| {
+                    let mut v = l.get();
+                    if idx < 4 {
+                        v.flags[idx] = c.is_active()
+                    } else {
+                        v.border = c.is_active().then_some(v.border.unwrap_or(0x9aaec8))
+                    }
+                    l.set(v);
+                    p.queue_draw()
+                });
+                colors.attach(&check, 0, y, 1, 1);
+                flags.push(check);
+            }
+            for j in 0..if i == 5 { 1 } else { 2 } {
+                let pick = gtk::ColorDialogButton::new(Some(
+                    gtk::ColorDialog::builder().with_alpha(false).build(),
+                ));
+                let l = look.clone();
+                let p = preview.clone();
+                let border = flags.last().unwrap().clone();
+                pick.connect_rgba_notify(move |c| {
+                    let v = c.rgba();
+                    let n = [v.red(), v.green(), v.blue()]
+                        .into_iter()
+                        .fold(0, |a, x| a * 256 + (x * 255.).round() as u32);
+                    let mut s = l.get();
+                    if i == 5 {
+                        border.set_active(true);
+                        s.border = Some(n)
+                    } else if j == 0 {
+                        s.fill[i] = n
+                    } else {
+                        s.ink[i] = Some(n)
+                    }
+                    l.set(s);
+                    p.queue_draw()
+                });
+                colors.attach(&pick, j + 1, y, 1, 1);
+                picks.push(pick);
+            }
+        }
+        let l = look.clone();
+        let select = Rc::new(move |v: Look| {
+            for (i, c) in picks.iter().enumerate() {
+                c.set_rgba(&rgba(if i == 10 {
+                    v.border.unwrap_or(0x9aaec8)
+                } else if i % 2 == 0 {
+                    v.fill[i / 2]
+                } else {
+                    v.ink[i / 2].unwrap_or(0x20242b)
+                }))
+            }
+            for (i, c) in flags.iter().enumerate() {
+                c.set_active(if i == 4 {
+                    v.border.is_some()
+                } else {
+                    v.flags[i]
+                })
+            }
+            l.set(v);
+            preview.queue_draw()
+        });
+        select(look.get());
+        let grid = gtk::Grid::builder()
+            .column_homogeneous(true)
+            .column_spacing(2)
+            .row_spacing(2)
+            .build();
+        for (i, (name, v)) in THEMES
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (t.0, Look::preset(i)))
+            .chain(library.iter().map(|(n, v)| (n.as_str(), *v)))
+            .enumerate()
+        {
+            let cb = select.clone();
+            let card = button(self, name, "", move |_| cb(v));
+            let col = Row::new(Vertical, 4);
+            col.append(&sample(Rc::new(Cell::new(v)), false, vec![]));
+            let label = Label::new(Some(name));
+            label.set_max_width_chars(10);
+            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            col.append(&label);
+            card.set_child(Some(&col));
+            grid.attach(&card, i as i32 % 5, i as i32 / 5, 1, 1)
+        }
+        b.append(
+            &ScrolledWindow::builder()
+                .min_content_height(180)
+                .propagate_natural_width(true)
+                .child(&grid)
+                .build(),
+        );
+        b.append(&panels);
+        let name = gtk::Entry::builder()
+            .placeholder_text("Guardar como estilo local · nombre opcional")
+            .build();
+        b.append(&name);
+        self.apply(&w, &b, move |u| {
+            let v = look.get();
+            let text = name.text();
+            let key = text.trim();
+            if !key.is_empty() {
+                let mut lib = library.clone();
+                lib.insert(key.into(), v);
+                if let Err(e) = files::atomic(&path, &serde_json::to_vec(&lib).unwrap()) {
+                    u.error(&e);
+                    return false;
+                }
+            }
+            u.change(false, |s| {
+                for p in &mut s.doc().paras[g.first..g.first + g.rows.len()] {
+                    let r = p.table.as_mut().unwrap();
+                    r.look = v;
+                    for c in &mut r.cells {
+                        c.fill = None
+                    }
+                }
+            });
+            true
+        })
+    }
 }
