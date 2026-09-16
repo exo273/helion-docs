@@ -142,8 +142,8 @@ impl State {
         self.apply_style(&id);
     }
     pub fn insert_image(&mut self, im: Image) {
-        self.block("\u{fffc}", |p| p.align = 1);
-        let at = self.pos;
+        let at = self.selection().start;
+        self.replace("\u{fffc}");
         self.doc().images.insert(at, im);
     }
     pub fn block(&mut self, text: &str, edit: impl Fn(&mut Para)) {
