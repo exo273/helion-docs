@@ -4,6 +4,22 @@ use glib::Propagation::{Proceed, Stop};
 use unicode_segmentation::UnicodeSegmentation;
 thread_local! {static CLIP: RefCell<Option<(gdk::ContentProvider,State)>>=const{RefCell::new(None)};}
 impl Ui {
+    fn object_hit(&self, x: f64, y: f64) -> Option<(objects::Frame, Option<usize>)> {
+        let e = self.e.borrow();
+        let b = &e.book;
+        let k = self.scale();
+        let n = b.at_y(y, k);
+        let x = (x - self.left(b.paper(n).w)) / k;
+        let y = (y - b.origin(n, k)) / k;
+        b.frames(n).find_map(|f| {
+            let corner = f
+                .corners()
+                .iter()
+                .position(|(a, b)| (a - x).abs() < 6. / k && (b - y).abs() < 6. / k);
+            (corner.is_some() || (x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h))
+                .then_some((f, corner))
+        })
+    }
     fn table_edge(&self, x: f64, y: f64) -> Option<layout::Edge> {
         let e = self.e.borrow();
         let b = &e.book;
@@ -303,6 +319,14 @@ impl Ui {
         click.connect_pressed(move |g, count, x, y| {
             if let Some(u) = weak.upgrade() {
                 u.area.grab_focus();
+                if let Some((f, _)) = u.object_hit(x, y) {
+                    u.go(f.at, false);
+                    u.go(f.at + 3, true);
+                    if count == 2 {
+                        u.object_command("Editar objeto")
+                    }
+                    return;
+                }
                 let i = u.hit(x, y);
                 if count == 1 {
                     u.go(i, g.current_event_state().contains(M::SHIFT_MASK))
@@ -328,6 +352,14 @@ impl Ui {
         let weak = Rc::downgrade(self);
         hover.connect_motion(move |_, x, y| {
             if let Some(u) = weak.upgrade() {
+                if let Some((_, corner)) = u.object_hit(x, y) {
+                    u.area.set_cursor_from_name(Some(match corner {
+                        Some(0 | 3) => "nwse-resize",
+                        Some(_) => "nesw-resize",
+                        None => "grab",
+                    }));
+                    return;
+                }
                 u.area.set_cursor_from_name(Some(match u.table_edge(x, y) {
                     Some(e) if e.col == 0 => "row-resize",
                     Some(_) => "col-resize",
@@ -344,6 +376,32 @@ impl Ui {
             if let Some(u) = weak.upgrade()
                 && let Some((x, y)) = g.start_point()
             {
+                if let Some((frame, corner)) = u.object_hit(x, y) {
+                    let e = u.e.borrow();
+                    let k = u.scale();
+                    let n = e.book.at_y(y, k);
+                    let mut a = u.left(e.book.paper(n).w) + frame.x * k;
+                    let mut b = e.book.origin(n, k) + frame.y * k;
+                    let mut w = frame.w * k;
+                    let mut h = frame.h * k;
+                    if let Some(c) = corner {
+                        let ratio = frame.drag_scale(c, dx / k, dy / k);
+                        if c % 2 == 0 {
+                            a += w * (1. - ratio)
+                        }
+                        if c < 2 {
+                            b += h * (1. - ratio)
+                        }
+                        w *= ratio;
+                        h *= ratio;
+                    } else {
+                        a += dx;
+                        b += dy
+                    }
+                    u.object_guide.set(Some((a, b, w, h)));
+                    u.area.queue_draw();
+                    return;
+                }
                 if let Some(edge) = u.table_edge(x, y) {
                     u.table_guide.set(Some((
                         edge.col > 0,
@@ -363,7 +421,25 @@ impl Ui {
             pos.set(None);
             let Some(u) = weak.upgrade() else { return };
             u.table_guide.set(None);
+            u.object_guide.set(None);
             u.area.queue_draw();
+            if let Some((x, y)) = gesture.start_point()
+                && let Some((frame, corner)) = u.object_hit(x, y)
+                && dx.abs() + dy.abs() > 2.
+            {
+                let k = u.scale();
+                if let Some(c) = corner {
+                    let w = frame.w * frame.drag_scale(c, dx / k, dy / k);
+                    u.change(false, |s| {
+                        s.doc().images.get_mut(&frame.at).unwrap().resize(w)
+                    })
+                } else {
+                    let to = u.hit(x + dx, y + dy);
+                    let right = x + dx > u.area.width() as f64 * 0.5;
+                    u.change(false, |s| s.move_image(frame.at, to, right))
+                }
+                return;
+            }
             if let Some((x, y)) = gesture.start_point()
                 && let Some(edge) = u.table_edge(x, y)
                 && dx.abs() + dy.abs() > 1.
@@ -378,6 +454,7 @@ impl Ui {
             pos.set(None);
             if let Some(u) = weak.upgrade() {
                 u.table_guide.set(None);
+                u.object_guide.set(None);
                 u.area.queue_draw()
             }
         });
