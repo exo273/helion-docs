@@ -627,6 +627,20 @@ fn gtk_recovery() {
     for _ in 0..40 {
         ctx.iteration(false);
     }
+    let at = *u.e.borrow().now.doc.images.keys().next().unwrap();
+    u.go(at, false);
+    for cmd in [
+        "Forma",
+        "Gráfico",
+        "Editar objeto",
+        "Cuadro de texto",
+        "Pie de imagen",
+    ] {
+        u.command(cmd)
+    }
+    for _ in 0..100 {
+        ctx.iteration(false);
+    }
     u.change(false, |s| s.insert_table("Uno\tDos\nTres\tCuatro"));
     for cmd in [
         "Estilos de tabla",
