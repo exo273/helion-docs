@@ -4,10 +4,12 @@ mod input;
 mod install;
 mod layout;
 mod model;
+mod objects;
 mod paste;
 mod review;
 mod ribbon;
 mod sample;
+mod shapes;
 mod spell;
 mod styles;
 mod table;
@@ -53,6 +55,7 @@ struct Ui {
     stamp: RefCell<Option<String>>,
     column: Cell<Option<f64>>,
     table_guide: Cell<Option<(bool, f64)>>,
+    object_guide: Cell<Option<(f64, f64, f64, f64)>>,
     ruler: Cell<bool>,
     marks: Cell<bool>,
     rev: Cell<u64>,
@@ -143,8 +146,30 @@ impl Ui {
             c.translate(x, y);
             c.scale(k, k);
             b.paint(c, &e.now.doc, n, sel.clone(), cursor);
+            for f in b
+                .frames(n)
+                .filter(|f| sel.start == f.at && sel.end == f.at + 3)
+            {
+                c.set_source_rgb(0.14, 0.45, 0.91);
+                c.set_line_width(1.4 / k);
+                c.rectangle(f.x, f.y, f.w, f.h);
+                let _ = c.stroke();
+                for (a, b) in f.corners() {
+                    c.rectangle(a - 4. / k, b - 4. / k, 8. / k, 8. / k);
+                    c.set_source_rgb(1., 1., 1.);
+                    let _ = c.fill_preserve();
+                    c.set_source_rgb(0.14, 0.45, 0.91);
+                    let _ = c.stroke();
+                }
+            }
             b.guides(c, &e.now.doc, n, self.ruler.get(), self.marks.get());
             let _ = c.restore();
+        }
+        if let Some((x, y, w, h)) = self.object_guide.get() {
+            c.set_source_rgba(0.12, 0.44, 0.98, 0.75);
+            c.rectangle(x, y, w, h);
+            c.set_line_width(1.5);
+            let _ = c.stroke();
         }
         if let Some((vertical, pos)) = self.table_guide.get() {
             c.set_source_rgba(0.17, 0.48, 0.96, 0.85);
@@ -332,6 +357,7 @@ fn build_with_backup(
         stamp: Default::default(),
         column: Cell::new(None),
         table_guide: Cell::new(None),
+        object_guide: Cell::new(None),
         ruler: Cell::new(false),
         marks: Cell::new(false),
         original: source,
