@@ -1,4 +1,5 @@
 use crate::model::*;
+use crate::objects::{Flow, Frame};
 use gtk::{
     cairo,
     pango::{self as p, Layout},
@@ -75,9 +76,13 @@ fn typeset(
         }
     }
     for (&at, im) in d.images.range(r.clone()) {
-        let k = (w.max(1.) / im.w)
-            .min((paper.h - paper.margins[1] - paper.margins[3] - 24.) / para.line / im.h)
-            .min(1.);
+        let k = if d.object_flow(at) != Flow::Inline {
+            0.
+        } else {
+            (w.max(1.) / im.w)
+                .min((paper.h - paper.margins[1] - paper.margins[3] - 24.) / para.line / im.h)
+                .min(1.)
+        };
         let h = (im.h * k * S) as i32;
         let rect = p::Rectangle::new(0, -h, (im.w * k * S) as i32, h);
         let mut a: p::Attribute = p::AttrShape::new(&rect, &rect).into();
@@ -149,7 +154,7 @@ enum Art {
     Repeat(Range<usize>, f64, f64),
     Mark(String, f64, f64, f64, f64),
     Cell(Tile),
-    Picture(cairo::ImageSurface, f64, f64, f64, f64),
+    Picture(cairo::ImageSurface, Frame),
 }
 #[derive(Default)]
 struct Page {
@@ -261,6 +266,15 @@ impl Book {
             pos
         }
     }
+    pub fn frames(&self, n: usize) -> impl Iterator<Item = Frame> + '_ {
+        self.pages[n].art.iter().filter_map(|a| {
+            if let Art::Picture(_, f) = a {
+                Some(*f)
+            } else {
+                None
+            }
+        })
+    }
     pub fn edge(&self, n: usize, x: f64, y: f64) -> Option<Edge> {
         self.pages[n].art.iter().find_map(|a| {
             if let Art::Cell(t) = a {
@@ -370,6 +384,31 @@ impl Book {
                     0.
                 })
             .clamp(0., (width - 12.).max(0.));
+            let floating = d
+                .images
+                .range(offset..offset + text.len())
+                .find_map(|(&at, im)| {
+                    let flow = d.object_flow(at);
+                    if flow == Flow::Inline {
+                        return None;
+                    }
+                    let (w, h) = im.fit(width - indent, limit - paper.margins[1] - 24., flow);
+                    Some((
+                        Frame {
+                            at,
+                            x: 0.,
+                            y: 0.,
+                            w,
+                            h,
+                        },
+                        flow,
+                    ))
+                });
+            let (side, shift, above) = floating.map_or((0., 0., 0.), |(f, flow)| match flow {
+                Flow::Left => (f.w + 12., f.w + 12., 0.),
+                Flow::Right => (f.w + 12., 0., 0.),
+                _ => (0., 0., f.h + 8.),
+            });
             let mut cols = vec![];
             let mut start = offset;
             let cells: Vec<_> = if para.table.is_some() {
@@ -390,38 +429,58 @@ impl Book {
             let mut max_h: f64 = 0.;
             for (j, cell) in cells.into_iter().enumerate() {
                 let (dx, cw) = geom[j];
-                let l = typeset(
-                    &ctx,
-                    d,
-                    start..start + cell.len(),
-                    para,
-                    cw - 2. * pad,
-                    paper,
-                    row.as_ref()
-                        .and_then(|r| r.look.paint(i - first, j, d.table_end(i)).1),
-                );
-                let mut it = l.iter();
                 let mut col = vec![];
                 let mut height = 0.;
+                let mut base = start;
+                let mut narrow = side > 0.;
                 loop {
-                    let line = it.line_readonly().unwrap();
-                    let rect = it.line_extents().1;
-                    let h = unit(rect.height()).max(1.) * para.line;
-                    let a = start + line.start_index() as usize;
-                    col.push(Line {
-                        page: 0,
-                        x: left + indent + dx + pad + unit(rect.x()),
-                        y: 0.,
-                        h,
-                        start: a,
-                        end: a + line.length() as usize,
-                        baseline: unit(it.baseline() - rect.y()),
-                        base: start,
-                        line,
-                        _layout: l.clone(),
-                    });
-                    height += h;
-                    if !it.next_line() {
+                    let l = typeset(
+                        &ctx,
+                        d,
+                        base..start + cell.len(),
+                        para,
+                        cw - 2. * pad - if narrow { side } else { 0. },
+                        paper,
+                        row.as_ref()
+                            .and_then(|r| r.look.paint(i - first, j, d.table_end(i)).1),
+                    );
+                    let mut it = l.iter();
+                    let mut complete = false;
+
+                    loop {
+                        let line = it.line_readonly().unwrap();
+                        let rect = it.line_extents().1;
+                        let h = unit(rect.height()).max(1.) * para.line;
+                        let a = base + line.start_index() as usize;
+                        if narrow && height >= floating.unwrap().0.h + 6. {
+                            base = a;
+                            narrow = false;
+                            break;
+                        }
+                        col.push(Line {
+                            page: 0,
+                            x: left
+                                + indent
+                                + dx
+                                + pad
+                                + unit(rect.x())
+                                + if narrow { shift } else { 0. },
+                            y: 0.,
+                            h,
+                            start: a,
+                            end: a + line.length() as usize,
+                            baseline: unit(it.baseline() - rect.y()),
+                            base,
+                            line,
+                            _layout: l.clone(),
+                        });
+                        height += h;
+                        if !it.next_line() {
+                            complete = true;
+                            break;
+                        }
+                    }
+                    if complete {
                         break;
                     }
                 }
@@ -472,11 +531,33 @@ impl Book {
                 }
                 min = max_h + para.after + next.before + required;
             }
+            if let Some((f, _)) = floating {
+                min = (min + above).max(f.h + 8.)
+            }
             if top > paper.margins[1] && top + min > limit {
                 column = sec.columns - 1;
             }
             if y + min > limit && (y > top || top > paper.margins[1]) {
                 advance!();
+            }
+            let mut floor = None;
+            if let Some((mut f, flow)) = floating {
+                f.x = left
+                    + column as f64 * stride
+                    + indent
+                    + match flow {
+                        Flow::Right => width - indent - f.w,
+                        Flow::Block => (width - indent - f.w) / 2.,
+                        _ => 0.,
+                    };
+                f.y = y;
+                if let Ok(pic) =
+                    cairo::ImageSurface::create_from_png(&mut Cursor::new(&*d.images[&f.at].png))
+                {
+                    b.art(Art::Picture(pic, f))
+                }
+                floor = Some((b.len(), column, y + f.h + 8.));
+                y += above;
             }
             if para.list != 0 {
                 b.art(Art::Mark(
@@ -606,6 +687,12 @@ impl Book {
                     b.pages[line.page].lines.push(b.lines.len());
                     b.lines.push(line);
                 }
+                if let Some((n, col, end)) = floor
+                    && n == b.len()
+                    && col == column
+                {
+                    y = y.max(end)
+                }
                 y += para.after;
             }
             bottom_used = bottom_used.max(y);
@@ -613,16 +700,22 @@ impl Book {
         }
         for l in &b.lines {
             for (&at, im) in d.images.range(l.start..l.end) {
+                if d.object_flow(at) != Flow::Inline {
+                    continue;
+                }
                 if let Ok(pic) = cairo::ImageSurface::create_from_png(&mut Cursor::new(&*im.png)) {
                     let rect = l._layout.index_to_pos((at - l.base) as i32);
                     let w = unit(rect.width()).abs();
                     let h = w * im.h / im.w;
                     b.pages[l.page].art.push(Art::Picture(
                         pic,
-                        l.cx(at).min(l.cx(at + 3)),
-                        l.y + l.baseline - h,
-                        w,
-                        h,
+                        Frame {
+                            at,
+                            x: l.cx(at).min(l.cx(at + 3)),
+                            y: l.y + l.baseline - h,
+                            w,
+                            h,
+                        },
                     ));
                 }
             }
@@ -686,12 +779,10 @@ impl Book {
                     c.set_source_rgb(0.1, 0.1, 0.1);
                     label(c, t, *x, *y, *w, *s, false)
                 }
-                Art::Picture(pic, x, y, w, h) => {
+                Art::Picture(pic, f) => {
                     let _ = c.save();
-                    c.translate(*x, *y);
-                    c.scale(*w / pic.width() as f64, *h / pic.height() as f64);
-                    let _ = c.set_source_surface(pic, 0., 0.);
-                    let _ = c.paint();
+                    c.translate(f.x, f.y);
+                    crate::objects::draw_image(c, pic, _d.images[&f.at].crop, f.w, f.h);
                     let _ = c.restore();
                 }
             }
