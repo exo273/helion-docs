@@ -215,4 +215,32 @@ impl Source {
         }
         Ok(())
     }
+    pub fn render(&self) -> Result<Image> {
+        let w = if shapes::lookup(&self.kind).is_some() {
+            120.
+        } else {
+            240.
+        };
+        let h = w / self.ratio();
+        let surf = cairo::ImageSurface::create(
+            cairo::Format::ARgb32,
+            (w * 3.) as i32,
+            (h * 3.).ceil() as i32,
+        )
+        .map_err(|e| e.to_string())?;
+        let c = Context::new(&surf).map_err(|e| e.to_string())?;
+        c.scale(3., 3.);
+        self.draw(&c, w, h)?;
+        let mut png = vec![];
+        surf.write_to_png(&mut png).map_err(|e| e.to_string())?;
+        Ok(Image {
+            w,
+            h,
+            png: png.into(),
+            alt: self.text.clone(),
+            source: Some(self.clone()),
+            crop: [0; 4],
+            flow: Flow::Inline,
+        })
+    }
 }
