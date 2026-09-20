@@ -102,4 +102,117 @@ impl Source {
             color: 0x3269cc,
         }
     }
+    fn ratio(&self) -> f64 {
+        match self.kind.as_str() {
+            "text" => 2.6,
+            "ring" | "pie" => 1.,
+            "bars" | "lineChart" => 1.7,
+            k => shapes::ratio(k),
+        }
+    }
+    fn draw(&self, c: &Context, w: f64, h: f64) -> Result<()> {
+        let kind = self.kind.as_str();
+        color(c, self.color);
+        if shapes::lookup(kind).is_some() {
+            shapes::path(c, kind, w, h);
+            if kind == "line" {
+                c.set_line_width(h * 0.25);
+                let _ = c.stroke();
+            } else {
+                let _ = c.fill();
+            }
+        } else if kind == "text" {
+            c.set_source_rgba(0.97, 0.98, 1., 1.);
+            c.rectangle(0., 0., w, h);
+            let _ = c.fill();
+            color(c, self.color);
+            c.rectangle(0., 0., w * 0.022, h);
+            let _ = c.fill();
+            let l = pangocairo::functions::create_layout(c);
+            l.set_text(&self.text);
+            l.set_width((w * 0.86 * 1024.) as i32);
+            l.set_wrap(gtk::pango::WrapMode::WordChar);
+            let mut font = gtk::pango::FontDescription::from_string("Sans");
+            for size in (8..=16).rev() {
+                font.set_absolute_size(w / 240. * size as f64 * 1024.);
+                l.set_font_description(Some(&font));
+                if l.pixel_size().1 as f64 <= h * 0.88 {
+                    break;
+                }
+            }
+            let th = l.pixel_size().1 as f64;
+            if th > h * 0.92 {
+                return Err("El texto es demasiado largo para este cuadro.".into());
+            }
+            c.move_to(w * 0.07, (h - th) / 2.);
+            pangocairo::functions::show_layout(c, &l);
+        } else {
+            let values: Vec<f64> = self
+                .text
+                .split(|ch: char| ch.is_whitespace() || ch == ';')
+                .filter(|t| !t.is_empty())
+                .map(|t| t.replace(',', ".").parse().unwrap_or(-1.))
+                .collect();
+            let total = values.iter().sum::<f64>();
+            if !(2..=30).contains(&values.len())
+                || !total.is_finite()
+                || total <= 0.
+                || values.iter().any(|v| *v < 0.)
+            {
+                return Err("Usa de 2 a 30 valores positivos separados por espacios.".into());
+            }
+            let max = values.iter().copied().fold(0., f64::max);
+            let step = w / values.len() as f64;
+            let mut angle = -TAU / 4.;
+            for (i, v) in values.iter().enumerate() {
+                let x = step * (i as f64 + 0.5);
+                let y = h * (0.92 - 0.8 * v / max);
+                match kind {
+                    "bars" => {
+                        c.rectangle(x - step * 0.34, y, step * 0.68, h * 0.92 - y);
+                        let _ = c.fill();
+                    }
+                    "lineChart" => {
+                        c.line_to(x, y);
+                    }
+                    _ => {
+                        let end = angle + v / total * TAU;
+                        color(
+                            c,
+                            [self.color, 0x42b5a4, 0xf7b354, 0xdd6c65, 0x8e74c5][i % 5],
+                        );
+                        c.arc(w / 2., h / 2., h * 0.48, angle, end);
+                        if kind == "ring" {
+                            c.arc_negative(w / 2., h / 2., h * 0.27, end, angle)
+                        } else {
+                            c.line_to(w / 2., h / 2.)
+                        }
+                        c.close_path();
+                        let _ = c.fill();
+                        angle = end;
+                    }
+                }
+            }
+            if kind == "lineChart" {
+                c.set_line_width(h * 0.035);
+                c.set_line_join(cairo::LineJoin::Round);
+                let _ = c.stroke();
+            }
+            if matches!(kind, "lineChart" | "bars") {
+                c.set_font_size((step * 0.24).min(h * 0.08));
+                for (i, v) in values.iter().enumerate() {
+                    let text = v.to_string();
+                    let tw = c.text_extents(&text).map_or(0., |e| e.width());
+                    if tw < step {
+                        c.move_to(
+                            step * (i as f64 + 0.5) - tw / 2.,
+                            h * (0.88 - 0.8 * v / max),
+                        );
+                        let _ = c.show_text(&text);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
 }
