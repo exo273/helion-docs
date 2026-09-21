@@ -256,4 +256,27 @@ impl State {
             None
         }
     }
+    pub fn move_image(&mut self, at: usize, to: usize, right: bool) {
+        let mut im = self.doc.images[&at].clone();
+        if matches!(im.flow, Flow::Left | Flow::Right) {
+            im.flow = if right { Flow::Right } else { Flow::Left }
+        }
+        let to = if im.flow == Flow::Inline {
+            to
+        } else {
+            self.doc.paragraph(to).start
+        };
+        self.go(at, false);
+        self.go(at + 3, true);
+        self.replace("");
+        self.go(
+            if to > at {
+                to.saturating_sub(3).max(at)
+            } else {
+                to
+            },
+            false,
+        );
+        self.insert_image(im)
+    }
 }
