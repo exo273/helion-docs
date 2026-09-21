@@ -244,3 +244,16 @@ impl Source {
         })
     }
 }
+impl State {
+    fn selected_image(&self) -> Option<usize> {
+        let at = self.selection().start;
+        if self.doc.images.contains_key(&at) {
+            Some(at)
+        } else if self.selection().is_empty() {
+            at.checked_sub(3)
+                .filter(|k| self.doc.images.contains_key(k))
+        } else {
+            None
+        }
+    }
+}
