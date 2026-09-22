@@ -280,3 +280,128 @@ impl State {
         self.insert_image(im)
     }
 }
+impl Ui {
+    pub fn object_command(self: &Rc<Self>, key: &str) {
+        if key == "Cuadro de texto" {
+            self.object_options(None, Source::sample("text").render().unwrap());
+            return;
+        }
+        if matches!(key, "Forma" | "Gráfico") {
+            let (w, body) = self.dialog(key);
+            let grid = gtk::Grid::builder()
+                .column_spacing(5)
+                .row_spacing(5)
+                .column_homogeneous(true)
+                .build();
+            let choices: Vec<_> = if key == "Forma" {
+                shapes::ITEMS.iter().map(|t| (t.0, t.1)).collect()
+            } else {
+                CHARTS.to_vec()
+            };
+            for (i, (kind, name)) in choices.into_iter().enumerate() {
+                let sample = Source::sample(kind);
+                let preview = DrawingArea::builder()
+                    .content_width(76)
+                    .content_height(58)
+                    .build();
+                preview.set_draw_func(move |_, c, w, h| {
+                    let width = (w as f64 - 8.).min((h as f64 - 6.) * sample.ratio());
+                    let height = width / sample.ratio();
+                    c.translate((w as f64 - width) / 2., (h as f64 - height) / 2.);
+                    let _ = sample.draw(c, width, height);
+                });
+                let weak = w.downgrade();
+                let item = button(self, name, "", move |u| {
+                    if let Some(w) = weak.upgrade() {
+                        w.close()
+                    }
+                    u.object_options(None, Source::sample(kind).render().unwrap())
+                });
+                item.set_tooltip_text(Some(name));
+                let col = Row::new(Vertical, 2);
+                col.append(&preview);
+                let title = Label::new(Some(name));
+                title.set_max_width_chars(11);
+                title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                title.add_css_class("caption");
+                col.append(&title);
+                item.set_child(Some(&col));
+                grid.attach(
+                    &item,
+                    i as i32 % if key == "Forma" { 6 } else { 4 },
+                    i as i32 / 6,
+                    1,
+                    1,
+                );
+            }
+            body.append(&grid);
+            w.present();
+            return;
+        }
+        let Some(at) = self.e.borrow().now.selected_image() else {
+            self.error("Haz clic en una imagen, forma, gráfico o cuadro de texto.");
+            return;
+        };
+        let old = self.e.borrow().now.doc.images[&at].clone();
+        if key == "Reemplazar" {
+            let u = self.clone();
+            let revision = self.rev.get();
+            glib::spawn_future_local(async move {
+                let file = gtk::FileDialog::builder()
+                    .title("Reemplazar imagen")
+                    .build();
+                if let Ok(path) = file.open_future(Some(&u.win)).await
+                    && let Some(p) = path.path()
+                    && revision == u.rev.get()
+                {
+                    match fs::read(p)
+                        .map_err(|e| e.to_string())
+                        .and_then(|b| word::image(&b, old.w))
+                    {
+                        Ok(mut im) => {
+                            im.resize(old.w);
+                            im.flow = old.flow;
+                            im.alt = old.alt;
+                            u.change(false, |s| {
+                                s.doc().images.insert(at, im);
+                            })
+                        }
+                        Err(e) => u.error(&e),
+                    }
+                }
+            });
+            return;
+        }
+        if key == "Pie de imagen" {
+            let (w, b) = self.dialog(key);
+            let entry = gtk::Entry::builder()
+                .placeholder_text("Figura 1 · Descripción")
+                .build();
+            b.append(&entry);
+            self.apply(&w, &b, move |u| {
+                if entry.text().trim().is_empty() {
+                    return false;
+                }
+                u.change(false, |s| {
+                    let end = s.doc.paragraph(at).end;
+                    s.go(end, false);
+                    s.enter(false);
+                    s.paras(|p| {
+                        p.align = 1;
+                        p.list = 0;
+                        p.level = 0;
+                    });
+                    s.format(|f| {
+                        f.size = 10.;
+                        f.italic = true;
+                        f.ink = 0x526079
+                    });
+                    s.replace(&entry.text())
+                });
+                true
+            });
+            return;
+        }
+        self.object_options(Some(at), old)
+    }
+}
