@@ -404,4 +404,175 @@ impl Ui {
         }
         self.object_options(Some(at), old)
     }
+    fn object_options(self: &Rc<Self>, at: Option<usize>, old: Image) {
+        let (w, body) = self.dialog(if at.is_some() {
+            "Editar objeto"
+        } else {
+            "Insertar objeto"
+        });
+        let panels = Row::new(Horizontal, 18);
+        body.append(&panels);
+        let left = Row::new(Vertical, 8);
+        let right = Row::new(Vertical, 8);
+        panels.append(&left);
+        panels.append(&right);
+        let preview = DrawingArea::builder()
+            .content_width(265)
+            .content_height(177)
+            .build();
+        left.append(&preview);
+        let feedback = Label::new(None);
+        feedback.set_wrap(true);
+        feedback.set_max_width_chars(30);
+        feedback.add_css_class("error");
+        left.append(&feedback);
+        let alt = gtk::Entry::builder()
+            .text(&old.alt)
+            .placeholder_text("Descripción accesible")
+            .build();
+        left.append(&Label::new(Some("Texto alternativo")));
+        left.append(&alt);
+        let width = ribbon::spin(&right, "Ancho (pt)", old.w, 1., 4000., 1.);
+        let flow = gtk::DropDown::from_strings(&[
+            "En línea",
+            "Izquierda · texto a la derecha",
+            "Derecha · texto a la izquierda",
+            "Centrado · arriba y abajo",
+        ]);
+        flow.set_selected(old.flow as u32);
+        right.append(&Label::new(Some("Anclaje y ajuste al párrafo")));
+        right.append(&flow);
+        let pos = at.unwrap_or_else(|| self.e.borrow().now.selection().start);
+        {
+            let e = self.e.borrow();
+            let d = &e.now.doc;
+            if d.paras[d.index(pos)].table.is_some()
+                || d.images
+                    .range(d.paragraph(pos))
+                    .any(|(&k, v)| Some(k) != at && v.flow != Flow::Inline)
+            {
+                flow.set_selected(0);
+                flow.set_sensitive(false);
+                right.append(&Label::new(Some("Solo en línea en este párrafo.")));
+            }
+        }
+        let content = gtk::Entry::new();
+        content.set_max_length(512);
+        let pick = gtk::ColorDialogButton::new(Some(
+            gtk::ColorDialog::builder().with_alpha(false).build(),
+        ));
+        let mut cuts: Vec<gtk::SpinButton> = vec![];
+        if let Some(src) = &old.source {
+            if shapes::lookup(&src.kind).is_none() {
+                right.append(&Label::new(Some(if src.kind == "text" {
+                    "Texto"
+                } else {
+                    "Valores separados por espacios"
+                })));
+                content.set_text(&src.text);
+                right.append(&content);
+            }
+            let (r, g, b) = rgb(src.color);
+            pick.set_rgba(&gdk::RGBA::new(r as f32, g as f32, b as f32, 1.));
+            right.append(&Label::new(Some("Color principal")));
+            right.append(&pick);
+        } else {
+            right.append(&Label::new(Some("Recortar (%)")));
+            for (i, title) in ["Izquierda", "Arriba", "Derecha", "Abajo"]
+                .iter()
+                .enumerate()
+            {
+                cuts.push(ribbon::spin(
+                    &right,
+                    title,
+                    old.crop[i] as f64 / 1000.,
+                    0.,
+                    99.,
+                    0.1,
+                ));
+            }
+        }
+        for spin in &cuts {
+            let weak = preview.downgrade();
+            spin.connect_value_changed(move |_| {
+                if let Some(p) = weak.upgrade() {
+                    p.queue_draw()
+                }
+            });
+        }
+        let weak = preview.downgrade();
+        content.connect_changed(move |_| {
+            if let Some(p) = weak.upgrade() {
+                p.queue_draw()
+            }
+        });
+        let weak = preview.downgrade();
+        pick.connect_rgba_notify(move |_| {
+            if let Some(p) = weak.upgrade() {
+                p.queue_draw()
+            }
+        });
+        let edits = Rc::new(move || -> Result<Image> {
+            let mut im = old.clone();
+            if let Some(mut src) = im.source.clone() {
+                let v = pick.rgba();
+                src.color = [v.red(), v.green(), v.blue()]
+                    .into_iter()
+                    .fold(0, |a, x| a * 256 + (255. * x).round() as u32);
+                src.text = content.text().to_string();
+                im = src.render()?;
+            } else {
+                let [l, t, r, b] = old.crop.map(|n| n as f64);
+                let crop = std::array::from_fn(|i| (cuts[i].value() * 1000.).round() as u32);
+                let [x, y, z, q] = crop.map(|n| n as f64);
+                if x + z > 99000. || y + q > 99000. {
+                    return Err("Debe quedar al menos un 1 % de la imagen.".into());
+                }
+                im.h *= ((100000. - l - r) / (100000. - t - b))
+                    * ((100000. - y - q) / (100000. - x - z));
+                im.crop = crop;
+            }
+            im.resize(width.value());
+            if old.source.is_none()
+                || old.source.as_ref().is_some_and(|src| src.text != old.alt)
+                || alt.text() != old.alt
+            {
+                im.alt = alt.text().into();
+            }
+            im.flow =
+                [Flow::Inline, Flow::Left, Flow::Right, Flow::Block][flow.selected() as usize];
+            Ok(im)
+        });
+        let get = edits.clone();
+        let error = feedback.clone();
+        preview.set_draw_func(move |_, c, w, h| match get() {
+            Ok(im) => {
+                error.set_text("");
+                if let Ok(pic) =
+                    cairo::ImageSurface::create_from_png(&mut std::io::Cursor::new(&*im.png))
+                {
+                    let k = (w as f64 / im.w).min(h as f64 / im.h);
+                    c.translate((w as f64 - k * im.w) / 2., (h as f64 - k * im.h) / 2.);
+                    draw_image(c, &pic, im.crop, im.w * k, im.h * k);
+                }
+            }
+            Err(e) => error.set_text(&e),
+        });
+        self.apply(&w, &body, move |u| match edits() {
+            Ok(im) => {
+                u.change(false, |s| {
+                    if let Some(i) = at {
+                        s.doc().images.insert(i, im);
+                    } else {
+                        s.insert_image(im)
+                    }
+                });
+                true
+            }
+            Err(e) => {
+                feedback.set_text(&e);
+                false
+            }
+        })
+    }
 }
