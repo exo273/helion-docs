@@ -99,6 +99,12 @@ impl Ui {
                     "Salto de página",
                     "Tabla",
                     "Imagen",
+                    "Forma",
+                    "Cuadro de texto",
+                    "Gráfico",
+                    "Editar objeto",
+                    "Reemplazar",
+                    "Pie de imagen",
                     "Enlace",
                     "|",
                     "Encabezado y pie",
@@ -495,6 +501,8 @@ impl Ui {
             "Bienvenida" => {
                 build(&self.app(), sample::example(), None);
             }
+            "Forma" | "Cuadro de texto" | "Gráfico" | "Editar objeto" | "Reemplazar"
+            | "Pie de imagen" => self.object_command(key),
             "Abrir" | "Imagen" | "Recuperar" => self.open(key == "Imagen", key == "Recuperar"),
             "Guardar" | "Guardar como" | "Exportar PDF" => {
                 self.save(key != "Guardar", key == "Exportar PDF", false)
@@ -736,7 +744,14 @@ impl Ui {
         }
     }
 }
-fn spin(b: &Row, name: &str, value: f64, min: f64, max: f64, step: f64) -> gtk::SpinButton {
+pub(crate) fn spin(
+    b: &Row,
+    name: &str,
+    value: f64,
+    min: f64,
+    max: f64,
+    step: f64,
+) -> gtk::SpinButton {
     let r = Row::new(Horizontal, 12);
     let l = label(name, "heading");
     l.set_hexpand(true);
