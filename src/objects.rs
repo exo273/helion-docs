@@ -576,3 +576,16 @@ impl Ui {
         })
     }
 }
+pub fn draw_image(c: &Context, pic: &cairo::ImageSurface, crop: [u32; 4], w: f64, h: f64) {
+    let _ = c.save();
+    c.rectangle(0., 0., w, h);
+    c.clip();
+    let [l, t, r, b] = crop.map(|n| n as f64 / 100000.);
+    let w = w / (1. - l - r);
+    let h = h / (1. - t - b);
+    c.translate(-l * w, -t * h);
+    c.scale(w / pic.width() as f64, h / pic.height() as f64);
+    let _ = c.set_source_surface(pic, 0., 0.);
+    let _ = c.paint();
+    let _ = c.restore();
+}
