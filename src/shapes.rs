@@ -80,3 +80,6 @@ pub fn polygon(c: &Context, pts: &[(f64, f64)], fraction: f64) {
     }
     c.close_path()
 }
+pub fn path(c: &Context, k: &str, w: f64, h: f64) {
+    rounded(c, k, w, h, None)
+}
