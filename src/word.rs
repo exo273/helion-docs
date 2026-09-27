@@ -76,11 +76,37 @@ fn font(f: &Font, base: &Font) -> String {
     }
     xml + "</w:rPr>"
 }
-fn drawing(i: usize, im: &Image) -> String {
-    let w = (im.w * 12700.) as i64;
-    let h = (im.h * 12700.) as i64;
+fn drawing(i: usize, im: &Image, flow: crate::objects::Flow, width: f64, height: f64) -> String {
+    use crate::objects::Flow;
+    let (sw, sh) = im.fit(width, height, flow);
+    let alt = esc(&im.alt);
+    let [l, t, r, b] = im.crop;
+    let meta=im.source.as_ref().map(|s|format!(r#" xmlns:md="urn:meridian:docs:object" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="md" md:source="{}""#,esc(&serde_json::to_string(s).unwrap()))).unwrap_or_default();
+    let (open, wrap, end) = if flow == Flow::Inline {
+        ("<wp:inline>".into(), "", "inline")
+    } else {
+        let side = match flow {
+            Flow::Left => "left",
+            Flow::Right => "right",
+            _ => "center",
+        };
+        (
+            format!(
+                r#"<wp:anchor distT="0" distB="101600" distL="152400" distR="152400" simplePos="0" relativeHeight="{i}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:align>{side}</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>"#
+            ),
+            if flow == Flow::Block {
+                "<wp:wrapTopAndBottom/>"
+            } else {
+                r#"<wp:wrapSquare wrapText="bothSides"/>"#
+            },
+            "anchor",
+        )
+    };
+
+    let w = (sw * 12700.) as i64;
+    let h = (sh * 12700.) as i64;
     format!(
-        r#"<w:r><w:drawing><wp:inline><wp:extent cx="{w}" cy="{h}"/><wp:docPr id="{i}" name="Imagen {i}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="{i}" name="Imagen {i}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img{i}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#
+        r#"<w:r><w:drawing{meta}>{open}<wp:extent cx="{w}" cy="{h}"/>{wrap}<wp:docPr descr="{alt}" id="{i}" name="Imagen {i}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="{i}" name="Imagen {i}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img{i}"/><a:srcRect l="{l}" t="{t}" r="{r}" b="{b}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:{end}></w:drawing></w:r>"#
     )
 }
 fn paragraph(
@@ -185,7 +211,16 @@ fn paragraph(
                 }
             }
             if let Some(im) = im {
-                s += &drawing(at + 1, im);
+                let section = d.section(i);
+                let paper = &section.paper;
+                let flow = d.object_flow(at);
+                s += &drawing(
+                    at + 1,
+                    im,
+                    flow,
+                    section.geometry().0,
+                    paper.h - paper.margins[1] - paper.margins[3] - 24.,
+                );
                 start = at + 3;
             }
         }
@@ -628,6 +663,10 @@ pub fn image(bytes: &[u8], limit: f64) -> Result<Image> {
     let p = l.pixbuf().ok_or("Imagen no válida")?;
     let w = (p.width() as f64 * 0.75).min(limit);
     Ok(Image {
+        alt: String::new(),
+        crop: [0; 4],
+        flow: Default::default(),
+        source: None,
         png: std::sync::Arc::new(p.save_to_bufferv("png", &[]).map_err(msg)?),
         w,
         h: w * p.height() as f64 / p.width() as f64,
@@ -1037,6 +1076,32 @@ pub fn open(path: &Path) -> Result<Doc> {
                                 im.w = (num(att(ex, "cx"), im.w * 635.) / 635.).clamp(1., 4000.);
                                 im.h = (num(att(ex, "cy"), im.h * 635.) / 635.).clamp(1., 4000.);
                             }
+                            use crate::objects::Flow;
+                            im.source = serde_json::from_str(att(x, "source")).ok();
+                            if let Some(pr) = x.descendants().find(|n| n.has_tag_name("docPr")) {
+                                im.alt = att(pr, "descr").to_string()
+                            }
+                            if let Some(rect) = x.descendants().find(|n| n.has_tag_name("srcRect"))
+                            {
+                                let crop = ["l", "t", "r", "b"]
+                                    .map(|k| att(rect, k).parse::<u32>().unwrap_or(0).min(99000));
+                                if crop[0] + crop[2] < 100000 && crop[1] + crop[3] < 100000 {
+                                    im.crop = crop
+                                }
+                            }
+                            if let Some(a) = child(x, "anchor") {
+                                im.flow = if child(a, "wrapTopAndBottom").is_some() {
+                                    Flow::Block
+                                } else if child(a, "positionH")
+                                    .and_then(|v| child(v, "align"))
+                                    .and_then(|v| v.text())
+                                    == Some("right")
+                                {
+                                    Flow::Right
+                                } else {
+                                    Flow::Left
+                                };
+                            }
                             d.images.insert(d.text.len(), im);
                             d.append("\u{fffc}", &f)
                         }
@@ -1063,7 +1128,11 @@ fn limitations(body: Node) -> Vec<String> {
             "type" if matches!(att(n, "val"), "evenPage" | "oddPage" | "nextColumn") => {
                 "Saltos especiales de sección"
             }
-            "anchor" => "Objetos flotantes",
+            "anchor"
+                if child(n, "wrapTopAndBottom").is_none() && child(n, "wrapSquare").is_none() =>
+            {
+                "Objetos flotantes complejos"
+            }
             "fldSimple" | "fldChar" | "instrText" => "Campos automáticos",
             "del" | "ins" | "moveFrom" | "moveTo" | "rPrChange" | "pPrChange" => {
                 "Control de cambios"
