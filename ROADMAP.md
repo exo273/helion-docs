@@ -2,7 +2,7 @@
 
 Partimos de la [versión 0.1.0](https://github.com/exo273/meridian-docs/commit/a7bdb81bf2ecfd038700931f73f5d90540917d73). Las versiones siguientes son propuestas. Cada casilla describe un resultado que se pueda verificar. Al completarla, enlazar la prueba o el documento de ejemplo correspondiente.
 
-**Versión actual · 0.6.0.** El siguiente bloque previsto es 0.7, documentos largos y referencias.
+**Versión actual · 0.7.0.** El siguiente bloque previsto es 0.8, revisión compartida.
 
 ## 0.1.0 · Base disponible
 
@@ -84,12 +84,16 @@ Comprobado con una fotografía local en A4 y Carta, con márgenes de 72 y 88 pun
 
 ## 0.7 · Documentos largos y referencias
 
-- [ ] Navegar por títulos desde la barra lateral, contraer apartados y reordenarlos con su contenido.
-- [ ] Generar un índice actualizable, marcadores, referencias cruzadas y pies numerados para figuras y tablas.
-- [ ] Añadir notas al pie y al final, citas y bibliografía.
-- [ ] Exportar a PDF con enlaces internos, marcadores e índice navegable.
+- [x] Navegar por títulos desde la barra lateral, contraer apartados en el esquema y reordenarlos con su contenido.
+- [x] Generar un índice actualizable, marcadores, referencias cruzadas y pies numerados para figuras y tablas.
+- [x] Añadir notas al pie y al final, citas y bibliografía.
+- [x] Exportar a PDF con enlaces internos, marcadores e índice navegable.
 
 **Prueba de salida.** Insertar un capítulo al principio de una memoria de 50 páginas. Actualizar el índice, las referencias y las notas y seguir los enlaces desde el PDF.
+
+[Cuaderno de campo DOCX](Memoria.docx) · [PDF navegable](Memoria.pdf) · [Referencias](src/refs.rs) · [Pruebas](src/tests.rs)
+
+La prueba parte de 50 páginas. Al insertar un capítulo, el destino final pasa a la página 51 y la primera nota anterior pasa a ser la segunda. Los 13 destinos del esquema aparecen en el PDF. Writer abrió las 51 páginas y conservó las dos notas, el marcador final y el enlace al volver a guardar. Falta la comprobación directa en Microsoft Word.
 
 ## 0.8 · Revisión compartida
 
