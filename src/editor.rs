@@ -31,9 +31,22 @@ impl State {
         p.section = Some(Box::new(sec));
     }
     pub fn selection(&self) -> Range<usize> {
-        self.anchor.min(self.pos)..self.anchor.max(self.pos)
+        let mut r = self.anchor.min(self.pos)..self.anchor.max(self.pos);
+        if !r.is_empty() {
+            for pos in [r.start, r.end] {
+                if let Some(field) = self.doc.field_at(pos) {
+                    r.start = r.start.min(field.start);
+                    r.end = r.end.max(field.end)
+                }
+            }
+        }
+        r
     }
     pub fn go(&mut self, i: usize, extend: bool) {
+        let i = self
+            .doc
+            .field_at(i)
+            .map_or(i, |r| if i < self.pos { r.start } else { r.end });
         self.pos = i;
         if !extend {
             self.anchor = i
@@ -50,10 +63,31 @@ impl State {
     }
     pub fn replace(&mut self, s: &str) {
         let r = self.selection();
-        let f = self.font();
+        let before = self.doc.index(r.start);
+        let preserve = r.is_empty()
+            && r.start == self.doc.paragraph(r.start).start
+            && s.ends_with('\n')
+            && self.doc.paras[before].table.is_none()
+            && !self.doc.paragraph(r.start).is_empty();
+        let original = preserve.then(|| self.doc.paras[before].clone());
+        let mut f = self.font();
+        if f.field.take().is_some() {
+            f.link = None;
+            f.underline = false;
+            f.ink = 0x16191f;
+        }
         let end = r.start + s.len();
         let d = self.doc();
+        if matches!(d.paras[before].role.as_str(), "tocrow" | "bibrow") && original.is_none() {
+            // Preserve a manually edited line when the index is regenerated.
+            d.paras[before].role.clear();
+        }
         d.replace(r, s, &f);
+        if let Some(p) = original {
+            let last = d.index(end);
+            d.paras[last] = p;
+            d.paras[before] = Para::default();
+        }
         self.go(end, false);
         if !s.ends_with('\n') {
             self.pending = Some(f)
