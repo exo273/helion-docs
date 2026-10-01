@@ -6,6 +6,7 @@ mod layout;
 mod model;
 mod objects;
 mod paste;
+mod refs;
 mod review;
 mod ribbon;
 mod sample;
@@ -41,6 +42,9 @@ struct Ui {
     area: DrawingArea,
     scroll: ScrolledWindow,
     rail: Row,
+    outline: Row,
+    show_outline: Cell<bool>,
+    folded: RefCell<std::collections::HashSet<usize>>,
     side: ScrolledWindow,
     title: Label,
     status: Label,
@@ -241,6 +245,11 @@ impl Ui {
                 });
                 let b = button(self, &format!("Página {}", n + 1), "", move |u| {
                     let pos = u.e.borrow().book.start(n);
+                    if n > 0 && pos == 0 {
+                        let step = u.e.borrow().book.origin(n, u.scale()) - GAP;
+                        u.scroll.vadjustment().set_value(step);
+                        return;
+                    }
                     u.area.grab_focus();
                     u.go(pos, false);
                     let step = u.e.borrow().book.origin(n, u.scale()) - GAP;
@@ -270,6 +279,9 @@ impl Ui {
         while let Some(r) = next {
             next = r.next_sibling();
             self.rail.remove(&r)
+        }
+        if changed && self.show_outline.get() {
+            self.populate_outline(&e.now.doc)
         }
         self.update_format(&e);
         let line = &b.lines[b.index(e.now.pos)];
@@ -345,6 +357,9 @@ fn build_with_backup(
         area,
         scroll,
         rail,
+        outline: Row::new(Vertical, 3),
+        show_outline: Cell::new(false),
+        folded: Default::default(),
         side,
         title: label("", "heading"),
         hint: label("", "dim-label"),
