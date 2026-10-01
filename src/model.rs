@@ -54,6 +54,7 @@ impl Paper {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Font {
+    pub field: Option<crate::refs::Field>,
     pub character: String,
     pub family: String,
     pub size: f64,
@@ -68,6 +69,7 @@ pub struct Font {
 impl Default for Font {
     fn default() -> Self {
         Self {
+            field: None,
             character: String::new(),
             family: "Liberation Serif".into(),
             size: 12.,
@@ -131,6 +133,8 @@ pub struct Band {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Para {
+    pub bookmark: String,
+    pub role: String,
     pub style_id: String,
     pub depth: u8,
     pub series: u32,
@@ -155,6 +159,8 @@ pub struct Para {
 impl Default for Para {
     fn default() -> Self {
         Self {
+            bookmark: String::new(),
+            role: String::new(),
             style_id: "Normal".into(),
             depth: 0,
             series: 0,
@@ -273,7 +279,19 @@ impl Doc {
             .take_while(move |s| s.range.start < r.end)
             .map(move |s| (r.start.max(s.range.start)..r.end.min(s.range.end), &s.style))
     }
-    pub fn format(&mut self, r: Range<usize>, edit: impl Fn(&mut Font)) {
+    pub fn field_at(&self, pos: usize) -> Option<Range<usize>> {
+        let span = self
+            .spans
+            .get(self.spans.partition_point(|s| s.range.end <= pos))?;
+        (span.style.field.is_some() && span.range.start < pos).then(|| span.range.clone())
+    }
+    pub fn format(&mut self, mut r: Range<usize>, edit: impl Fn(&mut Font)) {
+        for span in &self.spans {
+            if span.style.field.is_some() && span.range.start < r.end && span.range.end > r.start {
+                r.start = r.start.min(span.range.start);
+                r.end = r.end.max(span.range.end);
+            }
+        }
         let mut out = vec![];
         for s in &self.spans {
             let a = s.range.start;
@@ -292,6 +310,8 @@ impl Doc {
         let p = self.index(r.start);
         let q = self.index(r.end);
         let mut next = self.paras[p].clone();
+        next.bookmark.clear();
+        next.role.clear();
         next.page = false;
         next.section = None;
 
