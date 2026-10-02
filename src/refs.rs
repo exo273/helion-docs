@@ -84,4 +84,36 @@ impl Doc {
         }
         self.paras.push(p)
     }
+    fn copy_row(&mut self, src: &Doc, i: usize, r: Range<usize>) {
+        self.begin(src.paras[i].clone());
+        let pos = self.text.len();
+        for (part, font) in src.runs(r.clone()) {
+            self.append(&src.text[part], font)
+        }
+        self.images.extend(
+            src.images
+                .range(r.clone())
+                .map(|(&k, v)| (pos + (k - r.start), v.clone())),
+        );
+    }
+    fn numbered(&mut self) {
+        let mut counts = [0; 2];
+        let mut updates = vec![];
+        for (i, r) in self.ranges().into_iter().enumerate() {
+            let kind = &self.paras[i].role;
+            if matches!(kind.as_str(), "Figura" | "Tabla") {
+                let count = &mut counts[usize::from(kind == "Tabla")];
+                *count += 1;
+                let text = &self.text[r.clone()];
+                let prefix = format!("{kind} {count} · ");
+                let end = text.find(" · ").map_or(0, |k| k + " · ".len());
+                if !text.starts_with(&prefix) {
+                    updates.push((r.start..r.start + end, prefix, self.font(r.start)))
+                }
+            }
+        }
+        for (r, t, f) in updates.into_iter().rev() {
+            self.replace(r, &t, &f)
+        }
+    }
 }
