@@ -116,4 +116,96 @@ impl Doc {
             self.replace(r, &t, &f)
         }
     }
+    fn regenerate(&self, pages: &HashMap<String, u32>) -> Self {
+        let targets = self.targets();
+        let mut next = self.shell();
+        let mut citations: Vec<String> = vec![];
+        for span in &self.spans {
+            if let Some(Field::Cite(source, _)) = &span.style.field
+                && !citations.contains(source)
+            {
+                citations.push(source.clone())
+            }
+        }
+        let mut notes = [0; 2];
+        for (i, r) in self.ranges().into_iter().enumerate() {
+            let p = &self.paras[i];
+            if matches!(p.role.as_str(), "tocrow" | "bibrow") {
+                continue;
+            }
+            next.begin(p.clone());
+            for (part, f) in self.runs(r) {
+                let mut style = f.clone();
+                let value = match &f.field {
+                    Some(Field::Note(end, _, _)) => {
+                        let n = &mut notes[usize::from(*end)];
+                        *n += 1;
+                        format!("[{n}]")
+                    }
+                    Some(Field::Cite(source, _)) => format!(
+                        "[{}]",
+                        1 + citations.iter().position(|t| t == source).unwrap()
+                    ),
+                    Some(Field::Cross(name, page)) => {
+                        style.link = Some(format!("#{name}"));
+                        targets.iter().find(|t| t.name == *name).map_or_else(
+                            || "Referencia perdida".into(),
+                            |t| {
+                                if *page {
+                                    format!("pág. {}", pages.get(name).copied().unwrap_or(1))
+                                } else {
+                                    t.title.clone()
+                                }
+                            },
+                        )
+                    }
+                    None => self.text[part.clone()].into(),
+                };
+                let pos = next.text.len();
+                if f.field.is_none() {
+                    next.images.extend(
+                        self.images
+                            .range(part.clone())
+                            .map(|(&k, v)| (pos + (k - part.start), v.clone())),
+                    )
+                }
+                next.append(&value, &style);
+            }
+            if p.role == "toc" {
+                for t in targets.iter().filter(|t| t.level > 0) {
+                    let indent = 12. * (t.level - 1) as f64;
+                    let w = self.section(i).geometry().0;
+                    next.begin(Para {
+                        role: "tocrow".into(),
+                        indent,
+                        tabs: vec![(w - indent - 36.).max(20.)],
+                        after: 4.,
+                        ..Default::default()
+                    });
+                    let f = Font {
+                        size: 11.,
+                        ink: 0x235585,
+                        bold: t.level == 1,
+                        link: Some(format!("#{}", t.name)),
+                        ..Default::default()
+                    };
+                    next.append(
+                        &format!("{}\t{}", t.title, pages.get(&t.name).copied().unwrap_or(1)),
+                        &f,
+                    );
+                }
+            } else if p.role == "bib" {
+                for (k, source) in citations.iter().enumerate() {
+                    next.begin(Para {
+                        role: "bibrow".into(),
+                        indent: 22.,
+                        first: -22.,
+                        ..Default::default()
+                    });
+                    next.append(&format!("[{}]   {}", k + 1, source), &Font::default())
+                }
+            }
+        }
+        next
+    }
 }
