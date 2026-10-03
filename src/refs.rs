@@ -209,3 +209,97 @@ impl Doc {
         next
     }
 }
+impl State {
+    pub fn refresh_fields(&mut self) {
+        let index = self.doc.index(self.pos);
+        let col = self.pos - self.doc.paragraph(self.pos).start;
+        let original = self.doc.paras[..=index]
+            .iter()
+            .filter(|p| !matches!(p.role.as_str(), "tocrow" | "bibrow"))
+            .count()
+            .saturating_sub(1);
+        self.doc().ensure_targets();
+        self.doc().numbered();
+        // An index can push its own destinations to a later page.
+        let mut pages = HashMap::new();
+        for _ in 0..8 {
+            let next = self.doc.regenerate(&pages);
+            let book = layout::Book::new(&next);
+            let updated = next
+                .targets()
+                .into_iter()
+                .map(|t| (t.name, book.number_at(t.at)))
+                .collect();
+            self.doc = Rc::new(next);
+            if pages == updated {
+                break;
+            }
+            pages = updated;
+        }
+        let i = self
+            .doc
+            .paras
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| !matches!(p.role.as_str(), "tocrow" | "bibrow"))
+            .nth(original)
+            .map_or(0, |(i, _)| i);
+        let r = self.doc.ranges()[i].clone();
+        let at = (r.start + col).min(r.end);
+        self.go(self.doc.text.floor_char_boundary(at), false)
+    }
+    pub fn insert_field(&mut self, field: Field) {
+        self.replace("[1]");
+        let pos = self.pos - 3;
+        self.doc().format(pos..pos + 3, |f| {
+            f.field = Some(field.clone());
+            f.ink = 0x235585;
+            f.link = None;
+        });
+        self.refresh_fields();
+        if let Some(end) = self
+            .doc
+            .spans
+            .iter()
+            .find(|s| s.style.field.is_some() && s.range.contains(&self.pos))
+            .map(|s| s.range.end)
+        {
+            self.go(end, false)
+        }
+    }
+    pub fn generated(&mut self, role: &str, text: &str) {
+        if matches!(role, "toc" | "bib")
+            && let Some(i) = self.doc.paras.iter().position(|p| p.role == role)
+        {
+            self.go(self.doc.ranges()[i].start, false);
+            self.refresh_fields();
+            return;
+        }
+        let at = self.doc.paragraph(self.pos).start;
+        self.go(at, false);
+        let i = self.doc.index(at);
+        let original = self.doc.paras[i].clone();
+        let mut font = Font {
+            bold: true,
+            ink: 0x183d70,
+            size: 19.,
+            ..Default::default()
+        };
+        let caption = matches!(role, "Figura" | "Tabla");
+        if caption {
+            font.size = 10.;
+            font.bold = false;
+            font.italic = true
+        }
+        self.doc().replace(at..at, &format!("{text}\n"), &font);
+        self.doc().paras[i + 1] = original;
+        self.doc().paras[i] = Para {
+            role: role.into(),
+            bookmark: if caption { uid() } else { String::new() },
+            font,
+            keep_next: !caption,
+            ..Default::default()
+        };
+        self.refresh_fields()
+    }
+}
