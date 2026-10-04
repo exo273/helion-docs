@@ -302,4 +302,42 @@ impl State {
         };
         self.refresh_fields()
     }
+    pub fn move_heading(&mut self, i: usize, down: bool) -> bool {
+        let d = &self.doc;
+        let n = d.paras.len();
+        let level = d.paras[i].level;
+        let boundary = |k: usize| {
+            matches!(d.paras[k].role.as_str(), "bib" | "toc")
+                || d.paras[k].level > 0 && d.paras[k].level <= level
+        };
+        let end = (i + 1..n).find(|&k| boundary(k)).unwrap_or(n);
+        let (a, m, b) = if down {
+            if end == n || d.paras[end].level != level {
+                return false;
+            }
+            (i, end, (end + 1..n).find(|&k| boundary(k)).unwrap_or(n))
+        } else {
+            let Some(prev) = (0..i).rev().find(|&k| boundary(k)) else {
+                return false;
+            };
+            if d.paras[prev].level != level {
+                return false;
+            }
+            (prev, i, end)
+        };
+        let mut next = d.shell();
+        let ranges = d.ranges();
+        for k in (0..a).chain(m..b).chain(a..m).chain(b..n) {
+            next.copy_row(d, k, ranges[k].clone())
+        }
+        next.paras[a].page = d.paras[a].page;
+        next.paras[a + b - m].page = d.paras[m].page;
+        self.doc = Rc::new(next);
+        self.go(
+            self.doc.ranges()[if down { a + b - m } else { a }].start,
+            false,
+        );
+        self.refresh_fields();
+        true
+    }
 }
