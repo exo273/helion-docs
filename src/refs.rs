@@ -341,3 +341,23 @@ impl State {
         true
     }
 }
+impl Ui {
+    pub fn follow_link(self: &Rc<Self>, pos: usize) -> bool {
+        let goto = {
+            let e = self.e.borrow();
+            let d = &e.now.doc;
+            d.spans
+                .iter()
+                .find(|s| s.range.contains(&pos) || s.range.end == pos && s.style.link.is_some())
+                .and_then(|s| s.style.link.as_deref())
+                .and_then(|t| t.strip_prefix('#'))
+                .and_then(|key| d.targets().into_iter().find(|t| t.name == key))
+        };
+        if let Some(t) = goto {
+            self.go(t.at, false);
+            true
+        } else {
+            false
+        }
+    }
+}
