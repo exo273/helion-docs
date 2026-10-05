@@ -360,4 +360,13 @@ impl Ui {
             false
         }
     }
+    pub fn switch_outline(self: &Rc<Self>, show: bool) {
+        self.show_outline.set(show);
+        self.side.set_visible(true);
+        if show {
+            self.populate_outline(&self.e.borrow().now.doc)
+        }
+        self.side
+            .set_child(Some(if show { &self.outline } else { &self.rail }));
+    }
 }
