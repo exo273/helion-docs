@@ -369,4 +369,90 @@ impl Ui {
         self.side
             .set_child(Some(if show { &self.outline } else { &self.rail }));
     }
+    pub fn populate_outline(self: &Rc<Self>, d: &Doc) {
+        let panel = &self.outline;
+        while let Some(child) = panel.first_child() {
+            panel.remove(&child)
+        }
+        panel.set_width_request(268);
+        panel.append(&button(self, "Volver a páginas", "", |u| {
+            u.switch_outline(false)
+        }));
+        let targets = d.targets();
+        if targets.is_empty() {
+            panel.append(&Label::new(Some("Aplica un estilo de título.")))
+        }
+        let mut collapsed = 0;
+        for (idx, t) in targets.iter().enumerate() {
+            let level = if t.level == 0 { 4 } else { t.level };
+            if collapsed > 0 && level > collapsed {
+                continue;
+            }
+            collapsed = 0;
+            let i = t.i;
+            let at = t.at;
+            let row = Row::new(Horizontal, 0);
+            row.set_margin_start(8 * (level.min(4) - 1) as i32);
+            let folded = self.folded.borrow().contains(&i);
+            if level < 4
+                && targets
+                    .get(idx + 1)
+                    .is_some_and(|n| n.level == 0 || n.level > level)
+            {
+                if folded {
+                    collapsed = level
+                }
+                row.append(&button(
+                    self,
+                    "Contraer o expandir",
+                    if folded {
+                        "pan-end-symbolic"
+                    } else {
+                        "pan-down-symbolic"
+                    },
+                    move |u| {
+                        let mut set = u.folded.borrow_mut();
+                        if !set.remove(&i) {
+                            set.insert(i);
+                        }
+                        drop(set);
+                        u.populate_outline(&u.e.borrow().now.doc)
+                    },
+                ))
+            }
+            let name = if t.level == 0 && !matches!(d.paras[i].role.as_str(), "Figura" | "Tabla") {
+                &t.name
+            } else {
+                &t.title
+            };
+            let b = button(self, name, "", move |u| {
+                u.area.grab_focus();
+                u.go(at, false)
+            });
+            let text = Label::new(Some(name));
+            text.set_xalign(0.);
+            text.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            text.set_max_width_chars(17);
+            b.set_child(Some(&text));
+            b.set_hexpand(true);
+            row.append(&b);
+            if t.level > 0 {
+                for (down, icon, title) in [
+                    (false, "go-up-symbolic", "Subir apartado"),
+                    (true, "go-down-symbolic", "Bajar apartado"),
+                ] {
+                    row.append(&button(self, title, icon, move |u| {
+                        u.folded.borrow_mut().clear();
+                        let mut moved = false;
+                        u.change(false, |s| moved = s.move_heading(i, down));
+                        if !moved {
+                            u.hint
+                                .set_text("No hay otro apartado del mismo nivel en esa dirección.")
+                        }
+                    }))
+                }
+            }
+            panel.append(&row)
+        }
+    }
 }
