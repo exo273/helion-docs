@@ -455,4 +455,175 @@ impl Ui {
             panel.append(&row)
         }
     }
+    pub fn reference_command(self: &Rc<Self>, key: &str) {
+        match key {
+            "Esquema" => {
+                self.switch_outline(!self.show_outline.get());
+                return;
+            }
+            "Actualizar · F9" => {
+                self.change(false, State::refresh_fields);
+                self.hint.set_text("Índice y referencias actualizados.");
+                return;
+            }
+            "Índice" => {
+                self.change(false, |s| s.generated("toc", "Índice"));
+                return;
+            }
+            "Bibliografía" => {
+                self.change(false, |s| s.generated("bib", "Bibliografía"));
+                return;
+            }
+            _ => {}
+        }
+        let (win, b) = self.dialog(key);
+        if key == "Referencia cruzada" {
+            let targets = self.e.borrow().now.doc.targets();
+            if targets.is_empty() {
+                self.error("Crea primero un título o un marcador.");
+                return;
+            }
+            let names: Vec<_> = targets
+                .iter()
+                .map(|t| {
+                    if t.name.is_empty() || t.name.starts_with('M') && t.name.len() == 33 {
+                        t.title.clone()
+                    } else {
+                        format!("{} · {}", t.name, t.title)
+                    }
+                })
+                .collect();
+            let list =
+                gtk::DropDown::from_strings(&names.iter().map(String::as_str).collect::<Vec<_>>());
+            let mode = gtk::DropDown::from_strings(&["Texto del destino", "Número de página"]);
+            b.append(&list);
+            b.append(&mode);
+            self.apply(&win, &b, move |u| {
+                u.change(false, |s| {
+                    let i = targets[list.selected() as usize].i;
+                    s.doc().ensure_targets();
+                    let name = s.doc.paras[i].bookmark.clone();
+                    s.insert_field(Field::Cross(name, mode.selected() == 1))
+                });
+                true
+            });
+            return;
+        }
+        let entry = gtk::Entry::builder().max_length(1000).hexpand(true).build();
+        let mode = gtk::DropDown::from_strings(&["Figura", "Tabla"]);
+        if key == "Numerar pie" {
+            b.append(&mode)
+        }
+        let existing = {
+            let e = self.e.borrow();
+            let pos = e.now.pos;
+            e.now
+                .doc
+                .spans
+                .iter()
+                .find(|s| {
+                    s.range.start <= pos
+                        && s.range.end >= pos
+                        && matches!(s.style.field, Some(Field::Note(..) | Field::Cite(..)))
+                })
+                .cloned()
+        };
+        if key == "Editar nota o cita" {
+            if let Some(Field::Note(_, t, _) | Field::Cite(t, _)) =
+                existing.as_ref().and_then(|v| v.style.field.as_ref())
+            {
+                entry.set_text(t)
+            } else {
+                self.error("Coloca el cursor en la llamada de una nota o cita.");
+                return;
+            }
+        }
+        entry.set_placeholder_text(Some(match key {
+            "Marcador" => "Nombre único sin espacios",
+            "Numerar pie" => "Descripción",
+            "Cita" => "Autor, título, editorial y año",
+            _ => "Contenido de la nota",
+        }));
+        b.append(&entry);
+        let error = Label::new(None);
+        error.add_css_class("error");
+        b.append(&error);
+        let key = key.to_owned();
+        self.apply(&win, &b, move |u| {
+            let text = entry.text().trim().to_owned();
+            if text.is_empty() {
+                error.set_text("Escribe un valor.");
+                return false;
+            }
+            if key == "Marcador" {
+                let e = u.e.borrow();
+                let d = &e.now.doc;
+                if text.len() > 40
+                    || !text.starts_with(|c: char| c.is_ascii_alphabetic())
+                    || !text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    || d.paras.iter().any(|p| p.bookmark == text)
+                {
+                    error.set_text("Usa un nombre único como Capitulo_1.");
+                    return false;
+                }
+            }
+            u.change(false, |s| match key.as_str() {
+                "Marcador" => {
+                    let i = s.doc.index(s.pos);
+                    let old = std::mem::replace(&mut s.doc().paras[i].bookmark, text.clone());
+                    if !old.is_empty() {
+                        for span in &mut s.doc().spans {
+                            if let Some(Field::Cross(name, _)) = &mut span.style.field
+                                && *name == old
+                            {
+                                *name = text.clone()
+                            }
+                            if span.style.link == Some(format!("#{old}")) {
+                                span.style.link = Some(format!("#{text}"))
+                            }
+                        }
+                    }
+                    s.refresh_fields()
+                }
+                "Numerar pie" => {
+                    let i = s.doc.index(s.pos);
+                    let mut last = i;
+                    if s.doc.paras[i].table.is_some() {
+                        while !s.doc.table_end(last) {
+                            last += 1
+                        }
+                    }
+                    let end = s.doc.ranges()[last].end;
+                    if end == s.doc.text.len() {
+                        s.go(end, false);
+                        s.replace("\n");
+                        let idx = s.doc.index(s.pos);
+                        s.doc().paras[idx] = Para::default()
+                    } else {
+                        s.go(end + 1, false)
+                    }
+                    s.generated(
+                        if mode.selected() == 0 {
+                            "Figura"
+                        } else {
+                            "Tabla"
+                        },
+                        &format!("0 · {text}"),
+                    )
+                }
+                "Editar nota o cita" => {
+                    let span = existing.as_ref().unwrap();
+                    s.doc().format(span.range.clone(), |f| {
+                        if let Some(Field::Note(_, t, _) | Field::Cite(t, _)) = &mut f.field {
+                            t.clone_from(&text)
+                        }
+                    });
+                    s.refresh_fields()
+                }
+                "Cita" => s.insert_field(Field::Cite(text, uid())),
+                _ => s.insert_field(Field::Note(key == "Nota al final", text, uid())),
+            });
+            true
+        })
+    }
 }
