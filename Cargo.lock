@@ -657,7 +657,7 @@ dependencies = [
 
 [[package]]
 name = "meridian-docs"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "cairo-rs",
  "ego-tree",
