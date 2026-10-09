@@ -2,7 +2,7 @@
 
 Partimos de la [versión 0.1.0](https://github.com/exo273/meridian-docs/commit/a7bdb81bf2ecfd038700931f73f5d90540917d73). Las versiones siguientes son propuestas. Cada casilla describe un resultado que se pueda verificar. Al completarla, enlazar la prueba o el documento de ejemplo correspondiente.
 
-**Versión actual · 0.7.0.** El siguiente bloque previsto es 0.8, revisión compartida.
+**Versión actual · 0.8.0.** El siguiente bloque previsto es 0.9, rendimiento, accesibilidad e idiomas.
 
 ## 0.1.0 · Base disponible
 
@@ -97,11 +97,13 @@ La prueba parte de 50 páginas. Al insertar un capítulo, el destino final pasa 
 
 ## 0.8 · Revisión compartida
 
-- [ ] Importar y editar comentarios anclados con autor, fecha, respuestas y estado resuelto.
-- [ ] Registrar inserciones y eliminaciones. Mostrar original, marcas y versión final. Aceptar o rechazar cambios de uno en uno o en bloque.
-- [ ] Consultar versiones locales y restaurar una copia sin destruir la actual.
+- [x] Importar y editar comentarios anclados con autor, fecha, respuestas y estado resuelto.
+- [x] Registrar inserciones y eliminaciones. Mostrar original, marcas y versión final. Aceptar o rechazar cambios de uno en uno o en bloque.
+- [x] Consultar versiones locales y restaurar una copia sin destruir la actual.
 
 **Prueba de salida.** Intercambiar un DOCX con dos revisores, responder un comentario y aceptar solo una modificación. Comprobar en Word que las demás siguen pendientes.
+
+**Validación en Linux.** [Ejemplo con dos revisores](Revision.docx) guardado por LibreOffice Writer y reabierto en Meridian. Se conservaron el hilo resuelto, su respuesta y las dos marcas pendientes. La verificación en Microsoft Word de escritorio queda pendiente. El seguimiento abarca texto ordinario.
 
 ## 0.9 · Rendimiento, accesibilidad e idiomas
 
