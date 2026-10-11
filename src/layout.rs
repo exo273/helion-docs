@@ -1058,3 +1058,44 @@ impl Book {
         let _ = c.restore();
     }
 }
+
+impl Book {
+    pub fn revision_marks(&self, c: &cairo::Context, review: &crate::revisions::Review, n: usize) {
+        if review.empty() {
+            return;
+        }
+        for &i in &self.pages[n].lines {
+            let l = &self.lines[i];
+            let mark = |r: &Range<usize>, comment: bool| {
+                if r.is_empty() && self.index(r.start) == i {
+                    if comment {
+                        c.set_source_rgb(0.93, 0.61, 0.08)
+                    } else {
+                        c.set_source_rgb(0.83, 0.17, 0.23)
+                    }
+                    c.rectangle(l.cx(r.start) - 2., l.y, 2., l.h);
+                    let _ = c.fill();
+                } else if r.start < l.end && r.end > l.start {
+                    let x = l.cx(l.start.max(r.start));
+                    let z = l.cx(l.end.min(r.end));
+                    if comment {
+                        c.set_source_rgba(1., 0.76, 0.1, 0.32);
+                        c.rectangle(x.min(z), l.y, (z - x).abs(), l.h)
+                    } else {
+                        c.set_source_rgb(0.06, 0.58, 0.35);
+                        c.rectangle(x.min(z), l.y + l.baseline + 2., (z - x).abs(), 1.4)
+                    }
+                    let _ = c.fill();
+                }
+            };
+            for t in &review.comments {
+                if !t.resolved {
+                    mark(&t.range, true)
+                }
+            }
+            for v in &review.changes {
+                mark(&v.range, false)
+            }
+        }
+    }
+}
