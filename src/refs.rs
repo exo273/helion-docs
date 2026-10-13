@@ -127,6 +127,7 @@ impl Doc {
                 citations.push(source.clone())
             }
         }
+        let mut remap = vec![];
         let mut notes = [0; 2];
         for (i, r) in self.ranges().into_iter().enumerate() {
             let p = &self.paras[i];
@@ -134,6 +135,9 @@ impl Doc {
                 continue;
             }
             next.begin(p.clone());
+            if r.is_empty() {
+                remap.push((r.clone(), next.text.len()..next.text.len()))
+            }
             for (part, f) in self.runs(r) {
                 let mut style = f.clone();
                 let value = match &f.field {
@@ -170,6 +174,7 @@ impl Doc {
                     )
                 }
                 next.append(&value, &style);
+                remap.push((part, pos..next.text.len()));
             }
             if p.role == "toc" {
                 for t in targets.iter().filter(|t| t.level > 0) {
@@ -206,6 +211,7 @@ impl Doc {
                 }
             }
         }
+        next.review.remap(self, &remap, &next.text);
         next
     }
 }
@@ -327,9 +333,14 @@ impl State {
         };
         let mut next = d.shell();
         let ranges = d.ranges();
+        let mut remap = vec![];
         for k in (0..a).chain(m..b).chain(a..m).chain(b..n) {
-            next.copy_row(d, k, ranges[k].clone())
+            next.copy_row(d, k, ranges[k].clone());
+            let end = next.text.len();
+            remap.push((ranges[k].clone(), end - ranges[k].len()..end))
         }
+        remap.sort_by_key(|v| v.0.start);
+        next.review.remap(d, &remap, &next.text);
         next.paras[a].page = d.paras[a].page;
         next.paras[a + b - m].page = d.paras[m].page;
         self.doc = Rc::new(next);
