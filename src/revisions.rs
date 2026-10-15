@@ -169,3 +169,79 @@ impl Review {
         self.normalize();
     }
 }
+impl Doc {
+    pub fn revised_replace(&mut self, r: Range<usize>, value: &str, f: &Font) {
+        if !self.review.track {
+            self.replace(r, value, f);
+            return;
+        }
+        let by = By::now();
+        // Keep the old offsets until existing and new deletions are interleaved.
+        let pos = r.start;
+        let mut deleted = vec![];
+        self.review.changes.retain(|c| {
+            if !c.removed.is_empty() && (pos..=r.end).contains(&c.range.start) {
+                deleted.push(c.clone());
+                false
+            } else {
+                true
+            }
+        });
+        let cuts: Vec<_> = deleted.iter().map(|c| c.range.start).collect();
+        for (part, font) in self.runs(r.clone()) {
+            if font.field.is_some() {
+                continue;
+            }
+            let mut active = false;
+            for (k, ch) in self.text[part.clone()].char_indices() {
+                let at = part.start + k;
+                if matches!(ch, '\n' | '\u{fffc}' | '\u{2029}' | '\t')
+                    || self.review.changes.iter().any(|v| v.range.contains(&at))
+                {
+                    active = false;
+                    continue;
+                }
+                if !active || cuts.binary_search(&at).is_ok() {
+                    deleted.push(Change {
+                        source_id: None,
+                        range: at..at,
+                        by: by.clone(),
+                        removed: String::new(),
+                        font: font.clone(),
+                    });
+                    active = true;
+                }
+                deleted.last_mut().unwrap().removed.push(ch);
+            }
+        }
+        let end = r.end;
+        self.replace(r, value, f);
+        deleted.sort_by_key(|c| c.range.start);
+        for mut c in deleted {
+            let p = if c.range.start == end && end > pos {
+                pos + value.len()
+            } else {
+                pos
+            };
+            c.range = p..p;
+            self.review.changes.push(c);
+        }
+        let mut a = pos;
+        for part in value.split_inclusive(['\n', '\t', '\u{2029}', '\u{fffc}']) {
+            let len = part
+                .trim_end_matches(['\n', '\t', '\u{2029}', '\u{fffc}'])
+                .len();
+            if len > 0 {
+                self.review.changes.push(Change {
+                    source_id: None,
+                    range: a..a + len,
+                    by: by.clone(),
+                    removed: String::new(),
+                    font: f.clone(),
+                })
+            }
+            a += part.len();
+        }
+        self.review.normalize()
+    }
+}
