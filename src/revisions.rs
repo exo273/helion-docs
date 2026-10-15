@@ -105,4 +105,67 @@ impl Review {
         }
         self.changes = out;
     }
+    pub fn normalize(&mut self) {
+        self.changes
+            .sort_by_key(|c| (c.range.start, c.removed.is_empty()));
+        let mut out: Vec<Change> = vec![];
+        for c in self.changes.drain(..) {
+            if let Some(last) = out.last_mut()
+                && last.by.author == c.by.author
+                && last.source_id == c.source_id
+                && last.range.end == c.range.start
+                && last.removed.is_empty()
+                && c.removed.is_empty()
+            {
+                last.range.end = c.range.end;
+            } else {
+                out.push(c)
+            }
+        }
+        self.changes = out
+    }
+    pub fn remap(&mut self, src: &Doc, map: &[(Range<usize>, Range<usize>)], text: &str) {
+        self.track = src.review.track;
+        if src.review.empty() {
+            return;
+        }
+        let point = |x: usize| {
+            let idx = map.partition_point(|(a, _)| a.end < x);
+            let Some((old, new)) = map.get(idx).or_else(|| map.last()) else {
+                return 0;
+            };
+            let pos = if x >= old.end {
+                new.end
+            } else {
+                new.start + x.saturating_sub(old.start).min(new.len())
+            };
+            text.floor_char_boundary(pos.min(text.len()))
+        };
+        let shift = |r: &Range<usize>| {
+            let a = point(r.start);
+            let b = if r.is_empty() { a } else { point(r.end) };
+            a.min(b)..a.max(b)
+        };
+        self.comments = src
+            .review
+            .comments
+            .iter()
+            .cloned()
+            .map(|mut t| {
+                t.range = shift(&t.range);
+                t
+            })
+            .collect();
+        self.changes = src
+            .review
+            .changes
+            .iter()
+            .cloned()
+            .filter_map(|mut c| {
+                c.range = shift(&c.range);
+                (!c.removed.is_empty() || !c.range.is_empty()).then_some(c)
+            })
+            .collect();
+        self.normalize();
+    }
 }
