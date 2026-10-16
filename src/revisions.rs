@@ -327,3 +327,117 @@ fn line(text: &str) -> Label {
     l.set_max_width_chars(62);
     l
 }
+fn close_action(
+    u: &Rc<Ui>,
+    win: &gtk::Window,
+    title: &str,
+    action: impl Fn(&Rc<Ui>) + 'static,
+) -> Button {
+    let weak = win.downgrade();
+    button(u, title, "", move |u| {
+        if let Some(w) = weak.upgrade() {
+            w.close()
+        }
+        action(u)
+    })
+}
+impl Ui {
+    pub fn revisions(self: &Rc<Self>, key: &str) {
+        match key {
+            "Control de cambios" => {
+                self.change(false, |s| s.doc().review.track = !s.doc.review.track)
+            }
+            "Autor" => self.post_editor(None, None, true),
+            "Comentar" => self.post_editor(None, None, false),
+            "Comentarios" => self.threads(),
+            "Cambios" => self.changes(),
+            "Comparar vistas" => self.views(),
+            "Versiones" => self.versions(),
+            _ => {}
+        }
+    }
+    fn post_editor(self: &Rc<Self>, thread: Option<usize>, post: Option<usize>, identity: bool) {
+        let title = if identity {
+            "Autor de la revisión"
+        } else if post.is_some() {
+            "Editar comentario"
+        } else if thread.is_some() {
+            "Responder"
+        } else {
+            "Nuevo comentario"
+        };
+        let (w, b) = self.dialog(title);
+        let entry = gtk::TextView::builder()
+            .wrap_mode(gtk::WrapMode::WordChar)
+            .left_margin(10)
+            .right_margin(10)
+            .top_margin(9)
+            .bottom_margin(9)
+            .build();
+        let buf = entry.buffer();
+        let selected = self.e.borrow().now.selection();
+        if identity {
+            buf.set_text(&author())
+        } else {
+            b.append(&label(&author(), "heading"));
+            if let (Some(i), Some(j)) = (thread, post) {
+                buf.set_text(&self.e.borrow().now.doc.review.comments[i].posts[j].text)
+            }
+        }
+        b.append(
+            &ScrolledWindow::builder()
+                .min_content_width(400)
+                .min_content_height(if identity { 48 } else { 120 })
+                .child(&entry)
+                .build(),
+        );
+        let error = line("");
+        error.add_css_class("error");
+        b.append(&error);
+        self.apply(&w, &b, move |u| {
+            let text = buf
+                .text(&buf.start_iter(), &buf.end_iter(), false)
+                .trim()
+                .to_string();
+            if text.is_empty() {
+                error.set_text("Escribe un texto.");
+                return false;
+            }
+            if identity {
+                if text.contains('\n') || text.chars().count() > 100 {
+                    error.set_text("Usa una línea de hasta 100 caracteres.");
+                    return false;
+                }
+                if let Err(e) = files::atomic(&data().join("reviewer"), text.as_bytes()) {
+                    error.set_text(&e);
+                    return false;
+                }
+            } else {
+                u.change(false, |s| {
+                    let comments = &mut s.doc().review.comments;
+                    let msg = Post {
+                        by: By::now(),
+                        text,
+                    };
+                    if let Some(i) = thread {
+                        let t = &mut comments[i];
+                        if let Some(j) = post {
+                            t.posts[j].text = msg.text
+                        } else {
+                            t.posts.push(msg);
+                            t.resolved = false
+                        }
+                    } else {
+                        comments.push(Thread {
+                            range: selected.clone(),
+                            posts: vec![msg],
+                            resolved: false,
+                        })
+                    }
+                });
+                u.threads()
+            }
+            true
+        })
+    }
+}
