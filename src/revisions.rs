@@ -244,4 +244,86 @@ impl Doc {
         }
         self.review.normalize()
     }
+    pub fn decide(&mut self, index: usize, accept: bool, markup: bool) {
+        let change = self.review.changes.remove(index);
+        let r = change.range;
+        if change.removed.is_empty() {
+            if markup {
+                self.format(r, |f| {
+                    f.ink = 0x087453;
+                    f.underline = true
+                })
+            } else if !accept {
+                self.replace(r, "", &change.font)
+            }
+        } else if !accept || markup {
+            let mut font = change.font;
+            if markup {
+                font.strike = true;
+                font.ink = 0xb62f3d;
+            }
+            self.replace(r, &change.removed, &font)
+        }
+    }
+    pub fn decide_all(&mut self, accept: bool, markup: bool) {
+        while !self.review.changes.is_empty() {
+            self.decide(self.review.changes.len() - 1, accept, markup)
+        }
+    }
+}
+impl State {
+    pub fn resolve_edit(&mut self, index: Option<usize>, accept: bool) {
+        let at = index.map_or(self.pos, |k| self.doc.review.changes[k].range.start);
+        if let Some(k) = index {
+            self.doc().decide(k, accept, false)
+        } else {
+            self.doc().decide_all(accept, false)
+        }
+        self.go(
+            self.doc
+                .text
+                .floor_char_boundary(at.min(self.doc.text.len())),
+            false,
+        )
+    }
+}
+
+pub(crate) fn version_dir(path: &Path) -> PathBuf {
+    let canonical = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    let key = glib::compute_checksum_for_data(
+        glib::ChecksumType::Sha256,
+        canonical.as_os_str().as_encoded_bytes(),
+    )
+    .unwrap();
+    data().join("versions").join(key.as_str())
+}
+pub fn snapshot(path: &Path, bytes: &[u8]) -> Result<PathBuf> {
+    let time = glib::DateTime::now_local()
+        .map_err(|e| e.to_string())?
+        .format("%Y-%m-%d %H-%M-%S")
+        .map_err(|e| e.to_string())?;
+    let dest = version_dir(path).join(format!("{time} {}.docx", glib::uuid_string_random()));
+    files::atomic(&dest, bytes)?;
+    Ok(dest)
+}
+fn list_panel(b: &Row) -> Row {
+    let items = Row::new(Vertical, 10);
+    b.append(
+        &ScrolledWindow::builder()
+            .min_content_width(510)
+            .min_content_height(355)
+            .vexpand(true)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .child(&items)
+            .build(),
+    );
+    items
+}
+fn line(text: &str) -> Label {
+    let l = Label::new(Some(text));
+    l.set_xalign(0.);
+    l.set_wrap(true);
+    l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    l.set_max_width_chars(62);
+    l
 }
