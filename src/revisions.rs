@@ -508,4 +508,59 @@ impl Ui {
         }
         w.present()
     }
+    fn changes(self: &Rc<Self>) {
+        let (w, b) = self.dialog("Cambios pendientes");
+        let d = self.e.borrow().now.doc.clone();
+        let all = Row::new(Horizontal, 8);
+        for accept in [true, false] {
+            let item = close_action(
+                self,
+                &w,
+                if accept {
+                    "Aceptar todos"
+                } else {
+                    "Rechazar todos"
+                },
+                move |u| u.change(false, |s| s.resolve_edit(None, accept)),
+            );
+            item.set_sensitive(!d.review.changes.is_empty());
+            all.append(&item)
+        }
+        b.append(&all);
+        let list = list_panel(&b);
+        if d.review.changes.is_empty() {
+            list.append(&line("Sin cambios pendientes. Activa Control de cambios para registrar las próximas ediciones."))
+        }
+        for (i, c) in d.review.changes.iter().enumerate() {
+            let r = c.range.clone();
+            let (kind, text) = if c.removed.is_empty() {
+                ("Inserción", &d.text[r.clone()])
+            } else {
+                ("Eliminación", c.removed.as_str())
+            };
+            let title = line(&format!("{kind}   ·   {}   ·   {}", c.by.author, c.by.date));
+            title.add_css_class("heading");
+            list.append(&title);
+            list.append(&line(text));
+            let row = Row::new(Horizontal, 6);
+            row.append(&close_action(self, &w, "Ir al texto", move |u| {
+                u.go(r.start, false);
+                u.go(r.end, true)
+            }));
+            for accept in [true, false] {
+                row.append(&close_action(
+                    self,
+                    &w,
+                    if accept { "Aceptar" } else { "Rechazar" },
+                    move |u| {
+                        u.change(false, |s| s.resolve_edit(Some(i), accept));
+                        u.changes()
+                    },
+                ))
+            }
+            list.append(&row);
+            list.append(&gtk::Separator::new(Horizontal))
+        }
+        w.present()
+    }
 }
