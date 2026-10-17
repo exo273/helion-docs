@@ -440,4 +440,72 @@ impl Ui {
             true
         })
     }
+    fn threads(self: &Rc<Self>) {
+        let (w, b) = self.dialog("Comentarios");
+        let e = self.e.borrow();
+        let d = &e.now.doc;
+        b.append(&close_action(self, &w, "Añadir comentario", |u| {
+            u.revisions("Comentar")
+        }));
+        let list = list_panel(&b);
+        if d.review.comments.is_empty() {
+            list.append(&line(
+                "Selecciona texto o coloca el cursor donde quieras comentar.",
+            ))
+        }
+        for (i, t) in d.review.comments.iter().enumerate() {
+            let range = t.range.clone();
+            let quote = d.text[range.clone()].chars().take(56).collect::<String>();
+            let title = if t.resolved {
+                "✓ Resuelto"
+            } else {
+                "Abierto"
+            };
+            let header = close_action(
+                self,
+                &w,
+                &format!("{title}   ·   {}", quote.replace('\n', " ")),
+                move |u| {
+                    u.go(range.start, false);
+                    u.go(range.end, true)
+                },
+            );
+            header.add_css_class("tile");
+            list.append(&header);
+            for (j, p) in t.posts.iter().enumerate() {
+                let row = Row::new(Horizontal, 6);
+                row.set_margin_start(if j == 0 { 6 } else { 24 });
+                let by = line(&format!("{}   ·   {}", p.by.author, p.by.date));
+                by.add_css_class("caption");
+                by.set_hexpand(true);
+                row.append(&by);
+                row.append(&close_action(self, &w, "Editar", move |u| {
+                    u.post_editor(Some(i), Some(j), false)
+                }));
+                list.append(&row);
+                let l = line(&p.text);
+                l.set_margin_start(if j == 0 { 6 } else { 24 });
+                list.append(&l)
+            }
+            let actions = Row::new(Horizontal, 6);
+            actions.append(&close_action(self, &w, "Responder", move |u| {
+                u.post_editor(Some(i), None, false)
+            }));
+            actions.append(&close_action(
+                self,
+                &w,
+                if t.resolved { "Reabrir" } else { "Resolver" },
+                move |u| {
+                    u.change(false, |s| {
+                        let t = &mut s.doc().review.comments[i];
+                        t.resolved = !t.resolved
+                    });
+                    u.threads()
+                },
+            ));
+            list.append(&actions);
+            list.append(&gtk::Separator::new(Horizontal))
+        }
+        w.present()
+    }
 }
