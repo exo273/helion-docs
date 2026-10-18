@@ -610,4 +610,71 @@ impl Ui {
         modes.connect_selected_notify(render);
         w.present()
     }
+    fn versions(self: &Rc<Self>) {
+        let Some(path) = self.path.borrow().clone().or_else(|| self.original.clone()) else {
+            self.error("Guarda primero el documento en formato DOCX.");
+            return;
+        };
+        let (w, b) = self.dialog("Versiones locales");
+        b.append(&line("Las versiones se abren como copias independientes. Usa Guardar como para conservar la copia."));
+        b.append(&close_action(
+            self,
+            &w,
+            "Guardar versión actual",
+            move |u| {
+                let result =
+                    word::encode(&u.e.borrow().now.doc).and_then(|bytes| snapshot(&path, &bytes));
+                if let Err(e) = result {
+                    u.error(&e)
+                } else {
+                    u.versions()
+                }
+            },
+        ));
+        let list = list_panel(&b);
+        let current = self
+            .path
+            .borrow()
+            .clone()
+            .or_else(|| self.original.clone())
+            .unwrap();
+        let mut versions: Vec<_> = fs::read_dir(version_dir(&current))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "docx"))
+            .collect();
+        versions.sort_by_key(|p| p.metadata().and_then(|v| v.modified()).ok());
+        if versions.is_empty() {
+            list.append(&line("Todavía no hay versiones anteriores."))
+        }
+        for p in versions.into_iter().rev() {
+            let time = p
+                .file_stem()
+                .unwrap()
+                .to_string_lossy()
+                .chars()
+                .take(19)
+                .collect::<String>();
+            let item = close_action(
+                self,
+                &w,
+                &format!("{time}     ·     Abrir copia"),
+                move |u| match word::open(&p) {
+                    Ok(doc) => {
+                        let copy = build(&u.app(), doc, None);
+                        copy.recovered.set(true);
+                        copy.sync(true);
+                        copy.hint
+                            .set_text("Copia restaurada · Guarda con otro nombre.");
+                    }
+                    Err(e) => u.error(&e),
+                },
+            );
+            item.add_css_class("tile");
+            list.append(&item)
+        }
+        w.present()
+    }
 }
