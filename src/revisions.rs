@@ -563,4 +563,51 @@ impl Ui {
         }
         w.present()
     }
+    fn views(self: &Rc<Self>) {
+        let (w, b) = self.dialog("Vista de revisión");
+        w.set_default_size(770, 660);
+        let modes = gtk::DropDown::from_strings(&[
+            "Original",
+            "Marcas · inserciones en verde, eliminaciones en rojo",
+            "Final",
+        ]);
+        modes.set_selected(1);
+        b.append(&modes);
+        let pages = Row::new(Vertical, 14);
+        pages.set_halign(gtk::Align::Center);
+        b.append(
+            &ScrolledWindow::builder()
+                .vexpand(true)
+                .child(&pages)
+                .build(),
+        );
+        let doc = self.e.borrow().now.doc.clone();
+        let render = move |m: &gtk::DropDown| {
+            while let Some(ch) = pages.first_child() {
+                pages.remove(&ch)
+            }
+            let mut d = (*doc).clone();
+            d.decide_all(m.selected() == 2, m.selected() == 1);
+            let d = Rc::new(d);
+            let book = Rc::new(layout::Book::new(&d));
+            for i in 0..book.len() {
+                let paper = book.paper(i);
+                let k = 660. / paper.w;
+                let a = DrawingArea::builder()
+                    .content_width(660)
+                    .content_height((paper.h * k).ceil() as i32)
+                    .build();
+                let book = book.clone();
+                let d = d.clone();
+                a.set_draw_func(move |_, c, _, _| {
+                    c.scale(k, k);
+                    book.paint(c, &d, i, 0..0, None)
+                });
+                pages.append(&a)
+            }
+        };
+        render(&modes);
+        modes.connect_selected_notify(render);
+        w.present()
+    }
 }
