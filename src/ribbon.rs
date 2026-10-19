@@ -25,6 +25,7 @@ impl Ui {
                 continue;
             };
             let active = match b.widget_name().as_str() {
+                "Control de cambios" => e.now.doc.review.track,
                 "Regla" => self.ruler.get(),
                 "Marcas ¶" => self.marks.get(),
                 "Negrita" => f.bold,
@@ -188,6 +189,15 @@ impl Ui {
             (
                 "Revisar",
                 &[
+                    "Comentar",
+                    "Comentarios",
+                    "|",
+                    "Control de cambios",
+                    "Cambios",
+                    "Comparar vistas",
+                    "Autor",
+                    "Versiones",
+                    "|",
                     "Buscar",
                     "Ortografía",
                     "Pegar sin formato",
@@ -750,6 +760,8 @@ impl Ui {
             }
             "Ayuda" => self.shortcuts(),
             "Enlace" => self.link(),
+            "Comentar" | "Comentarios" | "Control de cambios" | "Cambios" | "Comparar vistas"
+            | "Autor" | "Versiones" => self.revisions(key),
             "Ortografía" => self.spell(),
             "Recuento" => {
                 let e = self.e.borrow();
