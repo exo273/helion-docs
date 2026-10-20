@@ -1,3 +1,5 @@
+#[path = "word_review.rs"]
+mod tracked;
 use crate::model::*;
 use roxmltree::{Document, Node};
 use std::{
@@ -170,7 +172,9 @@ fn paragraph(
             esc(&p.bookmark)
         )
     }
-    for (a, f) in d.runs(r) {
+    let finish = r.end;
+    for (a, f) in tracked::cuts(d, r) {
+        tracked::events(d, a.start, &mut s);
         if let Some(crate::refs::Field::Note(end, _, _)) = &f.field {
             let tag = if *end { "endnote" } else { "footnote" };
             s += &format!(
@@ -214,6 +218,7 @@ fn paragraph(
                         }
                     }
                 );
+                let run = tracked::insertion(d, start, run);
                 match f.link.as_deref() {
                     Some(url) if url.starts_with('#') => {
                         s += &format!(
@@ -245,6 +250,7 @@ fn paragraph(
             }
         }
     }
+    tracked::events(d, finish, &mut s);
     if mark {
         s += &format!(r#"<w:bookmarkEnd w:id="{i}"/>"#)
     }
@@ -261,6 +267,7 @@ pub fn encode(d: &Doc) -> Result<Vec<u8>> {
         r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>"#,
     );
     let mut links = String::new();
+    tracked::write(d, &mut z, &mut links, &mut types)?;
     let mut body = format!(
         r#"<w:document {NS} xmlns:md="urn:meridian:docs:references" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="md"><w:body>"#
     );
@@ -321,11 +328,16 @@ pub fn encode(d: &Doc) -> Result<Vec<u8>> {
     ] {
         register(name, kind)
     }
+    let tracking = if d.review.track {
+        "<w:trackRevisions/>"
+    } else {
+        ""
+    };
     let toggle = if even { "<w:evenAndOddHeaders/>" } else { "" };
     put(
         &mut z,
         "word/settings.xml",
-        format!("<w:settings {NS}>{toggle}</w:settings>"),
+        format!("<w:settings {NS}>{toggle}{tracking}</w:settings>"),
     )?;
     for (i, sec) in configs.iter().enumerate() {
         let mut xml = String::from("<w:sectPr>");
@@ -761,6 +773,11 @@ pub fn open(path: &Path) -> Result<Doc> {
             rel.insert(att(n, "Id").to_owned(), path);
         }
     }
+    let mut review = tracked::Reader::default();
+    d.review.track = Document::parse(&optional(&mut z, "word/settings.xml")).is_ok_and(|doc| {
+        doc.descendants()
+            .any(|n| n.has_tag_name("trackRevisions") && on(att(n, "val")))
+    });
     let even = Document::parse(&optional(&mut z, "word/settings.xml")).is_ok_and(|s| {
         s.descendants()
             .any(|n| n.has_tag_name("evenAndOddHeaders") && on(att(n, "val")))
@@ -1097,10 +1114,16 @@ pub fn open(path: &Path) -> Result<Doc> {
         d.paras.push(current);
         let mut nc = 0;
         let mut has_p = false;
-        for run in node
-            .descendants()
-            .filter(|n| n.has_tag_name("r") || n.has_tag_name("tc") || table && n.has_tag_name("p"))
-        {
+        for run in node.descendants().filter(|n| {
+            n.has_tag_name("r")
+                || n.has_tag_name("commentRangeStart")
+                || n.has_tag_name("commentRangeEnd")
+                || n.has_tag_name("tc")
+                || table && n.has_tag_name("p")
+        }) {
+            if review.marker(run, d.text.len()) {
+                continue;
+            }
             if run.has_tag_name("p") {
                 if has_p {
                     d.append("\u{2029}", &p.font)
@@ -1131,7 +1154,14 @@ pub fn open(path: &Path) -> Result<Doc> {
                 });
             }
             f.field = serde_json::from_str(att(run, "field")).ok();
+            if tracked::deletion(&mut d, run, &f) {
+                continue;
+            }
+            let start = d.text.len();
             for x in run.children().filter(Node::is_element) {
+                if review.marker(x, d.text.len()) {
+                    continue;
+                }
                 match x.tag_name().name() {
                     "t" => d.append(&x.text().unwrap_or("").replace(['\r', '\n', '\0'], " "), &f),
                     "footnoteReference" | "endnoteReference" => {
@@ -1203,8 +1233,15 @@ pub fn open(path: &Path) -> Result<Doc> {
                     _ => {}
                 }
             }
+            tracked::inserted(&mut d, run, start, &f);
         }
     }
+    review.finish(
+        &mut d,
+        &optional(&mut z, "word/comments.xml"),
+        &optional(&mut z, "word/commentsExtended.xml"),
+    );
+    d.review.normalize();
     if d.paras.is_empty() {
         d.paras.push(Para::default())
     }
@@ -1228,10 +1265,7 @@ fn limitations(body: Node) -> Vec<String> {
                 "Objetos flotantes complejos"
             }
             "fldSimple" | "fldChar" | "instrText" => "Campos automáticos",
-            "del" | "ins" | "moveFrom" | "moveTo" | "rPrChange" | "pPrChange" => {
-                "Control de cambios"
-            }
-            "commentReference" | "commentRangeStart" => "Comentarios",
+            "moveFrom" | "moveTo" | "rPrChange" | "pPrChange" => "Control de cambios",
 
             "sdt" | "altChunk" | "object" | "pict" | "txbxContent" | "oMath" | "chart"
             | "AlternateContent" => "Contenido incrustado, fórmulas o cuadros de texto",
@@ -1252,5 +1286,5 @@ fn warn_about_loss() {
         "<body><p><sectPr/><commentReference/><anchor/><ins/><fldSimple/></p><sectPr/></body>",
     )
     .unwrap();
-    assert_eq!(limitations(xml.root_element()).len(), 4);
+    assert_eq!(limitations(xml.root_element()).len(), 2);
 }
