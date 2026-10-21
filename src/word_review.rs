@@ -57,3 +57,75 @@ pub(super) fn write(
     *types += r#"<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/><Override PartName="/word/commentsExtended.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml"/>"#;
     Ok(())
 }
+pub(super) fn cuts(d: &Doc, r: Range<usize>) -> Vec<(Range<usize>, &Font)> {
+    let mut pts = vec![];
+    for a in d
+        .review
+        .comments
+        .iter()
+        .map(|t| &t.range)
+        .chain(d.review.changes.iter().map(|c| &c.range))
+    {
+        pts.extend([a.start, a.end].into_iter().filter(|x| r.contains(x)))
+    }
+    pts.sort_unstable();
+    pts.dedup();
+    let mut runs = vec![];
+    for (a, f) in d.runs(r) {
+        let mut from = a.start;
+        for &x in &pts[pts.partition_point(|&x| x <= from)..] {
+            if x >= a.end {
+                break;
+            }
+            runs.push((from..x, f));
+            from = x
+        }
+        runs.push((from..a.end, f));
+    }
+    runs
+}
+pub(super) fn events(d: &Doc, at: usize, out: &mut String) {
+    let mut id = 0;
+    for t in &d.review.comments {
+        let next = id + t.posts.len();
+        if t.range.start == at {
+            for k in id..next {
+                *out += &format!(r#"<w:commentRangeStart w:id="{k}"/>"#)
+            }
+        }
+        if t.range.end == at {
+            for k in (id..next).rev() {
+                *out += &format!(
+                    r#"<w:commentRangeEnd w:id="{k}"/><w:r><w:commentReference w:id="{k}"/></w:r>"#
+                )
+            }
+        }
+        id = next
+    }
+    for (i, c) in d.review.changes.iter().enumerate() {
+        if !c.removed.is_empty() && c.range.start == at {
+            *out += &format!(
+                r#"<w:del w:id="{i}" {}><w:r>{}<w:delText xml:space="preserve">{}</w:delText></w:r></w:del>"#,
+                attrs(&c.by),
+                font(&c.font, &Font::default()),
+                esc(&c.removed)
+            );
+        }
+    }
+}
+pub(super) fn insertion(d: &Doc, at: usize, run: String) -> String {
+    if let Some(c) = d.review.changes.iter().find(|c| c.range.contains(&at)) {
+        format!(
+            r#"<w:ins w:id="{}" {}>{run}</w:ins>"#,
+            d.review.changes.len() + at,
+            attrs(&c.by)
+        )
+    } else {
+        run
+    }
+}
+#[derive(Default)]
+pub(super) struct Reader {
+    starts: HashMap<String, usize>,
+    ends: HashMap<String, usize>,
+}
