@@ -129,3 +129,107 @@ pub(super) struct Reader {
     starts: HashMap<String, usize>,
     ends: HashMap<String, usize>,
 }
+impl Reader {
+    pub fn marker(&mut self, n: Node, pos: usize) -> bool {
+        let id = att(n, "id").to_owned();
+        match n.tag_name().name() {
+            "commentRangeStart" => {
+                self.starts.insert(id, pos);
+            }
+            "commentRangeEnd" => {
+                self.ends.insert(id, pos);
+            }
+            "commentReference" => {
+                self.ends.entry(id).or_insert(pos);
+            }
+            _ => return false,
+        }
+        true
+    }
+    pub fn finish(self, d: &mut Doc, xml: &str, ex: &str) {
+        let mut parents = HashMap::new();
+        if let Ok(extended) = Document::parse(ex) {
+            for n in extended
+                .descendants()
+                .filter(|n| n.has_tag_name("commentEx"))
+            {
+                parents.insert(
+                    att(n, "paraId").to_owned(),
+                    (
+                        att(n, "paraIdParent").to_owned(),
+                        matches!(att(n, "done"), "1" | "true"),
+                    ),
+                );
+            }
+        }
+        let Ok(doc) = Document::parse(xml) else {
+            if !self.ends.is_empty() {
+                d.warnings.push("Comentarios sin contenido".into())
+            }
+            return;
+        };
+        let mut posts = vec![];
+        let mut roots = HashMap::new();
+        for n in doc.descendants().filter(|n| n.has_tag_name("comment")) {
+            let id = att(n, "id");
+            let paras: Vec<_> = n.descendants().filter(|v| v.has_tag_name("p")).collect();
+            let pid = paras.last().map_or("", |p| att(*p, "paraId"));
+            let text = paras
+                .iter()
+                .map(|p| {
+                    p.descendants()
+                        .filter_map(|v| {
+                            if v.has_tag_name("t") {
+                                v.text()
+                            } else if v.has_tag_name("br") {
+                                Some("\n")
+                            } else {
+                                None
+                            }
+                        })
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            let (parent, resolved) = parents.get(pid).cloned().unwrap_or_default();
+            let end = self
+                .ends
+                .get(id)
+                .or_else(|| self.starts.get(id))
+                .copied()
+                .unwrap_or(0);
+            let start = self.starts.get(id).copied().unwrap_or(end).min(end);
+            let post = Post { by: who(n), text };
+            if parent.is_empty() {
+                roots.insert(pid.to_owned(), d.review.comments.len());
+                d.review.comments.push(Thread {
+                    range: start..end,
+                    posts: vec![post],
+                    resolved,
+                });
+            } else {
+                posts.push((parent, post, start..end, resolved))
+            }
+        }
+        for (mut parent, post, range, resolved) in posts {
+            for _ in 0..64 {
+                let Some((next, _)) = parents.get(&parent) else {
+                    break;
+                };
+                if next.is_empty() {
+                    break;
+                }
+                parent.clone_from(next)
+            }
+            if let Some(&i) = roots.get(&parent) {
+                d.review.comments[i].posts.push(post)
+            } else {
+                d.review.comments.push(Thread {
+                    range,
+                    posts: vec![post],
+                    resolved,
+                })
+            }
+        }
+    }
+}
