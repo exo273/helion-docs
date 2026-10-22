@@ -233,3 +233,37 @@ impl Reader {
         }
     }
 }
+pub(super) fn deletion(d: &mut Doc, n: Node, f: &Font) -> bool {
+    let Some(del) = n.ancestors().find(|v| v.has_tag_name("del")) else {
+        return false;
+    };
+    let removed = n
+        .children()
+        .filter(|v| v.has_tag_name("delText") || v.has_tag_name("t"))
+        .filter_map(|v| v.text())
+        .collect::<String>();
+    let at = d.text.len();
+    if !removed.is_empty() {
+        d.review.changes.push(Change {
+            source_id: None,
+            by: who(del),
+            range: at..at,
+            removed,
+            font: f.clone(),
+        })
+    }
+    true
+}
+pub(super) fn inserted(d: &mut Doc, n: Node, start: usize, f: &Font) {
+    if let Some(ins) = n.ancestors().find(|v| v.has_tag_name("ins"))
+        && start < d.text.len()
+    {
+        d.review.changes.push(Change {
+            source_id: Some(att(ins, "id").into()),
+            by: who(ins),
+            range: start..d.text.len(),
+            removed: String::new(),
+            font: f.clone(),
+        })
+    }
+}
