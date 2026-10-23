@@ -2,7 +2,7 @@
 
 [Hoja de ruta y pruebas por versión](ROADMAP.md) · [Compatibilidad con Word](#compatibilidad-con-word)
 
-Procesador de textos local para Linux. La versión 0.8.0 incorpora comentarios, control de cambios e historial local. Usa la cinta compacta, las miniaturas y los temas de Meridian Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
+Procesador de textos local para Linux. La versión 0.9.0 añade paginación incremental, accesibilidad de texto y un selector de idioma. Usa la cinta compacta, las miniaturas y los temas de Meridian Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
 
 ![Documento de ejemplo en Meridian Docs](editor.png)
 
@@ -25,6 +25,16 @@ Abre **Archivo → Bienvenida** para experimentar con una copia de la [guía edi
 | Ejecutivo | 184,15 × 266,7 |
 
 Cuando un párrafo llega al margen inferior, continúa en la siguiente página. El cambio de zoom conserva los saltos. Pulsa **Ctrl+Intro** para iniciar un párrafo en otra página o **Mayús+Intro** para saltar de línea. Las miniaturas permiten desplazarse entre hojas.
+
+## Rendimiento, teclado e idiomas en 0.9.0
+
+**Vista → Idioma de la interfaz** o **Ctrl + Mayús + L** abre el selector. Elige un idioma, pulsa **Aplicar** y reinicia Docs. La preferencia es independiente del idioma de corrección de cada documento. El español es el idioma inicial. También hay catálogos para inglés, francés, alemán, italiano, portugués, neerlandés, polaco, sueco, checo, rumano, griego, ucraniano y ruso. Cubren la cinta, la ayuda de atajos, el estado y los controles frecuentes. Algunos diálogos avanzados, mensajes y documentos de ejemplo siguen en español. Los catálogos incluyen traducciones automáticas con revisión parcial.
+
+Pulsa **F6** para pasar del documento a la cinta. Usa las flechas entre pestañas, **Tab** para avanzar a los controles y **Esc** o **F6** para volver al documento. En una tabla, **Tab** y **Mayús + Tab** cambian de celda. **F1** permite buscar comandos en el idioma seleccionado.
+
+El lienzo implementa GtkAccessibleText y comunica el texto, cursor, selección y posición en la tabla. Se verificaron las consultas de GTK y una secuencia de edición por teclado en una pantalla virtual. Queda pendiente una sesión con Orca. La cabecera se compacta por debajo de 860 píxeles lógicos. Usa **Vista → Ajustar ancho** si la hoja no cabe.
+
+La composición incremental reutiliza párrafos antes y después de una edición local cuando coinciden el flujo de página y los estilos. Los cambios estructurales y documentos con listas, tablas, campos, imágenes o secciones adicionales utilizan la composición completa. Consulta las [mediciones reproducibles](RENDIMIENTO.md).
 
 ## Revisión compartida en 0.8.0
 
@@ -141,11 +151,11 @@ Se ha comprobado el intercambio con LibreOffice Writer. Falta la verificación d
 
 En Linux x86-64 con las bibliotecas de GTK4, libadwaita y Hunspell, descomprime el paquete nativo y ejecuta `./meridian-docs --install` en la carpeta MeridianDocs. Instala el ejecutable en `~/.local/bin` y registra el lanzador en el directorio de aplicaciones del usuario. El instalador utiliza el icono azul del conjunto Meridian.
 
-El paquete Flatpak necesita GNOME Platform 51. Instálalo con `flatpak install --user ./Meridian-Docs-0.8.0-Linux-x86_64.flatpak`. Su identificador es `io.github.exo273.MeridianDocs`.
+El paquete Flatpak necesita GNOME Platform 51. Instálalo con `flatpak install --user ./Meridian-Docs-0.9.0-Linux-x86_64.flatpak`. Su identificador es `io.github.exo273.MeridianDocs`.
 
 ## Compilación y pruebas
 
-Se necesitan Rust estable con soporte de la edición 2024, Cargo, pkg-config, GTK 4.12 o posterior, libadwaita 1.5 o posterior, Cairo, Pango y Hunspell con sus archivos de desarrollo. Se recomienda instalar Liberation Serif y Liberation Sans.
+Se necesitan Rust estable con soporte de la edición 2024, Cargo, pkg-config, GTK 4.14 o posterior, libadwaita 1.5 o posterior, Cairo, Pango y Hunspell con sus archivos de desarrollo. Se recomienda instalar Liberation Serif y Liberation Sans.
 
 ```sh
 cargo build --locked
