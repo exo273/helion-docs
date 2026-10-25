@@ -107,3 +107,8 @@ mod imp {
         }
     }
 }
+glib::wrapper! {
+    pub struct Canvas(ObjectSubclass<imp::Canvas>)
+    @extends DrawingArea,gtk::Widget,
+    @implements gtk::Accessible,gtk::AccessibleText,gtk::Buildable,gtk::ConstraintTarget;
+}
