@@ -112,3 +112,90 @@ glib::wrapper! {
     @extends DrawingArea,gtk::Widget,
     @implements gtk::Accessible,gtk::AccessibleText,gtk::Buildable,gtk::ConstraintTarget;
 }
+impl Canvas {
+    pub fn sync_text(&self, e: &Editor) {
+        use gtk::AccessibleTextContentChange::{Insert, Remove};
+        use gtk::accessible::Property;
+        let imp = self.imp();
+        let s = &e.now;
+        let text = &s.doc.text;
+        let old = imp.doc.borrow().clone();
+        if !Rc::ptr_eq(&old, &s.doc) {
+            let a = &old.text;
+            let equal = a
+                .as_bytes()
+                .as_chunks::<128>()
+                .0
+                .iter()
+                .zip(text.as_bytes().as_chunks::<128>().0)
+                .take_while(|(x, y)| x == y)
+                .count()
+                * 128;
+            let start = a.floor_char_boundary(equal);
+            let start = start
+                + a[start..]
+                    .chars()
+                    .zip(text[start..].chars())
+                    .take_while(|(x, y)| x == y)
+                    .map(|(c, _)| c.len_utf8())
+                    .sum::<usize>();
+            let prefix = chars(a, start);
+            let tail = a[start..]
+                .chars()
+                .rev()
+                .zip(text[start..].chars().rev())
+                .take_while(|(x, y)| x == y)
+                .count() as u32;
+            let end = a.chars().count() as u32 - tail;
+            if end > prefix {
+                self.update_contents(Remove, prefix, end)
+            }
+            imp.doc.replace(s.doc.clone());
+            imp.lines
+                .replace(e.book.lines.iter().map(|l| l.start).collect());
+            let end = text.chars().count() as u32 - tail;
+            if end > prefix {
+                self.update_contents(Insert, prefix, end)
+            }
+        }
+        let sel = s.selection();
+        let (pos, anchor) = if s.pos < s.anchor {
+            (sel.start, sel.end)
+        } else {
+            (sel.end, sel.start)
+        };
+        let cursor = chars(text, pos);
+        let bound = if pos == anchor {
+            cursor
+        } else {
+            chars(text, anchor)
+        };
+        let prev = imp.cursor.replace(cursor);
+        let last = imp.anchor.replace(bound);
+        if prev != cursor {
+            self.update_caret_position()
+        }
+        if (prev != last || cursor != bound) && (prev, last) != (cursor, bound) {
+            self.update_selection_bound()
+        }
+        let name = if let Some(g) = table::Grid::at(&s.doc, s.pos) {
+            format!(
+                "{} {}, {} {} · {}",
+                tr("Fila"),
+                g.i + 1,
+                tr("Columna"),
+                g.j + 1,
+                &text[g.rows[g.i].cells[g.j].clone()]
+            )
+        } else {
+            tr("Documento").into()
+        };
+        if *imp.cell.borrow() != name {
+            self.update_property(&[Property::Label(&name), Property::MultiLine(true)]);
+            if self.has_focus() {
+                self.announce(&name, gtk::AccessibleAnnouncementPriority::Low)
+            }
+            imp.cell.replace(name);
+        }
+    }
+}
