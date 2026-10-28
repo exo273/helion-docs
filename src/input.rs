@@ -106,11 +106,19 @@ impl Ui {
             self.change(false, |s| s.replace(""))
         }
     }
-    fn key(self: &Rc<Self>, k: K, m: M) -> bool {
+    pub(crate) fn key(self: &Rc<Self>, k: K, m: M) -> bool {
         let shift = m.contains(M::SHIFT_MASK);
         let ctrl = m.contains(M::CONTROL_MASK);
         if m.intersects(M::ALT_MASK | M::SUPER_MASK) {
             return false;
+        }
+        if k == K::F6 {
+            if self.area.is_focus() {
+                self.tabs.child_focus(gtk::DirectionType::TabForward);
+            } else {
+                self.area.grab_focus();
+            }
+            return true;
         }
         if k == K::F9 {
             self.command("Actualizar · F9");
@@ -119,6 +127,7 @@ impl Ui {
         let k = k.to_lower();
         if ctrl {
             let cmd = match k {
+                K::l if shift => "Idioma de la interfaz",
                 K::m if shift => "Comentar",
                 K::e if shift => "Control de cambios",
                 K::n => "Nuevo",
@@ -304,7 +313,15 @@ impl Ui {
             let Some(u) = weak.upgrade() else {
                 return Proceed;
             };
-            if !u.area.has_focus() && !m.contains(M::CONTROL_MASK) && !matches!(k, K::F1 | K::F7) {
+            if k == K::Escape && !u.area.has_focus() {
+                u.area.grab_focus();
+                return Stop;
+            }
+            if !u.area.has_focus()
+                && k != K::F6
+                && !m.contains(M::CONTROL_MASK)
+                && !matches!(k, K::F1 | K::F7)
+            {
                 return Proceed;
             }
             if u.key(k, m) {
