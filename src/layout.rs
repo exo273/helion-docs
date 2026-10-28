@@ -166,7 +166,25 @@ struct Page {
     lines: Vec<usize>,
     art: Vec<Art>,
 }
+#[derive(Clone, Copy)]
+struct Checkpoint {
+    page: usize,
+    line: usize,
+    y: f64,
+    column: usize,
+    offset: usize,
+}
+struct Tail {
+    start: usize,
+    lines: Vec<Line>,
+    checkpoints: Vec<Checkpoint>,
+}
+#[derive(Default)]
 pub struct Book {
+    checkpoints: Vec<Checkpoint>,
+    pub dirty_from: usize,
+    #[cfg(test)]
+    pub recomposed: usize,
     pub lines: Vec<Line>,
     pages: Vec<Page>,
 }
@@ -426,24 +444,122 @@ impl Book {
         }
         b
     }
-    fn compose(d: &Doc, reserve: &[f64]) -> Self {
-        let ctx = context();
-        let mut b = Self {
-            lines: vec![],
-            pages: vec![],
+    // Only reuse positions when both the preceding flow and trailing styles are identical.
+    pub fn reflow(&mut self, old: &Doc, d: &Doc, at: usize) {
+        let rebuild = |book: &mut Self| *book = Self::new(d);
+        if old.initial != d.initial
+            || old.paras != d.paras
+            || !old.images.is_empty()
+            || !d.images.is_empty()
+            || d.paras
+                .iter()
+                .any(|p| p.section.is_some() || p.table.is_some() || p.list != 0)
+            || old
+                .spans
+                .iter()
+                .chain(&d.spans)
+                .any(|s| s.style.field.is_some())
+            || !d.text.is_char_boundary(at)
+        {
+            return rebuild(self);
+        }
+        let a = old.paragraph(at);
+        let b = d.paragraph(at);
+        if a.start != b.start
+            || old.text[..a.start] != d.text[..b.start]
+            || old.text[a.end..] != d.text[b.end..]
+            || !old.runs(0..a.start).eq(d.runs(0..b.start))
+            || !old
+                .runs(a.end..old.text.len())
+                .map(|(r, f)| (r.len(), f))
+                .eq(d.runs(b.end..d.text.len()).map(|(r, f)| (r.len(), f)))
+        {
+            return rebuild(self);
+        }
+        let edited = old.index(at);
+        let start = if edited > 0 && d.paras[edited - 1].keep_next {
+            edited - 1
+        } else {
+            edited
         };
+        let cp = self.checkpoints[start];
+        self.pages.truncate(cp.page + 1);
+        self.pages[cp.page].lines.retain(|&i| i < cp.line);
+        self.dirty_from = cp.page;
+        let tail = Tail {
+            start,
+            lines: self.lines.split_off(cp.line),
+            checkpoints: self.checkpoints.split_off(start),
+        };
+        *self = Self::flow(d, &[], std::mem::take(self), Some((edited, tail)));
+    }
+    fn compose(d: &Doc, reserve: &[f64]) -> Self {
+        Self::flow(d, reserve, Self::default(), None)
+    }
+    fn flow(d: &Doc, reserve: &[f64], mut b: Self, reuse: Option<(usize, Tail)>) -> Self {
+        let ctx = context();
         let mut sec = &d.initial;
-        b.page(sec, true);
-        let mut column = 0;
         let mut top = sec.paper.margins[1];
-        let mut y = top;
+        let (begin, mut y, mut column, mut offset) = if let Some((_, tail)) = &reuse {
+            let cp = tail.checkpoints[0];
+            (tail.start, cp.y, cp.column, cp.offset)
+        } else {
+            b.page(sec, true);
+            (0, top, 0, 0)
+        };
         let mut bottom_used = y;
-        let mut offset = 0;
         let mut header: Option<Header> = None;
         let mut first = 0;
+        #[cfg(test)]
+        {
+            b.recomposed = 0;
+        }
         let markers = d.markers();
         let texts: Vec<_> = d.text.split('\n').collect();
-        for (i, (para, &text)) in d.paras.iter().zip(&texts).enumerate() {
+        for (i, (para, &text)) in d.paras.iter().zip(&texts).enumerate().skip(begin) {
+            if let Some((edited, tail)) = &reuse
+                && i > *edited
+            {
+                let k = i - tail.start;
+                let cp = tail.checkpoints[k];
+                if cp.page + 1 == b.len() && cp.column == column && cp.y == y {
+                    let shift = offset as isize - cp.offset as isize;
+                    let delta = b.lines.len() as isize - cp.line as isize;
+                    b.checkpoints
+                        .extend(tail.checkpoints[k..].iter().map(|p| Checkpoint {
+                            line: p.line.checked_add_signed(delta).unwrap(),
+                            offset: p.offset.checked_add_signed(shift).unwrap(),
+                            ..*p
+                        }));
+                    let (_, tail) = reuse.unwrap();
+                    for mut l in tail
+                        .lines
+                        .into_iter()
+                        .skip(cp.line - tail.checkpoints[0].line)
+                    {
+                        while b.len() <= l.page {
+                            b.page(sec, false)
+                        }
+                        l.start = l.start.checked_add_signed(shift).unwrap();
+                        l.end = l.end.checked_add_signed(shift).unwrap();
+                        l.base = l.base.checked_add_signed(shift).unwrap();
+                        b.pages[l.page].lines.push(b.lines.len());
+                        b.lines.push(l);
+                    }
+                    return b;
+                }
+            }
+            b.checkpoints.push(Checkpoint {
+                page: b.len() - 1,
+                line: b.lines.len(),
+                column,
+                y,
+                offset,
+            });
+            #[cfg(test)]
+            {
+                b.recomposed += 1;
+            }
             if let Some(next) = para.section.as_deref() {
                 let shared = next.continuous
                     && next.paper == sec.paper
@@ -815,6 +931,9 @@ impl Book {
             }
             bottom_used = bottom_used.max(y);
             offset += text.len() + 1;
+        }
+        if d.images.is_empty() {
+            return b;
         }
         for l in &b.lines {
             for (&at, im) in d.images.range(l.start..l.end) {
