@@ -1,3 +1,6 @@
+mod access;
+mod i18n;
+use i18n::tr;
 mod editor;
 mod files;
 mod input;
@@ -40,7 +43,7 @@ fn data() -> PathBuf {
 struct Ui {
     win: ApplicationWindow,
     e: RefCell<Editor>,
-    area: DrawingArea,
+    area: access::Canvas,
     scroll: ScrolledWindow,
     rail: Row,
     outline: Row,
@@ -53,6 +56,7 @@ struct Ui {
     zoom: gtk::Scale,
     zoom_btn: Button,
     tools: Row,
+    tabs: Row,
     path: RefCell<Option<PathBuf>>,
     original: Option<PathBuf>,
     backup: PathBuf,
@@ -69,18 +73,19 @@ struct Ui {
 }
 fn label(text: &str, style: &str) -> Label {
     Label::builder()
-        .label(text)
+        .label(tr(text))
         .xalign(0.)
         .css_classes([style])
         .build()
 }
 fn button(u: &Rc<Ui>, text: &str, icon: &str, f: impl Fn(&Rc<Ui>) + 'static) -> Button {
     let b = if icon.is_empty() {
-        Button::with_label(text)
+        Button::with_label(tr(text))
     } else {
         Button::from_icon_name(icon)
     };
-    b.set_tooltip_text(Some(text));
+    b.set_tooltip_text(Some(tr(text)));
+    b.update_property(&[gtk::accessible::Property::Label(tr(text))]);
     b.add_css_class("flat");
     b.set_focus_on_click(false);
     let w = Rc::downgrade(u);
@@ -104,7 +109,7 @@ impl Ui {
     fn error(&self, msg: &str) {
         gtk::AlertDialog::builder()
             .message("Meridian Docs")
-            .detail(msg)
+            .detail(tr(msg))
             .build()
             .show(Some(&self.win))
     }
@@ -191,6 +196,7 @@ impl Ui {
         let e = self.e.borrow();
         let b = &e.book;
         let page = e.page();
+        self.area.sync_text(&e);
         let k = self.scale();
         let d = &e.now.doc;
         self.area
@@ -198,7 +204,7 @@ impl Ui {
         self.area
             .set_content_height(b.origin(b.len(), k).ceil() as i32);
         self.title.set_text(&format!(
-            "{}{}    ·    Meridian Docs",
+            "{}{}",
             if e.dirty() || self.recovered.get() {
                 "●  "
             } else {
@@ -210,31 +216,37 @@ impl Ui {
                 .or(self.original.as_ref())
                 .and_then(|p| p.file_name())
                 .and_then(|n| n.to_str())
-                .unwrap_or("Sin título")
+                .unwrap_or(tr("Sin título"))
         ));
         self.status.set_text(&format!(
-            "Página {} de {}    ·    Sección {}    ·    {} palabras    ·    {}",
+            "{} {} {} {}    ·    {} {}    ·    {} {}    ·    {}",
+            tr("Página"),
             page + 1,
+            tr("de"),
             b.len(),
+            tr("Sección"),
             1 + d.paras[..=d.index(e.now.pos)]
                 .iter()
                 .filter(|p| p.section.is_some())
                 .count(),
             d.words(),
+            tr("palabras"),
             b.paper(page).name()
         ));
         if d.review.track || !d.review.empty() {
             let n = d.review.comments.iter().filter(|t| !t.resolved).count();
             self.status.set_text(&format!(
-                "{}    ·    {}{} cambios · {} abiertos",
+                "{}    ·    {}{} {} · {} {}",
                 self.status.text(),
                 if d.review.track {
-                    "● Seguimiento activo · "
+                    format!("● {} · ", tr("Seguimiento activo"))
                 } else {
-                    ""
+                    String::new()
                 },
                 d.review.changes.len(),
-                n
+                tr("cambios"),
+                n,
+                tr("abiertos")
             ))
         }
         self.zoom_btn
@@ -278,6 +290,11 @@ impl Ui {
                 r.append(&no);
                 b.set_child(Some(&r));
                 b.add_css_class("thumb");
+                b.update_property(&[gtk::accessible::Property::Label(&format!(
+                    "{} {}",
+                    tr("Página"),
+                    n + 1
+                ))]);
                 self.rail.append(&b);
                 b.upcast()
             };
@@ -288,7 +305,7 @@ impl Ui {
             }
             let a = row.first_child().unwrap().first_child().unwrap();
             a.set_size_request(132, (132. * b.paper(n).h / b.paper(n).w).round() as i32);
-            if changed {
+            if changed && n >= b.dirty_from {
                 a.queue_draw()
             }
         }
@@ -346,10 +363,10 @@ fn build_with_backup(
     let bar = gtk::HeaderBar::new();
     bar.add_css_class("flat");
     win.set_titlebar(Some(&bar));
-    let area = DrawingArea::builder()
-        .focusable(true)
-        .hexpand(true)
-        .vexpand(true)
+    let area: access::Canvas = glib::Object::builder()
+        .property("focusable", true)
+        .property("hexpand", true)
+        .property("vexpand", true)
         .build();
     area.set_cursor_from_name(Some("text"));
     let scroll = ScrolledWindow::builder()
@@ -382,6 +399,7 @@ fn build_with_backup(
         status: label("", "dim-label"),
         zoom,
         zoom_btn: Button::with_label("100 %"),
+        tabs: Row::new(Horizontal, 2),
         tools: Row::new(Horizontal, 3),
         path: Default::default(),
         recovered: Cell::new(draft.is_some()),
@@ -401,7 +419,14 @@ fn build_with_backup(
         blink: Cell::new(true),
         im: gtk::IMMulticontext::new(),
     });
-    let logo = gtk::Image::from_icon_name(ID);
+    let logo = if gtk::IconTheme::for_display(&gtk::prelude::WidgetExt::display(&win)).has_icon(ID)
+    {
+        gtk::Image::from_icon_name(ID)
+    } else {
+        gtk::Image::from_gicon(&gio::BytesIcon::new(&glib::Bytes::from_static(
+            include_bytes!("../meridian-docs.svg"),
+        )))
+    };
     logo.set_pixel_size(30);
     bar.pack_start(&logo);
     u.title.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
@@ -420,6 +445,24 @@ fn build_with_backup(
     pdf.remove_css_class("flat");
     pdf.add_css_class("suggested-action");
     bar.pack_end(&pdf);
+    let compact = Cell::new(false);
+    let weak = u.win.downgrade();
+    u.area.connect_resize(move |_, _, _| {
+        let Some(window) = weak.upgrade() else { return };
+        let small = window.width() < 860;
+        if compact.replace(small) != small {
+            let pdf = pdf.clone();
+            let logo = logo.clone();
+            glib::idle_add_local_once(move || {
+                logo.set_visible(!small);
+                if small {
+                    pdf.set_icon_name("document-save-as-symbolic");
+                } else {
+                    pdf.set_label(tr("Exportar PDF"));
+                }
+            });
+        }
+    });
     bar.pack_end(&u.action("Buscar", "system-search-symbolic"));
     bar.pack_end(&u.action("Páginas", "sidebar-show-symbolic"));
     u.ribbon(&root);
@@ -429,6 +472,10 @@ fn build_with_backup(
     root.append(&body);
     let foot = Row::new(Horizontal, 14);
     foot.add_css_class("foot");
+    u.status.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    u.status.set_max_width_chars(86);
+    u.zoom
+        .update_property(&[gtk::accessible::Property::Label(tr("Zoom"))]);
     foot.append(&u.status);
     u.hint.set_hexpand(true);
     u.hint.set_ellipsize(gtk::pango::EllipsizeMode::End);
