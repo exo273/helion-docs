@@ -246,7 +246,7 @@ impl Doc {
             .unwrap_or(&self.initial)
     }
     pub fn index(&self, i: usize) -> usize {
-        self.text[..i].bytes().filter(|b| *b == 10).count()
+        self.text[..i].matches('\n').count()
     }
     pub fn paragraph(&self, i: usize) -> Range<usize> {
         self.text[..i].rfind('\n').map_or(0, |v| v + 1)
@@ -311,7 +311,7 @@ impl Doc {
     pub fn replace(&mut self, r: Range<usize>, text: &str, font: &Font) {
         self.review.shift(r.clone(), text.len());
         let p = self.index(r.start);
-        let q = self.index(r.end);
+        let q = if r.is_empty() { p } else { self.index(r.end) };
         let mut next = self.paras[p].clone();
         next.bookmark.clear();
         next.role.clear();
