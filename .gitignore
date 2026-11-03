@@ -1,2 +1,5 @@
 /target
 /meridian-docs
+/dist
+/target-release
+/target-desktop
