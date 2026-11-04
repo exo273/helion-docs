@@ -2,7 +2,7 @@
 
 Partimos de la [versión 0.1.0](https://github.com/exo273/meridian-docs/commit/a7bdb81bf2ecfd038700931f73f5d90540917d73). Las versiones siguientes son propuestas. Cada casilla describe un resultado que se pueda verificar. Al completarla, enlazar la prueba o el documento de ejemplo correspondiente.
 
-**Versión actual · 0.9.0.** El siguiente bloque previsto es 1.0, validación de compatibilidad y distribución.
+**Versión actual · 1.0.0-rc.1.** [Resultados de la candidata](VALIDACION.md). Falta el intercambio directo en Microsoft Word de escritorio antes de declarar la 1.0 estable.
 
 ## 0.1.0 · Base disponible
 
@@ -114,14 +114,14 @@ La prueba parte de 50 páginas. Al insertar un capítulo, el destino final pasa 
 
 **Prueba de salida.** Publicar las mediciones antes y después en el mismo equipo. Comprobar que escribir en la última página no recompone innecesariamente las anteriores.
 
-**Alcance verificado.** [Mediciones y condiciones](RENDIMIENTO.md). Se comprobó la interfaz de accesibilidad de GTK, la edición con teclado y la navegación entre celdas. La prueba al 150 % amplía la tipografía. Quedan por probar Orca y el escalado fraccional del compositor. Los idiomas cubren la cinta y la ayuda de atajos, con traducción parcial en diálogos especializados.
+**Alcance verificado.** [Mediciones y condiciones](RENDIMIENTO.md). Se comprobó la interfaz de accesibilidad de GTK, la edición con teclado y la navegación entre celdas. La prueba al 150 % amplía la tipografía. La candidata 1.0 añade una prueba real en el compositor Wayland al 150 %. Falta probar Orca. Los idiomas cubren la cinta y la ayuda de atajos, con traducción parcial en diálogos especializados.
 
 ## 1.0 · Validación de compatibilidad y distribución
 
-- [ ] Mantener ejemplos de prueba creados en Word, Writer y Docs. Registrar por función qué se conserva, se simplifica o se omite.
+- [x] Mantener ejemplos de prueba creados en Word, Writer y Docs. Registrar por función qué se conserva, se simplifica o se omite.
 - [ ] Verificar en Microsoft Word de escritorio que los DOCX abren sin reparación. Editarlos allí, volver a abrirlos en Docs y comparar contenido, estilos, objetos y paginación con las mismas fuentes.
-- [ ] Automatizar las pruebas y el empaquetado nativo y Flatpak. Probar instalación limpia, actualización y recuperación en Wayland y X11.
-- [ ] Documentar las limitaciones restantes y distinguir la compatibilidad DOCX del soporte futuro para DOC binario, ODT y documentos cifrados.
+- [x] Automatizar las pruebas y el empaquetado nativo y Flatpak. Probar instalación limpia, actualización y recuperación en Wayland y X11.
+- [x] Documentar las limitaciones restantes y distinguir la compatibilidad DOCX del soporte futuro para DOC binario, ODT y documentos cifrados.
 
 **Prueba de salida.** Adjuntar los resultados de intercambio y distribución a la versión candidata. Cualquier pérdida de contenido sin aviso bloquea la entrega.
 

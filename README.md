@@ -2,9 +2,17 @@
 
 [Hoja de ruta y pruebas por versión](ROADMAP.md) · [Compatibilidad con Word](#compatibilidad-con-word)
 
-Procesador de textos local para Linux. La versión 0.9.0 añade paginación incremental, accesibilidad de texto y un selector de idioma. Usa la cinta compacta, las miniaturas y los temas de Meridian Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
+Procesador de textos local para Linux. La candidata 1.0.0-rc.1 incorpora verificación del DOCX antes de guardar y pruebas de intercambio reproducibles. Usa la cinta compacta, las miniaturas y los temas de Meridian Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
 
 ![Documento de ejemplo en Meridian Docs](editor.png)
+
+## Candidata 1.0.0-rc.1
+
+**Pendiente de validación en Word de escritorio.** Consulta los [resultados de compatibilidad y distribución](VALIDACION.md) antes de trabajar con archivos importantes. Conserva siempre los originales.
+
+Al guardar un DOCX desde el editor, Meridian vuelve a abrir los bytes en memoria. Si la lectura falla o detecta diferencias en el texto, las notas, el número o descripción de las imágenes, los comentarios o el texto de las revisiones, cancela la escritura. Esta comprobación cubre el contenido ya importado. Las diferencias visuales y los elementos omitidos al leer el archivo original requieren revisión adicional.
+
+El formato editable es **DOCX**. DOC binario, ODT y archivos de Office cifrados quedan fuera de esta versión. Para editarlos, abre el original en una aplicación compatible y guarda una copia DOCX sin contraseña si corresponde.
 
 ## Empezar
 
@@ -151,7 +159,7 @@ Se ha comprobado el intercambio con LibreOffice Writer. Falta la verificación d
 
 En Linux x86-64 con las bibliotecas de GTK4, libadwaita y Hunspell, descomprime el paquete nativo y ejecuta `./meridian-docs --install` en la carpeta MeridianDocs. Instala el ejecutable en `~/.local/bin` y registra el lanzador en el directorio de aplicaciones del usuario. El instalador utiliza el icono azul del conjunto Meridian.
 
-El paquete Flatpak necesita GNOME Platform 51. Instálalo con `flatpak install --user ./Meridian-Docs-0.9.0-Linux-x86_64.flatpak`. Su identificador es `io.github.exo273.MeridianDocs`.
+El paquete Flatpak necesita GNOME Platform 51. Instálalo con `flatpak install --user ./Meridian-Docs-1.0.0-rc.1-Linux-x86_64.flatpak`. Su identificador es `io.github.exo273.MeridianDocs`.
 
 ## Compilación y pruebas
 
@@ -165,3 +173,14 @@ cargo run --locked -- Bienvenida.docx
 ```
 
 Para las pruebas de intercambio, vuelve a guardar Bienvenida.docx desde Writer en otro directorio y pasa su ruta con la variable EXTERNAL_DOCX. La variable DOCS_FIXTURES permite escribir pares de archivos DOCX y PDF de prueba en un directorio existente.
+
+### Generar los paquetes
+
+Desde la raíz del proyecto y con LibreOffice, desktop-file-utils, Flatpak, GNOME Platform 51, las herramientas de compilación y las dependencias instaladas, ejecuta lo siguiente.
+
+```sh
+rustc --edition 2024 tools/release.rs -o target-release
+./target-release
+```
+
+Los paquetes y las sumas SHA-256 se crean en `dist/`. El programa de empaquetado ejecuta las pruebas ordinarias, las de intercambio con Writer y las mediciones de rendimiento. Las pruebas gráficas se ejecutan por separado en sesiones aisladas, como se describe en [Validación](VALIDACION.md).
