@@ -228,7 +228,7 @@ impl Ui {
                 if pdf {
                     e.book.pdf(&e.now.doc)
                 } else {
-                    word::encode(&e.now.doc)
+                    word::checked_docx(&e.now.doc)
                 }
             }
             .and_then(|b| {
