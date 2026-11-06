@@ -2,7 +2,7 @@ use super::*;
 use layout::Book;
 fn roundtrip(d: &Doc) -> Doc {
     let tmp = std::env::temp_dir().join(format!("{}.docx", glib::uuid_string_random()));
-    fs::write(&tmp, word::encode(d).unwrap()).unwrap();
+    fs::write(&tmp, word::checked_docx(d).unwrap()).unwrap();
     let read = word::open(&tmp).unwrap();
     fs::remove_file(tmp).unwrap();
     read
@@ -1403,5 +1403,69 @@ fn visual_matrix() {
             .unwrap();
         snap(&dialog, &format!("{theme}-dialog"));
         dialog.close();
+    }
+}
+
+#[test]
+fn release_corpus() {
+    for name in [
+        "fixtures/Word16",
+        "fixtures/Writer",
+        "Bienvenida",
+        "Contrato",
+        "Memoria",
+        "Objetos",
+        "Revision",
+        "Secciones",
+        "Tablas",
+    ] {
+        let path = format!("{name}.docx");
+        let original = word::open(Path::new(&path)).unwrap();
+        if name == "fixtures/Word16" {
+            for t in [
+                "Text before",
+                "Table",
+                "Between",
+                "Text after",
+                "Donec semper",
+            ] {
+                assert_eq!(original.text.matches(t).count(), 1, "{t}");
+            }
+            assert!(original.warnings.iter().any(|w| w.contains("anidada")));
+        }
+        if name == "fixtures/Writer" {
+            assert!(original.text.contains("Edición con ñ y tildes."))
+        }
+        let mut e = Editor::new(original);
+        let saved = e.now.doc.clone();
+        e.go(saved.text.len(), false);
+        e.change(true, |s| s.replace(" · OK"));
+        e.history(false);
+        assert_eq!(e.now.doc.text, saved.text);
+        e.history(true);
+        assert!(e.now.doc.text.ends_with(" · OK"));
+        word::checked_docx(&e.now.doc).unwrap_or_else(|err| panic!("{name} {err}"));
+        let copy = roundtrip(&e.now.doc);
+        let d = &e.now.doc;
+        assert_eq!(d.text, copy.text, "{name}");
+        assert_eq!(
+            copy.images.keys().collect::<Vec<_>>(),
+            d.images.keys().collect::<Vec<_>>(),
+            "{name}"
+        );
+        for (at, im) in &copy.images {
+            assert_eq!(im.alt, d.images[at].alt);
+            assert_eq!(im.png, d.images[at].png);
+        }
+        assert_eq!(copy.review.comments.len(), d.review.comments.len());
+        assert_eq!(copy.review.changes.len(), d.review.changes.len());
+        let pages = Book::new(&copy).len();
+        println!(
+            "{name} · {} páginas · {} imágenes · {} avisos",
+            pages,
+            copy.images.len(),
+            d.warnings.len()
+        );
+        assert_eq!(pages, e.book.len(), "{name}");
     }
 }
