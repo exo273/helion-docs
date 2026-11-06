@@ -700,7 +700,7 @@ fn props(p: &mut Para, n: Node) {
     }
     p.page |= child(n, "pageBreakBefore").is_some() && on(val(n, "pageBreakBefore"));
 }
-fn part(z: &mut ZipArchive<std::fs::File>, path: &str) -> Result<Vec<u8>> {
+fn part(z: &mut ZipArchive<impl Read + std::io::Seek>, path: &str) -> Result<Vec<u8>> {
     let mut bytes = vec![];
     z.by_name(path)
         .map_err(msg)?
@@ -739,13 +739,137 @@ pub fn image(bytes: &[u8], limit: f64) -> Result<Image> {
     })
 }
 pub fn open(path: &Path) -> Result<Doc> {
-    let mut z = ZipArchive::new(std::fs::File::open(path).map_err(msg)?).map_err(msg)?;
+    use std::io::Seek;
+    let mut file = std::fs::File::open(path).map_err(msg)?;
+    let mut signature = [0; 8];
+    if file.read_exact(&mut signature).is_err() {
+        return Err("El archivo está vacío o incompleto.".into());
+    }
+    if signature == [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1] {
+        return Err("Contenedor de Office binario. Abre el DOC o documento cifrado en su aplicación original y guarda una copia DOCX sin contraseña.".into());
+    }
+    file.rewind().map_err(msg)?;
+    decode(file)
+}
+
+// Validate the actual serialized package before the file chooser's destination is touched.
+pub fn checked_docx(d: &Doc) -> Result<Vec<u8>> {
+    let bytes = encode(d)?;
+    let reopened = decode(Cursor::new(&bytes))
+        .map_err(|e| format!("No se pudo verificar el DOCX generado. {e}"))?;
+    verify_content(d, &reopened)?;
+    Ok(bytes)
+}
+
+fn verify_content(a: &Doc, b: &Doc) -> Result<()> {
+    fn content(d: &Doc) -> String {
+        let mut out = String::new();
+        let mut pos = 0;
+        for span in &d.spans {
+            if let Some(crate::refs::Field::Note(end, text, _)) = &span.style.field {
+                out.push_str(&d.text[pos..span.range.start]);
+                out.push(if *end { '⟫' } else { '⟪' });
+                out.push_str(text.trim());
+                pos = span.range.end;
+            }
+        }
+        out.push_str(&d.text[pos..]);
+        out
+    }
+    fn posts(d: &Doc) -> impl Iterator<Item = (&str, &str, bool)> {
+        d.review.comments.iter().flat_map(|t| {
+            t.posts
+                .iter()
+                .map(|p| (p.by.author.as_str(), p.text.as_str(), t.resolved))
+        })
+    }
+    fn changes(d: &Doc, removed: bool) -> String {
+        d.review
+            .changes
+            .iter()
+            .filter(|c| removed != c.removed.is_empty())
+            .map(|c| {
+                if removed {
+                    c.removed.as_str()
+                } else {
+                    &d.text[c.range.clone()]
+                }
+            })
+            .collect()
+    }
+    let problem = if content(a) != content(b) {
+        "el texto o las notas"
+    } else if !a
+        .images
+        .values()
+        .map(|i| &i.alt)
+        .eq(b.images.values().map(|i| &i.alt))
+    {
+        "las imágenes"
+    } else if !posts(a).eq(posts(b)) {
+        "los comentarios"
+    } else if changes(a, true) != changes(b, true) || changes(a, false) != changes(b, false) {
+        "los cambios pendientes"
+    } else {
+        return Ok(());
+    };
+    Err(format!(
+        "Se canceló el guardado porque se detectaron diferencias en {problem} al comprobar el DOCX. El archivo de destino queda intacto. Conserva esta ventana abierta y exporta una copia en PDF."
+    ))
+}
+
+fn decode(file: impl Read + std::io::Seek) -> Result<Doc> {
+    let mut z = ZipArchive::new(file).map_err(
+        |_| "Se requiere un DOCX válido. Comprueba el formato y que la descarga esté completa.",
+    )?;
+    if z.index_for_name("content.xml").is_some() && z.index_for_name("word/document.xml").is_none()
+    {
+        return Err(
+            "Documento OpenDocument. Guarda una copia en formato DOCX desde Writer.".into(),
+        );
+    }
     let mut d = Doc::default();
     d.paras.clear();
     let xml = String::from_utf8(part(&mut z, "word/document.xml")?).map_err(msg)?;
     let doc = Document::parse(&xml).map_err(msg)?;
     let body = child(doc.root_element(), "body").ok_or("Falta el cuerpo del documento")?;
     d.warnings = limitations(body);
+    if z.index_for_name("word/vbaProject.bin").is_some() {
+        d.warnings
+            .push("Las macros se omiten al guardar como DOCX".into());
+    }
+    for path in [
+        "word/comments.xml",
+        "word/commentsExtended.xml",
+        "word/styles.xml",
+        "word/numbering.xml",
+        "word/footnotes.xml",
+        "word/endnotes.xml",
+        "word/_rels/document.xml.rels",
+        "word/settings.xml",
+    ] {
+        if z.index_for_name(path).is_some() {
+            let xml = part(&mut z, path)?;
+            if !std::str::from_utf8(&xml).is_ok_and(|v| Document::parse(v).is_ok()) {
+                return Err(format!(
+                    "Parte del documento ilegible: {path}. Conserva el original."
+                ));
+            }
+        }
+    }
+    // Read block content inside structured document tags, without replaying nested rows.
+    let blocks: Vec<_> = body
+        .descendants()
+        .filter(|n| {
+            (n.has_tag_name("p") || n.has_tag_name("tbl") || n.has_tag_name("sectPr"))
+                && n.ancestors().skip(1).take_while(|a| *a != body).all(|a| {
+                    matches!(
+                        a.tag_name().name(),
+                        "sdt" | "sdtContent" | "customXml" | "ins" | "moveTo"
+                    )
+                })
+        })
+        .collect();
     let optional = |z: &mut ZipArchive<_>, k: &str| {
         part(z, k)
             .ok()
@@ -785,7 +909,7 @@ pub fn open(path: &Path) -> Result<Doc> {
     let mut sections = Vec::new();
     let mut sec = Section::default();
     let mut modes = [Band::default(), Band::default(), Band::default()];
-    for n in body.children().filter_map(|n| {
+    for n in blocks.iter().copied().filter_map(|n| {
         if n.has_tag_name("sectPr") {
             Some(n)
         } else {
@@ -1011,9 +1135,12 @@ pub fn open(path: &Path) -> Result<Doc> {
         }
     }
     let mut images = HashMap::new();
-    for node in body.children().flat_map(|n| {
+    for node in blocks.iter().copied().flat_map(|n| {
         n.descendants().filter(move |x| {
-            x.has_tag_name("tr") && n.has_tag_name("tbl") || x == &n && n.has_tag_name("p")
+            x.has_tag_name("tr")
+                && n.has_tag_name("tbl")
+                && x.ancestors().find(|p| p.has_tag_name("tbl")) == Some(n)
+                || x == &n && n.has_tag_name("p")
         })
     }) {
         let table = node.has_tag_name("tr");
@@ -1118,7 +1245,7 @@ pub fn open(path: &Path) -> Result<Doc> {
             n.has_tag_name("r")
                 || n.has_tag_name("commentRangeStart")
                 || n.has_tag_name("commentRangeEnd")
-                || n.has_tag_name("tc")
+                || n.has_tag_name("tc") && n.parent() == Some(node)
                 || table && n.has_tag_name("p")
         }) {
             if review.marker(run, d.text.len()) {
@@ -1178,6 +1305,8 @@ pub fn open(path: &Path) -> Result<Doc> {
                         }
                         d.append(&format!("[{count}]"), &nf)
                     }
+                    "noBreakHyphen" => d.append("\u{2011}", &f),
+                    "softHyphen" => d.append("\u{ad}", &f),
                     "tab" => d.append(if table { " " } else { "\t" }, &f),
                     "br" if att(x, "type") == "page" => {
                         d.append("\n", &f);
@@ -1228,6 +1357,9 @@ pub fn open(path: &Path) -> Result<Doc> {
                             }
                             d.images.insert(d.text.len(), im);
                             d.append("\u{fffc}", &f)
+                        } else {
+                            d.warnings
+                                .push("Objeto gráfico sin imagen disponible".into())
                         }
                     }
                     _ => {}
@@ -1242,6 +1374,8 @@ pub fn open(path: &Path) -> Result<Doc> {
         &optional(&mut z, "word/commentsExtended.xml"),
     );
     d.review.normalize();
+    d.warnings.sort();
+    d.warnings.dedup();
     if d.paras.is_empty() {
         d.paras.push(Para::default())
     }
@@ -1269,6 +1403,13 @@ fn limitations(body: Node) -> Vec<String> {
 
             "sdt" | "altChunk" | "object" | "pict" | "txbxContent" | "oMath" | "chart"
             | "AlternateContent" => "Contenido incrustado, fórmulas o cuadros de texto",
+            "tbl" if n.ancestors().skip(1).any(|p| p.has_tag_name("tbl")) => {
+                "Tabla anidada convertida en texto dentro de su celda"
+            }
+            "sym" | "ptab" | "ruby" | "subDoc" | "contentPart" => {
+                "Símbolos u otros elementos especiales sin representación equivalente"
+            }
+            "br" if att(n, "type") == "column" => "Salto de columna convertido en salto de línea",
             "vMerge" | "hMerge" => "Celdas combinadas",
 
             "blip" if !att(n, "link").is_empty() => "Imágenes externas",
@@ -1287,4 +1428,57 @@ fn warn_about_loss() {
     )
     .unwrap();
     assert_eq!(limitations(xml.root_element()).len(), 2);
+}
+
+#[cfg(test)]
+fn sample_part(parts: &[(&str, &str)]) -> Result<Doc> {
+    let mut z = ZipWriter::new(Cursor::new(vec![]));
+    for (name, xml) in parts {
+        put(&mut z, name, xml)?;
+    }
+    let file = std::env::temp_dir().join(format!("{}.docx", gtk::glib::uuid_string_random()));
+    std::fs::write(&file, z.finish().unwrap().into_inner()).unwrap();
+    let out = open(&file);
+    std::fs::remove_file(file).unwrap();
+    out
+}
+#[test]
+fn import_visible_controls() {
+    let xml = "<document><body><sdt><sdtContent><p><r><t>ab</t><noBreakHyphen/><t>cd</t><softHyphen/><t>ef</t><drawing><blip embed='missing'/></drawing></r></p></sdtContent></sdt></body></document>";
+    let d = sample_part(&[("word/document.xml", xml), ("word/vbaProject.bin", "")]).unwrap();
+    assert_eq!(d.text, "ab‑cd\u{ad}ef");
+    assert!(d.warnings.iter().any(|w| w.contains("sin imagen")));
+    assert!(d.warnings.iter().any(|w| w.contains("macros")));
+    assert!(
+        sample_part(&[("word/document.xml", xml), ("word/comments.xml", "<bad")])
+            .unwrap_err()
+            .contains("comments.xml")
+    );
+}
+#[test]
+fn unsupported_formats() {
+    assert!(
+        sample_part(&[("content.xml", "<body/>")])
+            .unwrap_err()
+            .contains("OpenDocument")
+    );
+    let file = std::env::temp_dir().join(format!("{}.docx", gtk::glib::uuid_string_random()));
+    for (sig, expected) in [
+        (
+            &[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1][..],
+            "cifrado",
+        ),
+        (&[][..], "incompleto"),
+    ] {
+        std::fs::write(&file, sig).unwrap();
+        assert!(open(&file).unwrap_err().contains(expected));
+    }
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn stop_loss_before_save() {
+    let mut d = Doc::default();
+    d.replace(0..0, "Contenido\u{1}no válido", &Font::default());
+    assert!(checked_docx(&d).unwrap_err().contains("canceló"));
 }
