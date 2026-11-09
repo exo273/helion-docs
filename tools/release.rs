@@ -4,3 +4,6 @@ fn run(cmd: &mut Command) {
     eprintln!("+ {cmd:?}");
     assert!(cmd.status().unwrap().success(), "{cmd:?}");
 }
+fn tool(program: &str, args: &[&str]) {
+    run(Command::new(program).args(args));
+}
