@@ -2,11 +2,18 @@
 
 [Hoja de ruta y pruebas por versión](ROADMAP.md) · [Compatibilidad con Word](#compatibilidad-con-word)
 
-Procesador de textos local para Linux. La candidata 1.0.0-rc.1 incorpora verificación del DOCX antes de guardar y pruebas de intercambio reproducibles. Usa la cinta compacta, las miniaturas y los temas de Meridian Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
+Procesador de textos local para Linux. La candidata 1.0.0-rc.2 incorpora verificación del DOCX antes de guardar y pruebas de intercambio reproducibles. Usa la cinta compacta, las miniaturas y los temas de Meridian Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
+
+## Selección visual
+
+En **Insertar → Tabla**, mueve el puntero por la cuadrícula y haz clic para insertar una tabla vacía. También puedes usar las flechas y pulsar **Enter**. La vista previa indica columnas × filas. Para tamaños mayores, ajusta los campos numéricos hasta 32 columnas y 80 filas y pulsa **Insertar**. **Esc** cancela.
+
+**Tamaño** ofrece una vista previa de cada tamaño de letra y admite valores personalizados. Hay tarjetas para interlineado, secciones, listas multinivel, estilos, filas y columnas, ajuste de imágenes y referencias. El borde de color identifica el ajuste activo en las galerías de formato.
+
 
 ![Documento de ejemplo en Meridian Docs](editor.png)
 
-## Candidata 1.0.0-rc.1
+## Candidata 1.0.0-rc.2
 
 **Pendiente de validación en Word de escritorio.** Consulta los [resultados de compatibilidad y distribución](VALIDACION.md) antes de trabajar con archivos importantes. Conserva siempre los originales.
 
@@ -159,7 +166,7 @@ Se ha comprobado el intercambio con LibreOffice Writer. Falta la verificación d
 
 En Linux x86-64 con las bibliotecas de GTK4, libadwaita y Hunspell, descomprime el paquete nativo y ejecuta `./meridian-docs --install` en la carpeta MeridianDocs. Instala el ejecutable en `~/.local/bin` y registra el lanzador en el directorio de aplicaciones del usuario. El instalador utiliza el icono azul del conjunto Meridian.
 
-El paquete Flatpak necesita GNOME Platform 51. Instálalo con `flatpak install --user ./Meridian-Docs-1.0.0-rc.1-Linux-x86_64.flatpak`. Su identificador es `io.github.exo273.MeridianDocs`.
+El paquete Flatpak necesita GNOME Platform 51. Instálalo con `flatpak install --user ./Meridian-Docs-1.0.0-rc.2-Linux-x86_64.flatpak`. Su identificador es `io.github.exo273.MeridianDocs`.
 
 ## Compilación y pruebas
 
