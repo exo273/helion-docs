@@ -1,5 +1,6 @@
 mod access;
 mod i18n;
+mod picker;
 use i18n::tr;
 mod editor;
 mod files;
