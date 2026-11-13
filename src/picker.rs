@@ -92,3 +92,63 @@ pub fn menu(
     }
     header
 }
+
+pub fn languages(model: &gtk::DropDown) -> gtk::MenuButton {
+    let names = i18n::LANGUAGES.map(|(_, name)| name);
+    let header = menu(model, &names, 3, |b, i| {
+        let v = Row::new(Vertical, 2);
+        let code = Label::new(Some(&i18n::LANGUAGES[i].0.to_uppercase()));
+        code.add_css_class("dim-label");
+        code.add_css_class("caption");
+        v.append(&code);
+        v.append(&Label::new(Some(names[i])));
+        b.set_child(Some(&v));
+    });
+    header.set_tooltip_text(Some(tr("Idioma de la interfaz")));
+    header
+}
+pub fn sizes(body: &Row, spin: &gtk::SpinButton) {
+    let g = grid();
+    for (i, n) in [
+        8, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 44, 48, 60, 72,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let b = Button::new();
+        card(&b, &format!("{n} pt"), false, move |c, w, h| {
+            c.set_source_rgb(0.33, 0.58, 0.94);
+            c.set_font_size(9. + n as f64 * 0.54);
+            if let Ok(e) = c.text_extents("Aa") {
+                c.move_to(
+                    (w - e.width()) / 2. - e.x_bearing(),
+                    (h - e.height()) / 2. - e.y_bearing(),
+                );
+                let _ = c.show_text("Aa");
+            }
+        });
+        track(&b, spin, n);
+        let s = spin.clone();
+        b.connect_clicked(move |_| s.set_value(n as f64));
+        g.attach(&b, i as i32 % 4, i as i32 / 4, 1, 1)
+    }
+    body.prepend(&g);
+}
+pub fn track(b: &Button, s: &gtk::SpinButton, n: i32) {
+    mark(b, s.value() == n as f64);
+    let weak = b.downgrade();
+    s.connect_value_changed(move |s| {
+        if let Some(b) = weak.upgrade() {
+            mark(&b, s.value() == n as f64)
+        }
+    });
+}
+fn blank(cols: i32, rows: i32) -> String {
+    vec!["\t".repeat(cols as usize - 1); rows as usize].join("\n")
+}
+fn cell(x: f64, y: f64, w: i32, h: i32) -> (i32, i32) {
+    (
+        ((x * 10. / w.max(1) as f64) as i32 + 1).clamp(1, 10),
+        ((y * 8. / h.max(1) as f64) as i32 + 1).clamp(1, 8),
+    )
+}
