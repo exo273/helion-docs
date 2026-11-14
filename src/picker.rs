@@ -300,3 +300,38 @@ pub fn table(win: &gtk::Window, body: &Row, insert: impl Fn(String) + 'static) {
     win.present();
     area.grab_focus();
 }
+#[test]
+fn table_dimensions() {
+    assert_eq!(cell(0., 0., 250, 200), (1, 1));
+    assert_eq!(cell(249., 199., 250, 200), (10, 8));
+    assert_eq!(cell(79., 38., 250, 200), (4, 2));
+    for (x, y) in [(1, 1), (4, 2), (32, 80)] {
+        let t = blank(x, y);
+        assert_eq!(t.split('\n').count(), y as usize);
+        assert!(t.split('\n').all(|r| r.split('\t').count() == x as usize));
+    }
+}
+
+pub fn rect(c: &Context, x: f64, y: f64, w: f64, h: f64, accent: bool) {
+    if accent {
+        c.set_source_rgb(0.24, 0.52, 0.98)
+    } else {
+        c.set_source_rgba(0.52, 0.59, 0.71, 0.62)
+    }
+    c.rectangle(x, y, w, h);
+    let _ = c.fill();
+}
+pub fn diagram(
+    m: &gtk::DropDown,
+    names: &[&str],
+    draw: impl Fn(usize, &Context) + 'static,
+) -> gtk::MenuButton {
+    let draw = Rc::new(draw);
+    menu(m, names, 2, |b, i| {
+        let draw = draw.clone();
+        card(b, names[i], false, move |c, w, _| {
+            c.translate(w / 2. - 36., 0.);
+            draw(i, c)
+        })
+    })
+}
