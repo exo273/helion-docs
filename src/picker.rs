@@ -432,3 +432,15 @@ fn picker_smoke() {
         settle();
     }
 }
+
+#[test]
+fn empty_table_structure() {
+    for (cols, rows) in [(1, 1), (4, 2), (32, 80)] {
+        let mut state = State::default();
+        state.insert_table(&blank(cols, rows));
+        let grid = table::Grid::at(&state.doc, 0).unwrap();
+        assert_eq!(grid.rows.len(), rows as usize);
+        assert!(grid.rows.iter().all(|r| r.cells.len() == cols as usize));
+        word::checked_docx(&state.doc).unwrap();
+    }
+}
