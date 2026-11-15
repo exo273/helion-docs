@@ -510,7 +510,15 @@ impl Ui {
                 gtk::DropDown::from_strings(&names.iter().map(String::as_str).collect::<Vec<_>>());
             let mode = gtk::DropDown::from_strings(&["Texto del destino", "Número de página"]);
             b.append(&list);
-            b.append(&mode);
+            b.append(&picker::diagram(
+                &mode,
+                &["Texto del destino", "Número de página"],
+                |i, c| {
+                    picker::rect(c, 0., 15., 72., 3., false);
+                    picker::rect(c, 0., 36., 64., 3., false);
+                    picker::rect(c, 0., 24., if i == 0 { 56. } else { 10. }, 5., true)
+                },
+            ));
             self.apply(&win, &b, move |u| {
                 u.change(false, |s| {
                     let i = targets[list.selected() as usize].i;
@@ -525,7 +533,30 @@ impl Ui {
         let entry = gtk::Entry::builder().max_length(1000).hexpand(true).build();
         let mode = gtk::DropDown::from_strings(&["Figura", "Tabla"]);
         if key == "Numerar pie" {
-            b.append(&mode)
+            b.append(&picker::diagram(&mode, &["Figura", "Tabla"], |i, c| {
+                if i == 0 {
+                    picker::rect(c, 4., 3., 64., 36., true);
+                    c.set_source_rgb(1., 1., 1.);
+                    c.move_to(8., 35.);
+                    c.line_to(29., 12.);
+                    c.line_to(54., 35.);
+                    let _ = c.fill();
+                } else {
+                    for x in 0..3 {
+                        for y in 0..3 {
+                            picker::rect(
+                                c,
+                                4. + x as f64 * 22.,
+                                3. + y as f64 * 12.,
+                                20.,
+                                10.,
+                                y == 0,
+                            )
+                        }
+                    }
+                }
+                picker::rect(c, 12., 45., 48., 3., false)
+            }))
         }
         let existing = {
             let e = self.e.borrow();
