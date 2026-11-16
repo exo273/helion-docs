@@ -560,6 +560,7 @@ impl Ui {
             "Tamaño" => {
                 let (w, b) = self.dialog(key);
                 let size = spin(&b, "Puntos", self.e.borrow().now.font().size, 4., 180., 0.5);
+                picker::sizes(&b, &size);
                 self.apply(&w, &b, move |u| {
                     u.change(false, |s| s.format(|f| f.size = size.value()));
                     true
@@ -648,7 +649,7 @@ impl Ui {
                     .column_spacing(6)
                     .column_homogeneous(true)
                     .build();
-                let cols = if key == "Símbolos" { 6 } else { 1 };
+                let cols = if key == "Símbolos" { 6 } else { 2 };
                 for (i, &name) in names.iter().enumerate() {
                     let weak = w.downgrade();
                     let btn = button(self, name, "", move |u| {
@@ -661,8 +662,25 @@ impl Ui {
                             w.close()
                         }
                     });
-                    btn.add_css_class("tile");
-
+                    if cols == 2 {
+                        let e = self.e.borrow();
+                        let line = e.now.doc.paras[e.now.doc.index(e.now.pos)].line;
+                        let step = [1., 1.15, 1.5, 2.][i];
+                        picker::card(&btn, name, (line - step).abs() < 0.001, move |c, w, _| {
+                            for k in 0..5 {
+                                picker::rect(
+                                    c,
+                                    w / 2. - 36.,
+                                    25. + (k as f64 - 2.) * 6. * step,
+                                    if k == 4 { 46. } else { 72. },
+                                    3.,
+                                    k == 0,
+                                )
+                            }
+                        });
+                    } else {
+                        btn.add_css_class("tile");
+                    }
                     grid.attach(&btn, i as i32 % cols, i as i32 / cols, 1, 1)
                 }
                 b.append(&grid);
@@ -700,38 +718,11 @@ impl Ui {
             }
             "Tabla" => {
                 let (w, b) = self.dialog("Insertar tabla");
-                let r = spin(&b, "Filas", 3., 1., 80., 1.);
-                let c = spin(&b, "Columnas", 3., 1., 12., 1.);
-                let a = DrawingArea::builder().content_height(120).build();
-                for v in [&r, &c] {
-                    let weak = a.downgrade();
-                    v.connect_value_changed(move |_| {
-                        if let Some(a) = weak.upgrade() {
-                            a.queue_draw()
-                        }
-                    });
-                }
-                let (rr, cc) = (r.clone(), c.clone());
-                a.set_draw_func(move |_, cr, w, h| {
-                    let nx = cc.value_as_int();
-                    let ny = rr.value_as_int().min(10);
-                    let cw = w as f64 / nx as f64;
-                    let ch = h as f64 / ny as f64;
-                    for y in 0..ny {
-                        for x in 0..nx {
-                            cr.set_source_rgba(0.24, 0.52, 0.99, if y == 0 { 0.8 } else { 0.21 });
-                            cr.rectangle(x as f64 * cw + 1., y as f64 * ch + 1., cw - 2., ch - 2.);
-                            let _ = cr.fill();
-                        }
+                let weak = Rc::downgrade(self);
+                picker::table(&w, &b, move |text| {
+                    if let Some(u) = weak.upgrade() {
+                        u.change(false, |s| s.insert_table(&text))
                     }
-                });
-                b.append(&a);
-                self.apply(&w, &b, move |u| {
-                    let text =
-                        vec!["\t".repeat(c.value_as_int() as usize - 1); r.value_as_int() as usize]
-                            .join("\n");
-                    u.change(false, |s| s.insert_table(&text));
-                    true
                 })
             }
             "Estilos de tabla" | "Opciones de fila" | "Filas" | "Columnas de tabla"
@@ -848,6 +839,9 @@ impl Ui {
     fn sections(self: &Rc<Self>) {
         let (win, b) = self.dialog("Secciones");
         b.append(&label("Iniciar una sección en el cursor", "heading"));
+        let cards = Row::new(Horizontal, 8);
+        cards.set_homogeneous(true);
+        b.append(&cards);
         for (name, continuous) in [("Página siguiente", false), ("Continua · misma hoja", true)] {
             let weak = win.downgrade();
             let action = button(self, name, "", move |u| {
@@ -856,8 +850,25 @@ impl Ui {
                     win.close()
                 }
             });
-            action.remove_css_class("flat");
-            b.append(&action);
+            picker::card(&action, name, false, move |c, w, _| {
+                let x = w / 2. - if continuous { 17. } else { 37. };
+                for i in 0..if continuous { 1 } else { 2 } {
+                    c.set_source_rgb(0.96, 0.97, 1.);
+                    c.rectangle(x + 40. * i as f64, 2., 34., 50.);
+                    let _ = c.fill();
+                    for j in 0..if continuous { 8 } else { 4 } {
+                        picker::rect(
+                            c,
+                            x + 4. + 40. * i as f64,
+                            8. + j as f64 * 5.,
+                            26.,
+                            2.5,
+                            i == 1 || j >= 4,
+                        )
+                    }
+                }
+            });
+            cards.append(&action);
         }
         let e = self.e.borrow();
         let d = &e.now.doc;
@@ -916,6 +927,8 @@ impl Ui {
                 .hexpand(true)
                 .tooltip_text(format!("{count} columnas"))
                 .build();
+            pick.add_css_class("visual-card");
+            picker::track(&pick, &n, count);
             let n = n.clone();
             pick.connect_clicked(move |_| n.set_value(count as f64));
             row.append(&pick);
