@@ -277,6 +277,11 @@ fn valid_parent(map: &Styles, current: &str, mut id: String) -> bool {
 impl Ui {
     pub fn lists_dialog(self: &Rc<Self>) {
         let (w, b) = self.dialog("Lista multinivel");
+        w.set_default_size(490, -1);
+        let current = {
+            let e = self.e.borrow();
+            e.now.doc.paras[e.now.doc.index(e.now.pos)].list
+        };
         let preview = Row::new(Horizontal, 8);
         for (k, text) in [
             (
@@ -297,10 +302,15 @@ impl Ui {
             });
             btn.set_child(Some(&label(text, "body")));
             btn.add_css_class("tile");
+            if current == k {
+                btn.add_css_class("chosen");
+            }
             btn.set_hexpand(true);
             preview.append(&btn);
         }
         b.append(&preview);
+        let actions = picker::grid();
+        b.append(&actions);
         for (i, name) in [
             "Aumentar nivel    ·    Tab",
             "Disminuir nivel    ·    Mayús+Tab",
@@ -312,7 +322,7 @@ impl Ui {
         .enumerate()
         {
             let win = w.downgrade();
-            b.append(&button(self, name, "", move |u| {
+            let action = button(self, name, "", move |u| {
                 u.change(false, |s| match i {
                     0 | 1 => s.list_depth(i == 0),
                     2 | 3 => s.sequence(i == 2),
@@ -325,12 +335,48 @@ impl Ui {
                 if let Some(w) = win.upgrade() {
                     w.close()
                 }
-            }));
+            });
+            let caption = tr(name).replace("    ·    ", "\n");
+            picker::card_caption(&action, &caption, false, false, move |c, w, _| {
+                for j in 0..3 {
+                    let shift = if (i == 0 && j == 1) || (i == 1 && j != 1) {
+                        14.
+                    } else {
+                        0.
+                    };
+                    if i != 4 {
+                        c.set_source_rgb(0.28, 0.56, 0.93);
+                        c.set_font_size(12.);
+                        c.move_to(w / 2. - 37. + shift, 16. + 15. * j as f64);
+                        let _ = c.show_text(&format!("{}.", j + if i == 3 { 4 } else { 1 }));
+                    }
+                    picker::rect(
+                        c,
+                        w / 2. - 20. + shift,
+                        10. + 15. * j as f64,
+                        52. - shift,
+                        4.,
+                        j == 1,
+                    );
+                }
+            });
+            if i == 4 {
+                b.append(&action)
+            } else {
+                actions.attach(&action, i as i32 % 2, i as i32 / 2, 1, 1)
+            }
         }
         w.present();
     }
     pub fn styles_dialog(self: &Rc<Self>) {
         let (w, b) = self.dialog("Estilos del documento");
+        let (paragraph, character_id) = {
+            let e = self.e.borrow();
+            (
+                e.now.doc.paras[e.now.doc.index(e.now.pos)].style_id.clone(),
+                e.now.font().character,
+            )
+        };
         let d = self.e.borrow().now.doc.clone();
         let stack = gtk::Stack::new();
         let tabs = gtk::StackSwitcher::builder()
@@ -341,7 +387,7 @@ impl Ui {
         b.append(&stack);
         for (character, title) in [(false, "Párrafo"), (true, "Carácter")] {
             let panel = Row::new(Vertical, 8);
-            let items = Row::new(Vertical, 5);
+            let items = picker::grid();
             let mut styles = d
                 .styles
                 .iter()
@@ -354,7 +400,7 @@ impl Ui {
                 v if v.starts_with("Heading") => 4,
                 _ => 3,
             });
-            for (id, def) in styles {
+            for (i, (id, def)) in styles.into_iter().enumerate() {
                 let line = Row::new(Horizontal, 5);
                 let weak = w.downgrade();
                 let sid = id.clone();
@@ -367,12 +413,18 @@ impl Ui {
                 let font = resolve(&d.styles, id).font();
                 let preview = label("", "body");
                 preview.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                preview.set_max_width_chars(24);
+                preview.set_max_width_chars(12);
+                pick.set_tooltip_text(Some(&def.name));
+                pick.set_height_request(56);
                 preview.set_markup(&format!(r##"<span font_family="{}" size="{}" weight="{}" style="{}" foreground="#{:06x}">{}</span>"##,
                     glib::markup_escape_text(&font.family),(font.size.clamp(10.,21.)*1024.) as i32,if font.bold{"bold"}else{"normal"},if font.italic{"italic"}else{"normal"},font.ink,glib::markup_escape_text(&def.name)));
                 pick.set_child(Some(&preview));
                 pick.set_hexpand(true);
                 pick.add_css_class("style-preview");
+                picker::mark(
+                    &pick,
+                    id == if character { &character_id } else { &paragraph },
+                );
                 let weak = w.downgrade();
                 let sid = id.clone();
                 let edit = button(self, "Editar estilo", "document-edit-symbolic", move |u| {
@@ -383,11 +435,11 @@ impl Ui {
                 });
                 line.append(&pick);
                 line.append(&edit);
-                items.append(&line)
+                items.attach(&line, i as i32 % 2, i as i32 / 2, 1, 1)
             }
             panel.append(
                 &ScrolledWindow::builder()
-                    .min_content_width(390)
+                    .min_content_width(560)
                     .min_content_height(330)
                     .child(&items)
                     .build(),
@@ -485,7 +537,26 @@ impl Ui {
                 Some(true) => 1,
                 Some(false) => 2,
             });
-            field(&b, title, &pick);
+            let group = Row::new(Horizontal, 0);
+            group.add_css_class("linked");
+            group.set_homogeneous(true);
+            let mut first = None;
+            for (i, choice) in ["Heredar", "Sí", "No"].iter().enumerate() {
+                let opt = gtk::ToggleButton::with_label(tr(choice));
+                opt.set_group(first.as_ref());
+                if i == 0 {
+                    first = Some(opt.clone())
+                }
+                opt.set_active(pick.selected() == i as u32);
+                let m = pick.clone();
+                opt.connect_toggled(move |o| {
+                    if o.is_active() {
+                        m.set_selected(i as u32)
+                    }
+                });
+                group.append(&opt);
+            }
+            field(&b, title, &group);
             pick
         });
         let after = name_entry(
