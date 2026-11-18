@@ -208,14 +208,42 @@ impl Ui {
             }
         };
         let (w, b) = self.dialog(key);
-        for &item in items {
+        let cards = Row::new(Horizontal, 8);
+        cards.set_homogeneous(true);
+        b.append(&cards);
+        for (i, &item) in items.iter().enumerate() {
             let weak = w.downgrade();
-            b.append(&button(self, item, "", move |u| {
+            let action = button(self, item, "", move |u| {
                 if let Some(w) = weak.upgrade() {
                     w.close()
                 }
                 u.table_command(item)
-            }))
+            });
+            let rows = key == "Filas" || item == "Distribuir filas";
+            let distribute = key == "Distribuir";
+            picker::card(&action, item, false, move |c, w, _| {
+                for y in 0..3 {
+                    for x in 0..3 {
+                        let idx = if rows { y } else { x };
+                        let active = distribute || idx == [0, 2, 1][i];
+                        let (px, py) = (w / 2. - 35. + x as f64 * 24., 4. + y as f64 * 16.);
+                        if i == 2 && active {
+                            c.set_source_rgb(0.93, 0.31, 0.29);
+                            c.rectangle(px, py, 22., 14.);
+                            let _ = c.fill();
+                        } else {
+                            picker::rect(c, px, py, 22., 14., active)
+                        }
+                    }
+                }
+                if distribute {
+                    c.set_source_rgb(1., 1., 1.);
+                    c.set_font_size(14.);
+                    c.move_to(w / 2. - 6., 32.);
+                    let _ = c.show_text(if rows { "↕" } else { "↔" });
+                }
+            });
+            cards.append(&action)
         }
         w.present()
     }
