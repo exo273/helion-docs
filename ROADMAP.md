@@ -2,7 +2,9 @@
 
 Partimos de la [versión 0.1.0](https://github.com/exo273/meridian-docs/commit/a7bdb81bf2ecfd038700931f73f5d90540917d73). Las versiones siguientes son propuestas. Cada casilla describe un resultado que se pueda verificar. Al completarla, enlazar la prueba o el documento de ejemplo correspondiente.
 
-**Versión actual · 1.0.0-rc.2.** [Resultados de la RC1](VALIDACION.md). Falta el intercambio directo en Microsoft Word de escritorio antes de declarar la 1.0 estable.
+[Atajos y alcance de RC3](ATAJOS.md)
+
+**Versión actual · 1.0.0-rc.3.** [Resultados de la RC1](VALIDACION.md). Falta el intercambio directo en Microsoft Word de escritorio antes de declarar la 1.0 estable.
 
 ## 0.1.0 · Base disponible
 
