@@ -166,3 +166,133 @@ impl Ui {
         })
     }
 }
+
+#[test]
+#[ignore = "isolated GTK display"]
+fn context_smoke() {
+    adw::init().unwrap();
+    let css = gtk::CssProvider::new();
+    css.load_from_string(include_str!("style.css"));
+    gtk::style_context_add_provider_for_display(
+        &gdk::Display::default().unwrap(),
+        &css,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+    let app = adw::Application::builder()
+        .application_id("io.github.exo273.DocsVisualTest")
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.register(gio::Cancellable::NONE).unwrap();
+    let u = build(&app, Doc::default(), None);
+    let folder = std::path::PathBuf::from(
+        std::env::var_os("DOCS_SHOTS").unwrap_or_else(|| std::env::temp_dir().into_os_string()),
+    );
+    let ctx = glib::MainContext::default();
+    let settle = || {
+        for _ in 0..35 {
+            while ctx.pending() {
+                ctx.iteration(false);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+    settle();
+
+    fn find(w: &gtk::Widget, name: &str) -> Option<Button> {
+        if w.widget_name() == name
+            && let Some(b) = w.downcast_ref::<Button>()
+        {
+            return Some(b.clone());
+        }
+        let mut child = w.first_child();
+        while let Some(v) = child {
+            if let Some(b) = find(&v, name) {
+                return Some(b);
+            }
+            child = v.next_sibling()
+        }
+        None
+    }
+    let check = |area: &gtk::Widget, key: &str| {
+        settle();
+        let pop = area
+            .last_child()
+            .unwrap()
+            .downcast::<gtk::Popover>()
+            .unwrap();
+        assert!(pop.is_visible() && pop.width() > 100 && pop.height() > 100);
+        let widget = gtk::WidgetPaintable::new(Some(&pop));
+        let snapshot = gtk::Snapshot::new();
+        widget.snapshot(&snapshot, pop.width() as f64, pop.height() as f64);
+        let tex = pop
+            .renderer()
+            .unwrap()
+            .render_texture(snapshot.to_node().unwrap(), None);
+        tex.save_to_png(folder.join(format!("{}-{key}.png", env!("CARGO_PKG_NAME"))))
+            .unwrap();
+        find(pop.upcast_ref(), key).unwrap().emit_clicked();
+        settle();
+    };
+    use gdk::{Key as K, ModifierType as M};
+    let ctrl = M::CONTROL_MASK;
+    let shift = M::SHIFT_MASK;
+    let alt = M::ALT_MASK;
+    assert!(u.key(K::F1, M::empty()));
+    settle();
+    let help = gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|w| w.downcast::<gtk::Window>().ok())
+        .find(|w| w.is_modal() && w.is_visible())
+        .unwrap();
+    assert!(help.width() > 400);
+    help.close();
+    settle();
+    u.change(false, |s| s.replace("árbol azul\nPrueba"));
+    u.go(0, false);
+    u.go(6, true);
+    assert!(u.key(K::F10, shift));
+    check(u.area.upcast_ref(), "Negrita");
+    assert!(u.e.borrow().now.doc.font(1).bold);
+    assert!(u.key(K::F3, shift));
+    assert!(u.e.borrow().now.doc.text.starts_with("Árbol"));
+    u.key(K::a, ctrl | shift);
+    assert_eq!(u.e.borrow().now.doc.text, "ÁRBOL azul\nPrueba");
+    assert!(u.key(K::F2, shift));
+    u.key(K::End, M::empty());
+    u.key(K::Return, M::empty());
+    assert_eq!(u.e.borrow().now.doc.text, "ÁRBOL azulÁRBOL\nPrueba");
+    u.key(K::z, ctrl);
+    u.go(2, false);
+    u.key(K::Down, ctrl);
+    assert_eq!(u.e.borrow().now.pos, 12);
+    u.key(K::Delete, ctrl);
+    assert_eq!(u.e.borrow().now.doc.text, "ÁRBOL azul\n");
+    u.key(K::z, ctrl);
+    u.key(K::_1, ctrl | alt);
+    assert_eq!(u.e.borrow().now.doc.paras[1].level, 1);
+    u.key(K::n, ctrl | shift);
+    u.key(K::l, ctrl | shift);
+    assert_eq!(u.e.borrow().now.doc.paras[1].list, 1);
+    u.key(K::F1, ctrl);
+    u.key(K::F1, ctrl);
+    u.key(K::n, alt);
+    assert!(
+        u.tabs
+            .first_child()
+            .unwrap()
+            .next_sibling()
+            .unwrap()
+            .downcast::<gtk::ToggleButton>()
+            .unwrap()
+            .is_active()
+    );
+    u.area.grab_focus();
+    u.key(K::End, ctrl);
+    u.change(false, |s| s.insert_table("A\tB\nC\tD"));
+    u.key(K::End, alt);
+    u.key(K::Page_Down, alt);
+    assert!(u.e.borrow().now.doc.text[u.e.borrow().now.pos..].starts_with('D'));
+    u.context(None);
+    check(u.area.upcast_ref(), "Filas");
+}
