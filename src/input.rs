@@ -4,7 +4,7 @@ use glib::Propagation::{Proceed, Stop};
 use unicode_segmentation::UnicodeSegmentation;
 thread_local! {static CLIP: RefCell<Option<(gdk::ContentProvider,State)>>=const{RefCell::new(None)};}
 impl Ui {
-    fn object_hit(&self, x: f64, y: f64) -> Option<(objects::Frame, Option<usize>)> {
+    pub(crate) fn object_hit(&self, x: f64, y: f64) -> Option<(objects::Frame, Option<usize>)> {
         let e = self.e.borrow();
         let b = &e.book;
         let k = self.scale();
@@ -31,7 +31,7 @@ impl Ui {
             (y - b.origin(n, k)) / k,
         )
     }
-    fn hit(&self, x: f64, y: f64) -> usize {
+    pub(crate) fn hit(&self, x: f64, y: f64) -> usize {
         let e = self.e.borrow();
         let b = &e.book;
         let k = self.scale();
@@ -109,64 +109,83 @@ impl Ui {
     pub(crate) fn key(self: &Rc<Self>, k: K, m: M) -> bool {
         let shift = m.contains(M::SHIFT_MASK);
         let ctrl = m.contains(M::CONTROL_MASK);
-        if m.intersects(M::ALT_MASK | M::SUPER_MASK) {
+        if m.intersects(M::SUPER_MASK | M::META_MASK | M::HYPER_MASK) {
             return false;
         }
-        if k == K::F6 {
+        let alt = m.contains(M::ALT_MASK);
+        if self.shortcut(k, m) {
+            return true;
+        }
+        if !ctrl && !alt && (k == K::F6 || k == K::F10 && !shift) {
             if self.area.is_focus() {
-                self.tabs.child_focus(gtk::DirectionType::TabForward);
+                self.tabs.child_focus(if shift {
+                    gtk::DirectionType::TabBackward
+                } else {
+                    gtk::DirectionType::TabForward
+                });
             } else {
                 self.area.grab_focus();
             }
             return true;
         }
-        if k == K::F9 {
-            self.command("Actualizar · F9");
+        if k == K::Escape && self.extend.replace(false) {
             return true;
         }
-        let k = k.to_lower();
-        if ctrl {
-            let cmd = match k {
-                K::l if shift => "Idioma de la interfaz",
-                K::m if shift => "Comentar",
-                K::e if shift => "Control de cambios",
-                K::n => "Nuevo",
-                K::o => "Abrir",
-                K::s if shift => "Guardar como",
-                K::s => "Guardar",
-                K::p => "Imprimir",
-                K::w => "Cerrar",
-                K::f | K::h => "Buscar",
-                K::y => "Rehacer",
-                K::z if shift => "Rehacer",
-                K::z => "Deshacer",
-                K::b => "Negrita",
-                K::i => "Cursiva",
-                K::u => "Subrayado",
-                K::e => "Centrar",
-                K::l => "Izquierda",
-                K::r => "Derecha",
-                K::j => "Justificar",
-                K::c => "Copiar",
-                K::x => "Cortar",
-                K::k => "Enlace",
-                K::v if shift => "Pegar sin formato",
-                K::v => "Pegar",
-                K::Return | K::KP_Enter => "Salto de página",
-                K::a => "Seleccionar todo",
-                K::equal | K::plus | K::KP_Add => "Acercar",
-                K::minus | K::KP_Subtract => "Alejar",
-                K::_0 => "100 %",
-                K::_1 => "Sencillo",
-                K::_2 => "Doble",
-                K::_5 => "1,5 líneas",
-                _ => "",
+        if k == K::F8 && !ctrl && !alt {
+            let e = self.e.borrow();
+            let s = &e.now;
+            let r = s.selection();
+            let at = s.anchor;
+            let d = &s.doc;
+            let par = d.paragraph(at);
+            let word = d
+                .text
+                .unicode_word_indices()
+                .find(|(i, t)| *i <= at && at <= *i + t.len())
+                .map_or(at..d.next(at), |(i, t)| i..i + t.len());
+            let sentence = d.text[par.clone()]
+                .split_sentence_bound_indices()
+                .map(|(i, t)| par.start + i..par.start + i + t.len())
+                .find(|x| x.contains(&at))
+                .unwrap_or(par.clone());
+            let choices = [at..at, word, sentence, par, 0..d.text.len()];
+            let next = if shift {
+                choices
+                    .into_iter()
+                    .rev()
+                    .find(|p| p.len() < r.len() && r.start <= p.start && p.end <= r.end)
+            } else {
+                choices
+                    .into_iter()
+                    .find(|p| p.len() > r.len() && p.start <= r.start && r.end <= p.end)
             };
-            if !cmd.is_empty() {
-                self.command(cmd);
-                return true;
+            drop(e);
+            self.extend.set(true);
+            if let Some(p) = next {
+                self.go(p.start, false);
+                self.go(p.end, true)
             }
+            return true;
         }
+        if ctrl
+            && !alt
+            && !matches!(
+                k,
+                K::Left
+                    | K::Right
+                    | K::Up
+                    | K::Down
+                    | K::Home
+                    | K::End
+                    | K::Page_Up
+                    | K::Page_Down
+                    | K::Delete
+                    | K::BackSpace
+            )
+        {
+            return false;
+        }
+        let shift = shift || self.extend.get();
         let e = self.e.borrow();
         let s = &e.now;
         let d = &s.doc;
@@ -175,7 +194,61 @@ impl Ui {
         let b = &e.book;
         let idx = b.index(i);
         let l = &b.lines[idx];
+        if alt {
+            if ctrl && !shift && matches!(k, K::Page_Up | K::Page_Down) {
+                let y = self.scroll.vadjustment().value()
+                    + if k == K::Page_Up {
+                        2.
+                    } else {
+                        self.scroll.height() as f64 - 2.
+                    };
+                drop(e);
+                self.go(self.hit(self.area.width() as f64 / 2., y), false);
+                return true;
+            }
+            if ctrl {
+                return false;
+            }
+            let Some(g) = table::Grid::at(d, i) else {
+                return false;
+            };
+            let last = g.rows.len() - 1;
+            let (row, col) = match k {
+                K::Home => (g.i, 0),
+                K::End => (g.i, usize::MAX),
+                K::Page_Up => (0, g.j),
+                K::Page_Down => (last, g.j),
+                K::KP_Begin | K::KP_5 => {
+                    let first = g.rows[0].cells[0].start;
+                    let end = g.rows[last].cells.last().unwrap().end;
+                    drop(e);
+                    self.go(first, false);
+                    self.go(end, true);
+                    return true;
+                }
+                _ => return false,
+            };
+            let cells = &g.rows[row].cells;
+            let r = &cells[col.min(cells.len() - 1)];
+            let target = if shift && matches!(k, K::End | K::Page_Down) {
+                r.end
+            } else {
+                r.start
+            };
+            drop(e);
+            self.go(target, shift);
+            return true;
+        }
         let pos = match k {
+            K::Up if ctrl => {
+                let start = d.paragraph(i).start;
+                if start == i && i > 0 {
+                    d.paragraph(d.prev(i)).start
+                } else {
+                    start
+                }
+            }
+            K::Down if ctrl => d.next(d.paragraph(i).end),
             K::Left if !shift && !sel.is_empty() => sel.start,
             K::Right if !shift && !sel.is_empty() => sel.end,
             K::Left if ctrl => d.text[..i]
@@ -217,6 +290,15 @@ impl Ui {
             K::BackSpace | K::Delete => {
                 let r = if !sel.is_empty() {
                     sel
+                } else if ctrl && k == K::BackSpace {
+                    let left = d.text[..i].rsplit(['\n', '\t']).next().unwrap();
+                    i - left.len() + left.unicode_word_indices().next_back().map_or(0, |x| x.0)..i
+                } else if ctrl {
+                    let right = d.text[i..].split(['\n', '\t']).next().unwrap();
+                    i..i + right
+                        .unicode_word_indices()
+                        .find(|x| x.0 > 0)
+                        .map_or(right.len(), |x| x.0)
                 } else if k == K::BackSpace {
                     d.prev(i)..i
                 } else {
@@ -263,21 +345,6 @@ impl Ui {
                 self.change(false, |s| s.replace("\t"));
                 return true;
             }
-            K::F7 => {
-                drop(e);
-                self.command("Ortografía");
-                return true;
-            }
-            K::F1 => {
-                drop(e);
-                self.command("Ayuda");
-                return true;
-            }
-            K::F12 => {
-                drop(e);
-                self.command("Guardar como");
-                return true;
-            }
             _ => return false,
         };
         drop(e);
@@ -301,6 +368,7 @@ impl Ui {
                 if area.has_focus() {
                     u.im.focus_in()
                 } else {
+                    u.compose.set(None);
                     u.im.focus_out()
                 }
                 area.queue_draw()
@@ -313,6 +381,11 @@ impl Ui {
             let Some(u) = weak.upgrade() else {
                 return Proceed;
             };
+            if gtk::prelude::GtkWindowExt::focus(&u.win).is_some_and(|v| {
+                v.ancestor(gtk::Popover::static_type()).is_some() || v.is::<gtk::Text>()
+            }) {
+                return Proceed;
+            }
             if k == K::Escape && !u.area.has_focus() {
                 u.area.grab_focus();
                 return Stop;
@@ -320,7 +393,8 @@ impl Ui {
             if !u.area.has_focus()
                 && k != K::F6
                 && !m.contains(M::CONTROL_MASK)
-                && !matches!(k, K::F1 | K::F7)
+                && !matches!(k, K::F1 | K::F7 | K::F10)
+                && !m.contains(M::ALT_MASK)
             {
                 return Proceed;
             }
@@ -337,10 +411,20 @@ impl Ui {
         });
         self.win.add_controller(keys);
         let click = gtk::GestureClick::new();
+        let right = gtk::GestureClick::new();
+        right.set_button(3);
+        let weak = Rc::downgrade(self);
+        right.connect_pressed(move |_, _, x, y| {
+            if let Some(u) = weak.upgrade() {
+                u.context(Some((x, y)))
+            }
+        });
+        self.area.add_controller(right);
         click.set_button(1);
         let weak = Rc::downgrade(self);
         click.connect_pressed(move |g, count, x, y| {
             if let Some(u) = weak.upgrade() {
+                u.extend.set(false);
                 u.area.grab_focus();
                 if let Some((f, _)) = u.object_hit(x, y) {
                     u.go(f.at, false);
