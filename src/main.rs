@@ -1,6 +1,8 @@
 mod access;
+mod context;
 mod i18n;
 mod picker;
+mod shortcuts;
 use i18n::tr;
 mod editor;
 mod files;
@@ -67,6 +69,11 @@ struct Ui {
     table_guide: Cell<Option<(bool, f64)>>,
     object_guide: Cell<Option<(f64, f64, f64, f64)>>,
     ruler: Cell<bool>,
+    transfer: RefCell<Option<(State, bool)>>,
+    jump_index: Cell<usize>,
+    compose: Cell<Option<&'static str>>,
+    last_format: Cell<Option<&'static str>>,
+    extend: Cell<bool>,
     marks: Cell<bool>,
     rev: Cell<u64>,
     blink: Cell<bool>,
@@ -122,6 +129,11 @@ impl Ui {
     }
     fn change(self: &Rc<Self>, typing: bool, f: impl FnOnce(&mut State)) {
         self.column.set(None);
+        if self.transfer.take().is_some() {
+            self.hint.set_text("")
+        }
+        self.jump_index.set(0);
+        self.extend.set(false);
         self.e.borrow_mut().change(typing, f);
         self.rev.set(self.rev.get() + 1);
         self.sync(true)
@@ -409,6 +421,11 @@ fn build_with_backup(
         table_guide: Cell::new(None),
         object_guide: Cell::new(None),
         ruler: Cell::new(false),
+        transfer: RefCell::new(None),
+        jump_index: Cell::new(0),
+        compose: Cell::new(None),
+        last_format: Cell::new(None),
+        extend: Cell::new(false),
         marks: Cell::new(false),
         original: source,
         backup: draft.unwrap_or_else(|| {
