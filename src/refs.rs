@@ -331,6 +331,42 @@ impl State {
             }
             (prev, i, end)
         };
+        self.swap_blocks(a, m, b, down);
+        true
+    }
+    pub fn move_paragraphs(&mut self, down: bool) {
+        let r = self.selection();
+        let first = self.doc.index(r.start);
+        let end = 1 + self.doc.index(if r.is_empty() {
+            r.end
+        } else {
+            self.doc.prev(r.end)
+        });
+        let (a, m, b) = if down && end < self.doc.paras.len() {
+            (first, end, end + 1)
+        } else if !down && first > 0 {
+            (first - 1, first, end)
+        } else {
+            return;
+        };
+        let slice = &self.doc.paras[a..b];
+        if slice
+            .iter()
+            .any(|p| p.section.is_some() || !p.role.is_empty())
+        {
+            return;
+        }
+        if slice.iter().any(|p| p.table.is_some())
+            && (slice.iter().any(|p| p.table.is_none())
+                || (a + 1..b).any(|i| self.doc.table_start(i)))
+        {
+            return;
+        }
+        self.swap_blocks(a, m, b, down);
+    }
+    fn swap_blocks(&mut self, a: usize, m: usize, b: usize, down: bool) {
+        let d = &self.doc;
+        let n = d.paras.len();
         let mut next = d.shell();
         let ranges = d.ranges();
         let mut remap = vec![];
@@ -341,6 +377,12 @@ impl State {
         }
         remap.sort_by_key(|v| v.0.start);
         next.review.remap(d, &remap, &next.text);
+        for (new, old) in next.paras[a..b].iter_mut().zip(&d.paras[a..b]) {
+            if let (Some(x), Some(y)) = (&mut new.table, &old.table) {
+                x.start = y.start;
+                x.repeat = y.repeat;
+            }
+        }
         next.paras[a].page = d.paras[a].page;
         next.paras[a + b - m].page = d.paras[m].page;
         self.doc = Rc::new(next);
@@ -349,7 +391,6 @@ impl State {
             false,
         );
         self.refresh_fields();
-        true
     }
 }
 impl Ui {
