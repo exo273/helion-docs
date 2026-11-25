@@ -2,48 +2,20 @@ use super::*;
 use std::ops::Range;
 
 pub const KEYS: &[(&str, &str)] = &[
-    ("Nuevo", "Ctrl+N"),
-    ("Abrir", "Ctrl+O"),
-    ("Guardar", "Ctrl+S"),
-    ("Guardar como", "Ctrl+Mayús+S / F12"),
-    ("Imprimir", "Ctrl+P"),
-    ("Cerrar", "Ctrl+W"),
-    ("Buscar", "Ctrl+F / Ctrl+H"),
-    ("Ortografía", "F7"),
-    ("Enlace", "Ctrl+K"),
-    ("Ayuda", "F1"),
-    ("Ir a la cinta", "F6"),
     ("Volver al documento", "Esc / F6"),
-    ("Idioma de la interfaz", "Ctrl+Mayús+L"),
-    ("Control de cambios", "Ctrl+Mayús+E"),
-    ("Comentar", "Ctrl+Mayús+M"),
-    ("Deshacer", "Ctrl+Z"),
-    ("Rehacer", "Ctrl+Y / Ctrl+Mayús+Z"),
-    ("Seleccionar todo", "Ctrl+A"),
-    ("Copiar", "Ctrl+C"),
-    ("Cortar", "Ctrl+X"),
-    ("Pegar", "Ctrl+V"),
-    ("Pegar sin formato", "Ctrl+Mayús+V"),
-    ("Negrita", "Ctrl+B"),
-    ("Cursiva", "Ctrl+I"),
-    ("Subrayado", "Ctrl+U"),
-    ("Izquierda", "Ctrl+L"),
-    ("Centrar", "Ctrl+E"),
-    ("Derecha", "Ctrl+R"),
-    ("Justificar", "Ctrl+J"),
-    ("Sencillo", "Ctrl+1"),
-    ("1,5 líneas", "Ctrl+5"),
-    ("Doble", "Ctrl+2"),
-    ("Salto de página", "Ctrl+Intro"),
+    ("Ir a la cinta", "F6 / F10"),
     ("Salto de línea", "Mayús+Intro"),
     ("Cambiar nivel de lista", "Tab / Mayús+Tab"),
     ("Cambiar de celda", "Tab / Mayús+Tab"),
-    ("Acercar", "Ctrl++"),
-    ("Alejar", "Ctrl+−"),
-    ("100 %", "Ctrl+0"),
     ("Zoom", "Ctrl+rueda"),
-    ("Seleccionar", "Mayús+flechas"),
+    ("Seleccionar", "Mayús+flechas / F8 / Mayús+F8"),
     ("Saltar palabra", "Ctrl+← / →"),
+    ("Párrafo", "Ctrl+↑ / ↓"),
+    ("Páginas", "Ctrl+Page Up / Page Down"),
+    ("Tabla", "Alt+Home / End / Page Up / Page Down"),
+    ("Seleccionar todo", "Alt+Num 5 · Tabla"),
+    ("Seleccionar", "Ctrl+Mayús+Home / End"),
+    ("Seleccionar", "Ctrl+Mayús+← / → / ↑ / ↓"),
 ];
 
 fn matches(text: &str, range: Range<usize>, q: &str, case: bool, whole: bool) -> Vec<Range<usize>> {
@@ -257,9 +229,9 @@ impl Ui {
         b.append(&q);
         let list = Row::new(Vertical, 8);
         let mut rows = vec![];
-        for &(key, shortcut) in KEYS {
+        for (key, shortcut) in shortcuts::help_rows() {
             let row = Row::new(Horizontal, 22);
-            let shortcut = i18n::shortcut(shortcut);
+            let shortcut = i18n::shortcut(&shortcut);
             let name = label(key, "body");
             name.set_hexpand(true);
             row.append(&name);
@@ -268,15 +240,18 @@ impl Ui {
             rows.push((format!("{} {shortcut}", tr(key)).to_lowercase(), row));
         }
         q.connect_search_changed(move |q| {
-            let t = q.text().to_lowercase();
+            let t = q.text().to_lowercase().replace("mayús", "shift");
             for (k, r) in &rows {
-                r.set_visible(k.contains(&t))
+                r.set_visible(
+                    t.split(['+', ' '])
+                        .all(|word| k.replace("mayús", "shift").contains(word)),
+                )
             }
         });
         b.append(
             &ScrolledWindow::builder()
                 .min_content_height(340)
-                .min_content_width(385)
+                .min_content_width(530)
                 .child(&list)
                 .build(),
         );
