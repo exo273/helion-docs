@@ -10,12 +10,8 @@ impl Ui {
     pub fn action(self: &Rc<Self>, key: &'static str, icon: &str) -> Button {
         let b = button(self, key, icon, move |u| u.command(key));
         b.set_widget_name(key);
-        if let Some((_, shortcut)) = crate::review::KEYS.iter().find(|(cmd, _)| *cmd == key) {
-            b.set_tooltip_text(Some(&format!(
-                "{}  ·  {}",
-                tr(key),
-                i18n::shortcut(shortcut)
-            )));
+        if let Some(shortcut) = shortcuts::hint(key) {
+            b.set_tooltip_text(Some(&format!("{}  ·  {}", tr(key), shortcut)));
         }
         b
     }
@@ -256,10 +252,13 @@ impl Ui {
         self.tools.add_css_class("ribbon");
         let strip = bar_scroll(&self.tools);
         strip.add_css_class("toolstrip");
-        root.append(&arrows(&strip));
+        let group = arrows(&strip);
+        group.set_widget_name("command-strip");
+        root.append(&group);
         let mut first = None;
         for &(name, actions) in TABS {
             let t = gtk::ToggleButton::with_label(tr(name));
+            t.set_widget_name(name);
             t.add_css_class("flat");
             t.set_focus_on_click(false);
             t.set_group(first.as_ref());
@@ -528,6 +527,32 @@ impl Ui {
         });
     }
     pub fn command(self: &Rc<Self>, key: &str) {
+        const REPEAT: &[&str] = &[
+            "Negrita",
+            "Cursiva",
+            "Subrayado",
+            "Tachado",
+            "Izquierda",
+            "Centrar",
+            "Derecha",
+            "Justificar",
+            "Más sangría",
+            "Menos sangría",
+            "Normal",
+            "Título 1",
+            "Título 2",
+            "Título 3",
+            "Sencillo",
+            "Doble",
+            "1,5 líneas",
+            "1,15 líneas",
+            "Viñetas",
+            "Numeración",
+            "Limpiar formato",
+        ];
+        if let Some(&name) = REPEAT.iter().find(|&&k| k == key) {
+            self.last_format.set(Some(name))
+        }
         match key {
             "Nuevo" => {
                 build(&self.app(), Doc::default(), None);
@@ -572,10 +597,20 @@ impl Ui {
                 s.format(|f| match key {
                     "Negrita" => f.bold = !v.bold,
                     "Cursiva" => f.italic = !v.italic,
-                    "Subrayado" => f.underline = !v.underline,
+                    "Subrayado" => {
+                        f.underline = !v.underline;
+                        f.words_only = false;
+                        f.double_line = false
+                    }
                     "Tachado" => f.strike = !v.strike,
                     "Quitar resaltado" => f.mark = None,
-                    _ => *f = Font::default(),
+                    _ => {
+                        *f = Font {
+                            field: f.field.clone(),
+                            link: f.link.clone(),
+                            ..Font::default()
+                        }
+                    }
                 })
             }),
             "Viñetas" | "Numeración" => self.change(false, |s| {
