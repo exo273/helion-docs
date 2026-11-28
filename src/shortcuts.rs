@@ -208,3 +208,67 @@ fn word(s: &State) -> Range<usize> {
         .find(|(a, t)| *a <= s.pos && *a + t.len() >= s.pos)
         .map_or(sel, |(a, t)| a..a + t.len())
 }
+fn case(s: &mut State, upper: bool) {
+    let r = word(s);
+    let t = &s.doc.text[r.clone()];
+    let caps = t.chars().any(char::is_uppercase);
+    let lower = t.chars().any(char::is_lowercase);
+    let mut first = true;
+    let mut edits = vec![];
+    let mut end = r.end;
+    for (range, font) in s.doc.runs(r.clone()) {
+        if font.field.is_some() {
+            continue;
+        }
+        for (off, part) in s.doc.text[range.clone()].split_word_bound_indices() {
+            if !part.chars().any(char::is_alphabetic) {
+                continue;
+            }
+            let next = if upper || (caps && lower) {
+                part.to_uppercase()
+            } else if caps || !first {
+                part.to_lowercase()
+            } else {
+                let mut chars = part.chars();
+                chars.next().unwrap().to_uppercase().to_string() + &chars.as_str().to_lowercase()
+            };
+            first = false;
+            if next != part {
+                let at = range.start + off;
+                end = end - part.len() + next.len();
+                edits.push((at..at + part.len(), next, font.clone()))
+            }
+        }
+    }
+    for (range, text, font) in edits.into_iter().rev() {
+        s.doc().revised_replace(range, &text, &font)
+    }
+    s.go(r.start, false);
+    s.go(end, true)
+}
+fn unicode(s: &mut State) {
+    let mut r = s.selection();
+    if r.is_empty() {
+        let t = &s.doc.text[..s.pos];
+        let n = t
+            .bytes()
+            .rev()
+            .take(6)
+            .take_while(u8::is_ascii_hexdigit)
+            .count();
+        r.start = if n > 0 { s.pos - n } else { s.doc.prev(s.pos) };
+    }
+    let text = &s.doc.text[r.clone()];
+    let replacement = if let Ok(code) = u32::from_str_radix(text, 16)
+        && let Some(c) = char::from_u32(code).filter(|c| !c.is_control() && *c != '\u{fffc}')
+    {
+        c.to_string()
+    } else if text.chars().count() == 1 && text != "\u{fffc}" && !text.contains(char::is_control) {
+        format!("{:04X}", text.chars().next().unwrap() as u32)
+    } else {
+        return;
+    };
+    s.anchor = r.start;
+    s.pos = r.end;
+    s.replace(&replacement)
+}
