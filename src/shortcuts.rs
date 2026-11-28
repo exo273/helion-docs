@@ -143,3 +143,68 @@ const KEYS: &[(u8, K, &str)] = &[
     (A, K::s, "Referencias"),
     (A, K::w, "Vista"),
 ];
+fn accel(m: u8, k: K) -> String {
+    let mut flags = M::empty();
+    for (bit, flag) in [(C, M::CONTROL_MASK), (S, M::SHIFT_MASK), (A, M::ALT_MASK)] {
+        if m & bit != 0 {
+            flags |= flag
+        }
+    }
+    gtk::accelerator_get_label(k, flags).to_string()
+}
+pub fn hint(key: &str) -> Option<String> {
+    KEYS.iter()
+        .find(|b| b.2 == key)
+        .map(|&(m, k, _)| accel(m, k))
+}
+pub fn help_rows() -> Vec<(&'static str, String)> {
+    let mut out = Vec::<(&str, String)>::new();
+    for &(m, k, name) in KEYS {
+        let mut label = accel(m, k);
+        if let Some(letters) = letters(name) {
+            label.push_str("  →  ");
+            label.push_str(letters)
+        }
+        if let Some((_, v)) = out.iter_mut().find(|v| v.0 == name) {
+            v.push_str(" / ");
+            v.push_str(&label)
+        } else {
+            out.push((name, label))
+        }
+    }
+    out.extend(
+        review::KEYS
+            .iter()
+            .map(|&(name, key)| (name, key.to_owned())),
+    );
+    out
+}
+fn lookup(k: K, m: M) -> Option<&'static str> {
+    let bits = u8::from(m.contains(M::CONTROL_MASK))
+        | (2 * u8::from(m.contains(M::SHIFT_MASK)))
+        | (4 * u8::from(m.contains(M::ALT_MASK)));
+    let k = match (bits, k.to_lower()) {
+        (C, K::KP_Add | K::equal) => K::plus,
+        (C, K::KP_Enter) => K::Return,
+        (3, K::asterisk | K::parenleft) => K::_8,
+        (3, K::period) => K::greater,
+        (3, K::comma) => K::less,
+        (3, K::underscore) => K::minus,
+        (3, K::equal) => K::plus,
+        (6, K::underscore) => K::minus,
+        (_, key) => key,
+    };
+    KEYS.iter().find(|v| v.0 == bits && v.1 == k).map(|v| v.2)
+}
+thread_local! {static FORMAT:RefCell<Option<Font>>=const{RefCell::new(None)};}
+fn word(s: &State) -> Range<usize> {
+    let sel = s.selection();
+    if !sel.is_empty() {
+        return sel;
+    }
+    s.doc
+        .text
+        .unicode_word_indices()
+        .find(|(a, t)| *a <= s.pos && *a + t.len() >= s.pos)
+        .map_or(sel, |(a, t)| a..a + t.len())
+}
