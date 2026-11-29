@@ -287,4 +287,314 @@ impl Ui {
             true
         })
     }
+    pub fn shortcut(self: &Rc<Self>, k: K, m: M) -> bool {
+        if self.transfer.borrow().is_some() {
+            if k == K::Escape {
+                self.transfer.take();
+                self.hint.set_text("");
+                self.sync(false);
+                return true;
+            }
+            if matches!(k, K::Return | K::KP_Enter) {
+                let Some((src, copy)) = self.transfer.take() else {
+                    return false;
+                };
+                self.hint.set_text("");
+                let r = src.selection();
+                let pos = self.e.borrow().now.pos;
+                if !Rc::ptr_eq(&src.doc, &self.e.borrow().now.doc)
+                    || r.contains(&pos)
+                    || (!copy && pos == r.end)
+                {
+                    self.sync(false);
+                    return true;
+                }
+                self.change(false, |s| {
+                    let target = if !copy {
+                        s.go(r.start, false);
+                        s.go(r.end, true);
+                        s.replace("");
+                        if pos > r.end { pos - r.len() } else { pos }
+                    } else {
+                        pos
+                    };
+                    s.go(target, false);
+                    s.paste(&src)
+                });
+                return true;
+            }
+        }
+        if let Some(prefix) = self.compose.take()
+            && !m.intersects(M::CONTROL_MASK | M::ALT_MASK)
+        {
+            if k == K::Escape {
+                return true;
+            }
+            if matches!(k, K::Shift_L | K::Shift_R) {
+                self.compose.set(Some(prefix));
+                return false;
+            }
+            if let Some(c) = k.to_unicode()
+                && let Some(t) = compose(prefix, c)
+            {
+                self.change(false, |s| s.replace(&t));
+                return true;
+            }
+        }
+        let Some(mut cmd) = lookup(k, m) else {
+            return false;
+        };
+        if cmd == "Repetir formato" {
+            let Some(last) = self.last_format.get() else {
+                return true;
+            };
+            cmd = last
+        }
+        match cmd {
+            "á é í ó ú ð" | "à è ì ò ù" | "â ê î ô û" | "ã ñ õ" | "ä ë ï ö ü ÿ" | "å" | "æ œ ß"
+            | "ç" | "ø" => self.compose.set(Some(cmd)),
+            "¿" | "¡" => self.change(false, |s| s.replace(cmd)),
+            "Tabulación" => self.change(false, |s| {
+                // Tabs delimit cells internally. A one-byte placeholder keeps byte offsets stable in Pango.
+                s.replace(if s.doc.paras[s.doc.index(s.pos)].table.is_some() {
+                    "\x0b"
+                } else {
+                    "\t"
+                })
+            }),
+            "Edición anterior" => {
+                let step = self.jump_index.get();
+                let pos = self.e.borrow().previous_edit(step);
+                if let Some(pos) = pos {
+                    self.go(pos, false);
+                    self.jump_index.set(step.wrapping_add(1))
+                }
+            }
+            "Mover selección" | "Copiar selección" => {
+                let source = self.e.borrow().now.clone();
+                let r = source.selection();
+                if !r.is_empty() && !source.doc.text[r.clone()].contains(['\n', '\t']) {
+                    self.transfer
+                        .replace(Some((source, cmd == "Copiar selección")));
+                    self.go(r.end, false);
+                    self.hint.set_text(&format!("{} · Enter / Esc", tr(cmd)));
+                }
+            }
+            "Formato actual" => {
+                let e = self.e.borrow();
+                let f = e.now.font();
+                let p = &e.now.doc.paras[e.now.doc.index(e.now.pos)];
+                let mut values = vec![
+                    format!("{} · {} pt", f.family, f.size),
+                    format!("{} · {}", tr("Interlineado"), p.line),
+                ];
+                for (flag, name) in [
+                    (f.bold, "Negrita"),
+                    (f.italic, "Cursiva"),
+                    (f.underline, "Subrayado"),
+                    (f.strike, "Tachado"),
+                    (f.script > 0, "Superíndice"),
+                    (f.script < 0, "Subíndice"),
+                    (f.small_caps, "Versalitas"),
+                ] {
+                    if flag {
+                        values.push(tr(name).to_owned())
+                    }
+                }
+                let (w, b) = self.dialog("Formato");
+                for line in values {
+                    b.append(&label(&line, "body"))
+                }
+                w.present()
+            }
+            "Diseño de impresión" => self.switch_outline(false),
+            "Esquema" => self.switch_outline(true),
+            "Subir nivel" | "Bajar nivel" => self.change(false, |s| {
+                let p = &s.doc.paras[s.doc.index(s.pos)];
+                let down = cmd == "Bajar nivel";
+                if p.list > 0 {
+                    s.list_depth(down)
+                } else if !down || p.level > 0 {
+                    s.style(if down {
+                        (p.level + 1).min(9)
+                    } else if p.level == 0 {
+                        1
+                    } else {
+                        p.level.saturating_sub(1).max(1)
+                    })
+                }
+            }),
+            "Mover arriba" | "Mover abajo" => {
+                self.change(false, |s| s.move_paragraphs(cmd == "Mover abajo"))
+            }
+            "Subrayar palabras" | "Subrayado doble" | "Versalitas" | "Subíndice"
+            | "Superíndice" => self.change(false, |s| {
+                let old = s.font();
+                s.format(|f| match cmd {
+                    "Versalitas" => f.small_caps = !old.small_caps,
+                    "Subíndice" | "Superíndice" => {
+                        let target = if cmd == "Subíndice" { -1 } else { 1 };
+                        f.script = if old.script == target { 0 } else { target }
+                    }
+                    _ => {
+                        let double = cmd == "Subrayado doble";
+                        f.underline = !(old.underline
+                            && if double {
+                                old.double_line
+                            } else {
+                                old.words_only
+                            });
+                        f.double_line = f.underline && double;
+                        f.words_only = f.underline && !double;
+                    }
+                })
+            }),
+            "Menú contextual" => self.context(None),
+            "Ir a página" => self.jump(),
+            "Documento siguiente" | "Documento anterior" => {
+                let windows = self.app().windows();
+                if let Some(i) = windows
+                    .iter()
+                    .position(|w| w == self.win.upcast_ref::<gtk::Window>())
+                {
+                    windows[(i + if cmd == "Documento siguiente" {
+                        1
+                    } else {
+                        windows.len() - 1
+                    }) % windows.len()]
+                    .present();
+                }
+            }
+            "Maximizar" => {
+                if self.win.is_maximized() {
+                    self.win.unmaximize()
+                } else {
+                    self.win.maximize()
+                }
+            }
+            "Cinta" => {
+                let mut p = self.tools.parent();
+                while let Some(v) = p {
+                    if v.widget_name() == "command-strip" {
+                        v.set_visible(!v.is_visible());
+                        self.area.grab_focus();
+                        break;
+                    }
+                    p = v.parent()
+                }
+            }
+            "Inicio" | "Archivo" | "Disposición" | "Formato" | "Insertar" | "Referencias"
+            | "Revisar" | "Vista" => {
+                let mut p = self.tabs.first_child();
+                while let Some(v) = p {
+                    if v.widget_name() == cmd
+                        && let Some(t) = v.downcast_ref::<gtk::ToggleButton>()
+                    {
+                        t.set_active(true);
+                        t.grab_focus();
+                        break;
+                    }
+                    p = v.next_sibling()
+                }
+            }
+            "Campo siguiente" | "Campo anterior" => {
+                let target = {
+                    let e = self.e.borrow();
+                    let s = &e.now;
+                    let mut fields = s
+                        .doc
+                        .spans
+                        .iter()
+                        .filter(|v| v.style.field.is_some())
+                        .map(|v| v.range.start);
+                    if cmd == "Campo siguiente" {
+                        fields.find(|&i| i > s.pos)
+                    } else {
+                        fields.rev().find(|&i| i < s.pos)
+                    }
+                };
+                if let Some(t) = target {
+                    self.go(t, false)
+                }
+            }
+            "Copiar formato" => FORMAT.with_borrow_mut(|v| *v = Some(self.e.borrow().now.font())),
+            "Pegar formato" => {
+                if let Some(font) = FORMAT.with_borrow(Clone::clone) {
+                    self.change(false, |s| {
+                        s.format(|f| {
+                            let mut new = font.clone();
+                            new.field = f.field.clone();
+                            new.link = f.link.clone();
+                            *f = new
+                        })
+                    })
+                }
+            }
+            "Cambiar mayúsculas" | "MAYÚSCULAS" => {
+                self.change(false, |s| case(s, cmd == "MAYÚSCULAS"))
+            }
+            "Unicode" => self.change(false, unicode),
+            "Hora" => {
+                if let Ok(dt) = glib::DateTime::now_local()
+                    && let Ok(t) = dt.format("%H:%M")
+                {
+                    self.change(false, |s| s.replace(&t))
+                }
+            }
+            "Sangría francesa" | "Reducir sangría francesa" => self.change(false, |s| {
+                s.paras(|p| {
+                    let d = if cmd == "Sangría francesa" {
+                        18f64.min(250. - p.indent)
+                    } else {
+                        -18f64.min(p.indent).min((-p.first).max(0.))
+                    };
+                    p.indent += d;
+                    p.first -= d
+                })
+            }),
+            "Restablecer párrafo" => self.change(false, |s| {
+                s.paras(|p| {
+                    p.indent = 0.;
+                    p.first = 0.;
+                    p.align = 0;
+                    p.line = Para::default().line;
+                    p.tabs.clear();
+                    p.before = 0.;
+                    p.after = Para::default().after;
+                    p.list = 0;
+                    p.depth = 0;
+                    p.series = 0
+                })
+            }),
+            "+1 pt" | "−1 pt" | "Aumentar fuente" | "Reducir fuente" => self.change(false, |s| {
+                s.format(|f| {
+                    let sizes = [
+                        4., 5., 6., 7., 8., 9., 10., 11., 12., 14., 16., 18., 20., 22., 24., 26.,
+                        28., 36., 48., 72., 80., 90., 100., 110., 120., 130., 140., 150., 160.,
+                        170., 180.,
+                    ];
+                    f.size = match cmd {
+                        "+1 pt" => f.size + 1.,
+                        "−1 pt" => f.size - 1.,
+                        "Aumentar fuente" => {
+                            sizes.into_iter().find(|n| *n > f.size).unwrap_or(180.)
+                        }
+                        _ => sizes.into_iter().rev().find(|n| *n < f.size).unwrap_or(4.),
+                    }
+                    .clamp(4., 180.)
+                })
+            }),
+            "Espacio inseparable" | "Guion opcional" | "‑" | "–" | "—" | "…" | "®" | "™" => {
+                self.change(false, |s| {
+                    s.replace(match cmd {
+                        "Espacio inseparable" => "\u{a0}",
+                        "Guion opcional" => "\u{ad}",
+                        _ => cmd,
+                    })
+                })
+            }
+            _ => self.command(cmd),
+        }
+        true
+    }
 }
