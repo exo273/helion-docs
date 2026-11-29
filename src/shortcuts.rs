@@ -272,3 +272,19 @@ fn unicode(s: &mut State) {
     s.pos = r.end;
     s.replace(&replacement)
 }
+impl Ui {
+    fn jump(self: &Rc<Self>) {
+        let (w, b) = self.dialog("Ir a página");
+        let e = self.e.borrow();
+        let spin = gtk::SpinButton::with_range(1., e.book.len() as f64, 1.);
+        spin.set_value((e.page() + 1) as f64);
+        drop(e);
+        b.append(&spin);
+        self.apply(&w, &b, move |u| {
+            spin.update();
+            let pos = u.e.borrow().book.start(spin.value_as_int() as usize - 1);
+            u.go(pos, false);
+            true
+        })
+    }
+}
