@@ -611,3 +611,14 @@ fn letters(prefix: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
+fn compose(prefix: &str, c: char) -> Option<String> {
+    let source = letters(prefix)?;
+    let out = prefix
+        .split_whitespace()
+        .nth(source.find(c.to_ascii_lowercase())?)?;
+    Some(if c.is_uppercase() {
+        out.to_uppercase()
+    } else {
+        out.into()
+    })
+}
