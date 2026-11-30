@@ -598,3 +598,16 @@ impl Ui {
         true
     }
 }
+fn letters(prefix: &str) -> Option<&'static str> {
+    Some(match prefix {
+        "á é í ó ú ð" => "aeioud",
+        "à è ì ò ù" | "â ê î ô û" => "aeiou",
+        "ã ñ õ" => "ano",
+        "ä ë ï ö ü ÿ" => "aeiouy",
+        "å" => "a",
+        "æ œ ß" => "aos",
+        "ç" => "c",
+        "ø" => "o",
+        _ => return None,
+    })
+}
