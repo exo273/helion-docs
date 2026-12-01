@@ -633,3 +633,20 @@ fn accents_and_symbols() {
     unicode(&mut s);
     assert_eq!(s.doc.text, "2192");
 }
+#[test]
+fn unique() {
+    for (i, &(bits, k, _)) in KEYS.iter().enumerate() {
+        let mut modifiers = M::empty();
+        if bits & C != 0 {
+            modifiers |= M::CONTROL_MASK
+        }
+        if bits & A != 0 {
+            modifiers |= M::ALT_MASK
+        }
+        if bits & S != 0 {
+            modifiers |= M::SHIFT_MASK
+        }
+        assert_eq!(lookup(k, modifiers), Some(KEYS[i].2));
+        assert!(!KEYS[..i].iter().any(|v| v.0 == bits && v.1 == k))
+    }
+}
