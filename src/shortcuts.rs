@@ -622,3 +622,14 @@ fn compose(prefix: &str, c: char) -> Option<String> {
         out.into()
     })
 }
+#[test]
+fn accents_and_symbols() {
+    assert_eq!(compose("ã ñ õ", 'N').as_deref(), Some("Ñ"));
+    assert_eq!(compose("á é í ó ú ð", 'e').as_deref(), Some("é"));
+    let mut s = State::default();
+    s.replace("2192");
+    unicode(&mut s);
+    assert_eq!(s.doc.text, "→");
+    unicode(&mut s);
+    assert_eq!(s.doc.text, "2192");
+}
