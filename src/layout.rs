@@ -207,8 +207,32 @@ struct Tail {
     lines: Vec<Line>,
     checkpoints: Vec<Checkpoint>,
 }
+// Reuse only immutable inputs. Paragraph offsets move when typing above a table.
+struct Shaped {
+    para: Para,
+    width: f64,
+    runs: Vec<(usize, Font)>,
+    layout: Layout,
+}
+#[derive(Default)]
+struct Resources {
+    shaped: std::collections::HashMap<usize, Shaped>,
+    pictures: Vec<(std::sync::Weak<Vec<u8>>, cairo::ImageSurface)>,
+}
+impl Resources {
+    fn picture(&mut self, bytes: &std::sync::Arc<Vec<u8>>) -> Option<cairo::ImageSurface> {
+        let key = std::sync::Arc::downgrade(bytes);
+        if let Some((_, pic)) = self.pictures.iter().find(|(k, _)| k.ptr_eq(&key)) {
+            return Some(pic.clone());
+        }
+        let pic = cairo::ImageSurface::create_from_png(&mut Cursor::new(&**bytes)).ok()?;
+        self.pictures.push((key, pic.clone()));
+        Some(pic)
+    }
+}
 #[derive(Default)]
 pub struct Book {
+    resources: Resources,
     checkpoints: Vec<Checkpoint>,
     pub dirty_from: usize,
     #[cfg(test)]
@@ -361,9 +385,18 @@ impl Book {
         self.pages[self.lines[self.index(at)].page].number
     }
     pub fn new(d: &Doc) -> Self {
+        Self::rebuild(d, Resources::default())
+    }
+    fn rebuild(d: &Doc, mut resources: Resources) -> Self {
+        resources.pictures.retain(|(key, _)| {
+            d.images
+                .values()
+                .any(|im| std::sync::Arc::downgrade(&im.png).ptr_eq(key))
+        });
+        resources.shaped.retain(|i, _| *i < d.paras.len());
         use crate::refs::Field;
         let mut reserve = Vec::<f64>::new();
-        let mut b = Self::compose(d, &reserve);
+        let mut b = Self::compose(d, &reserve, resources);
         let notes: Vec<_> = d
             .spans
             .iter()
@@ -429,7 +462,7 @@ impl Book {
                 }
             }
             if changed && pass < 9 {
-                b = Self::compose(d, &reserve);
+                b = Self::compose(d, &reserve, b.resources);
                 continue;
             }
             let mut overflow = vec![];
@@ -474,7 +507,8 @@ impl Book {
     }
     // Only reuse positions when both the preceding flow and trailing styles are identical.
     pub fn reflow(&mut self, old: &Doc, d: &Doc, at: usize) {
-        let rebuild = |book: &mut Self| *book = Self::new(d);
+        let rebuild =
+            |book: &mut Self| *book = Self::rebuild(d, std::mem::take(&mut book.resources));
         if old.initial != d.initial
             || old.paras != d.paras
             || !old.images.is_empty()
@@ -521,8 +555,16 @@ impl Book {
         };
         *self = Self::flow(d, &[], std::mem::take(self), Some((edited, tail)));
     }
-    fn compose(d: &Doc, reserve: &[f64]) -> Self {
-        Self::flow(d, reserve, Self::default(), None)
+    fn compose(d: &Doc, reserve: &[f64], resources: Resources) -> Self {
+        Self::flow(
+            d,
+            reserve,
+            Self {
+                resources,
+                ..Default::default()
+            },
+            None,
+        )
     }
     fn flow(d: &Doc, reserve: &[f64], mut b: Self, reuse: Option<(usize, Tail)>) -> Self {
         let ctx = context();
@@ -696,16 +738,51 @@ impl Book {
                 let mut base = start;
                 let mut narrow = side > 0.;
                 loop {
-                    let l = typeset(
-                        &ctx,
-                        d,
-                        base..start + cell.len(),
-                        para,
-                        cw - 2. * pad - if narrow { side } else { 0. },
-                        paper,
-                        row.as_ref()
-                            .and_then(|r| r.look.paint(i - first, j, d.table_end(i)).1),
-                    );
+                    let range = base..start + cell.len();
+                    let wrap = cw - 2. * pad - if narrow { side } else { 0. };
+                    let shape = || {
+                        typeset(
+                            &ctx,
+                            d,
+                            range.clone(),
+                            para,
+                            wrap,
+                            paper,
+                            row.as_ref()
+                                .and_then(|r| r.look.paint(i - first, j, d.table_end(i)).1),
+                        )
+                    };
+                    let l = if row.is_some()
+                        || floating.is_some()
+                        || cell.contains('\x0b')
+                        || d.images.range(range.clone()).next().is_some()
+                    {
+                        shape()
+                    } else if let Some(hit) = b.resources.shaped.get(&i)
+                        && hit.width == wrap
+                        && &hit.para == para
+                        && hit.layout.text().as_str() == cell
+                        && hit
+                            .runs
+                            .iter()
+                            .map(|(len, f)| (*len, f))
+                            .eq(d.runs(range.clone()).map(|(r, f)| (r.len(), f)))
+                    {
+                        hit.layout.clone()
+                    } else {
+                        let layout = shape();
+                        let runs = d.runs(range).map(|(r, f)| (r.len(), f.clone())).collect();
+                        b.resources.shaped.insert(
+                            i,
+                            Shaped {
+                                para: para.clone(),
+                                width: wrap,
+                                runs,
+                                layout: layout.clone(),
+                            },
+                        );
+                        layout
+                    };
                     let mut it = l.iter();
                     let mut complete = false;
 
@@ -813,9 +890,7 @@ impl Book {
                         _ => 0.,
                     };
                 f.y = y;
-                if let Ok(pic) =
-                    cairo::ImageSurface::create_from_png(&mut Cursor::new(&*d.images[&f.at].png))
-                {
+                if let Some(pic) = b.resources.picture(&d.images[&f.at].png) {
                     b.art(Art::Picture(pic, f))
                 }
                 floor = Some((b.len(), column, y + f.h + 8.));
@@ -968,7 +1043,7 @@ impl Book {
                 if d.object_flow(at) != Flow::Inline {
                     continue;
                 }
-                if let Ok(pic) = cairo::ImageSurface::create_from_png(&mut Cursor::new(&*im.png)) {
+                if let Some(pic) = b.resources.picture(&im.png) {
                     let rect = l._layout.index_to_pos((at - l.base) as i32);
                     let w = unit(rect.width()).abs();
                     let h = w * im.h / im.w;
@@ -1057,7 +1132,21 @@ impl Book {
             c.set_source_rgb(0., 0., 0.);
             c.move_to(l.x, l.y + l.baseline);
             pc::show_layout_line(c, &l.line);
-            if sel.start < l.end && sel.end > l.start {
+        }
+        let _ = c.restore();
+        if !sel.is_empty() || cursor.is_some() {
+            self.overlay(c, n, sel, cursor);
+        }
+    }
+    pub fn overlay(&self, c: &cairo::Context, n: usize, sel: Range<usize>, cursor: Option<usize>) {
+        let _ = c.save();
+        let p = self.paper(n);
+        c.rectangle(0., 0., p.w, p.h);
+        c.clip();
+        let caret = cursor.map(|pos| self.index(pos));
+        for &idx in &self.pages[n].lines {
+            let l = &self.lines[idx];
+            if !sel.is_empty() && sel.start < l.end && sel.end > l.start {
                 c.set_source_rgba(0.16, 0.44, 0.97, 0.25);
                 for pair in l
                     .line
@@ -1073,7 +1162,7 @@ impl Book {
                 }
             }
             if let Some(pos) = cursor
-                && self.index(pos) == idx
+                && caret == Some(idx)
             {
                 c.set_source_rgb(0.1, 0.32, 0.88);
                 c.rectangle(l.cx(pos), l.y, 1.1, l.h);
