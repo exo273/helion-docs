@@ -1469,3 +1469,114 @@ fn release_corpus() {
         assert_eq!(pages, e.book.len(), "{name}");
     }
 }
+
+#[test]
+#[ignore = "isolated GTK display and DOCS_BENCH"]
+fn perf_scroll() {
+    use gtk::subclass::prelude::*;
+    use std::time::Instant;
+    adw::init().unwrap();
+    let app = adw::Application::builder()
+        .application_id("io.github.exo273.DocsBench")
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.register(gio::Cancellable::NONE).unwrap();
+    let t = Instant::now();
+    let doc = word::open(&PathBuf::from(std::env::var("DOCS_BENCH").unwrap())).unwrap();
+    eprintln!("import {:?}", t.elapsed());
+    let u = build(&app, doc, None);
+    let ctx = glib::MainContext::default();
+    for _ in 0..30 {
+        while ctx.pending() {
+            ctx.iteration(false);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let adj = u.scroll.vadjustment();
+    eprintln!(
+        "pages {} height {} viewport {}",
+        u.e.borrow().book.len(),
+        u.area.height(),
+        adj.page_size()
+    );
+    // Drive the real viewport once per frame, including GTK rendering and presentation.
+    let frames = Rc::new(RefCell::new(Vec::new()));
+    let ticks = frames.clone();
+    let scroll = adj.clone();
+    u.area.add_tick_callback(move |_, _| {
+        let mut ticks = ticks.borrow_mut();
+        ticks.push(Instant::now());
+        if ticks.len() > 120 {
+            return glib::ControlFlow::Break;
+        }
+        scroll.set_value((scroll.upper() - scroll.page_size()) * (ticks.len() - 1) as f64 / 119.);
+        glib::ControlFlow::Continue
+    });
+    let start = Instant::now();
+    while frames.borrow().len() < 121 {
+        ctx.iteration(false);
+        assert!(start.elapsed().as_secs() < 20);
+    }
+    let mut intervals = frames
+        .borrow()
+        .windows(2)
+        .map(|w| w[1] - w[0])
+        .collect::<Vec<_>>();
+    intervals.sort();
+    eprintln!(
+        "GTK frame intervals median {:?} p95 {:?} max {:?}",
+        intervals[60], intervals[113], intervals[119]
+    );
+    for mode in 0..3 {
+        let mut times = vec![];
+        for i in 0..30 {
+            let t = Instant::now();
+            if mode == 2 {
+                u.change(true, |s| s.replace("x"));
+            } else {
+                if mode == 0 {
+                    adj.set_value((adj.upper() - adj.page_size()) * i as f64 / 29.);
+                }
+                let snap = gtk::Snapshot::new();
+                WidgetImpl::snapshot(u.area.imp(), &snap);
+                let bounds = snap.to_node().unwrap().bounds();
+                let e = u.e.borrow();
+                let k = u.scale();
+                let page = e.book.at_y(adj.value() + adj.page_size() * 0.5, k);
+                let y = e.book.origin(page, k);
+                assert!(
+                    bounds.y() as f64 <= y
+                        && (bounds.y() + bounds.height()) as f64 >= y + e.book.paper(page).h * k
+                );
+            }
+            times.push(t.elapsed());
+        }
+        times.sort();
+        eprintln!(
+            "{} median {:?} p95 {:?} max {:?}",
+            ["scroll recording", "steady recording", "edit"][mode],
+            times[15],
+            times[28],
+            times[29]
+        );
+    }
+}
+
+#[test]
+fn complex_reflow_matches_fresh_layout() {
+    for file in ["Objetos.docx", "Tablas.docx", "Secciones.docx"] {
+        let mut e = Editor::new(word::open(Path::new(file)).unwrap());
+        for edit in ["á", " texto largo ", "\n", "otro párrafo"] {
+            e.change(true, |s| s.replace(edit));
+            let full = Book::new(&e.now.doc);
+            assert_eq!(full.len(), e.book.len());
+            assert_eq!(full.lines.len(), e.book.lines.len());
+            for (a, b) in full.lines.iter().zip(&e.book.lines) {
+                assert_eq!(
+                    (a.start, a.end, a.x, a.y, a.page, a.cx(a.end)),
+                    (b.start, b.end, b.x, b.y, b.page, b.cx(b.end))
+                );
+            }
+        }
+    }
+}
