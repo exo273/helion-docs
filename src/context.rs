@@ -199,6 +199,17 @@ fn context_smoke() {
     adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
     settle();
 
+    eprintln!("HEIGHT {}", u.tools.height());
+    assert!(u.tools.height() <= 34);
+    let shot = gtk::WidgetPaintable::new(Some(&u.win));
+    let snap = gtk::Snapshot::new();
+    shot.snapshot(&snap, u.win.width() as f64, u.win.height() as f64);
+    u.win
+        .renderer()
+        .unwrap()
+        .render_texture(snap.to_node().unwrap(), None)
+        .save_to_png(folder.join(format!("{}-bar.png", env!("CARGO_PKG_NAME"))))
+        .unwrap();
     fn find(w: &gtk::Widget, name: &str) -> Option<Button> {
         if w.widget_name() == name
             && let Some(b) = w.downcast_ref::<Button>()
@@ -251,6 +262,48 @@ fn context_smoke() {
     u.change(false, |s| s.replace("árbol azul\nPrueba"));
     u.go(0, false);
     u.go(6, true);
+
+    let bar = u.tools.upcast_ref::<gtk::Widget>();
+    let ink = find(bar, "Color").unwrap();
+    let high = find(bar, "Resaltado").unwrap();
+    let menu = high
+        .next_sibling()
+        .unwrap()
+        .downcast::<gtk::MenuButton>()
+        .unwrap();
+    menu.popup();
+    settle();
+    let palette = menu.popover().unwrap();
+    assert!(palette.is_visible());
+    let shot = gtk::WidgetPaintable::new(Some(&palette));
+    let snap = gtk::Snapshot::new();
+    shot.snapshot(&snap, palette.width() as f64, palette.height() as f64);
+    palette
+        .renderer()
+        .unwrap()
+        .render_texture(snap.to_node().unwrap(), None)
+        .save_to_png(folder.join(format!("{}-palette.png", env!("CARGO_PKG_NAME"))))
+        .unwrap();
+    find(palette.upcast_ref(), "#AAECEB")
+        .unwrap()
+        .emit_clicked();
+    settle();
+    ink.emit_clicked();
+
+    assert_eq!(u.e.borrow().now.doc.font(1).ink, 0xd92931);
+    assert_eq!(u.e.borrow().now.doc.font(1).mark, Some(0xaaeceb));
+    assert_eq!(u.e.borrow().now.doc.font(8).mark, None);
+    find(palette.upcast_ref(), "Quitar resaltado")
+        .unwrap()
+        .emit_clicked();
+    assert_eq!(u.e.borrow().now.doc.font(1).mark, None);
+    high.emit_clicked();
+    assert_eq!(u.e.borrow().now.doc.font(1).mark, Some(0xaaeceb));
+    let size = u.e.borrow().now.doc.font(1).size;
+    find(bar, "Aumentar fuente").unwrap().emit_clicked();
+    assert!(u.e.borrow().now.doc.font(1).size > size);
+    find(bar, "Reducir fuente").unwrap().emit_clicked();
+    assert_eq!(u.e.borrow().now.doc.font(1).size, size);
     assert!(u.key(K::F10, shift));
     check(u.area.upcast_ref(), "Negrita");
     assert!(u.e.borrow().now.doc.font(1).bold);
