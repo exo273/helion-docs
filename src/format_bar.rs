@@ -161,3 +161,28 @@ fn glyph(key: &'static str, paint: Option<Paint>) -> DrawingArea {
     });
     area
 }
+
+pub fn decorate(b: &Button, key: &'static str) {
+    let markup = match key {
+        "Negrita" => "<b>B</b>",
+        "Cursiva" => "<i>I</i>",
+        "Subrayado" => "<u>U</u>",
+        "Tachado" => "<s>abc</s>",
+        "Enlace" | "Aumentar fuente" | "Reducir fuente" => {
+            b.set_child(Some(&glyph(key, None)));
+            b.add_css_class("compact-format");
+            return;
+        }
+        _ => return,
+    };
+    let l = Label::new(None);
+    l.set_markup(markup);
+    b.set_child(Some(&l));
+    b.add_css_class("compact-format");
+}
+const COLORS: [u32; 32] = [
+    0xffffff, 0xe7e6e6, 0xbfbfbf, 0x909090, 0x595959, 0x404040, 0x262626, 0x000000, 0xffc5cb,
+    0xffdcb5, 0xfff29e, 0xb8efbc, 0xaaeceb, 0xbcdcff, 0xd6caff, 0xf7c0ee, 0xd92931, 0xff902e,
+    0xffed42, 0x43bd63, 0x16b4bd, 0x2678e3, 0x8855de, 0xde419b, 0x941126, 0xaf4e13, 0x906814,
+    0x13703f, 0x006875, 0x164887, 0x57318e, 0x952467,
+];
