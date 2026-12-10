@@ -1,5 +1,6 @@
 mod access;
 mod context;
+mod format_bar;
 mod i18n;
 mod picker;
 mod shortcuts;
@@ -44,6 +45,7 @@ fn data() -> PathBuf {
     glib::user_data_dir().join("meridian-docs")
 }
 struct Ui {
+    palette: format_bar::Palette,
     win: ApplicationWindow,
     e: RefCell<Editor>,
     area: access::Canvas,
@@ -436,6 +438,7 @@ fn build_with_backup(
     zoom.set_value(100.);
     zoom.set_width_request(164);
     let u = Rc::new(Ui {
+        palette: Default::default(),
         win: win.clone(),
         e: RefCell::new(Editor::new(doc)),
         area,
