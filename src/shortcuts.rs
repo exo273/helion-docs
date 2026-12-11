@@ -566,24 +566,6 @@ impl Ui {
                     p.series = 0
                 })
             }),
-            "+1 pt" | "−1 pt" | "Aumentar fuente" | "Reducir fuente" => self.change(false, |s| {
-                s.format(|f| {
-                    let sizes = [
-                        4., 5., 6., 7., 8., 9., 10., 11., 12., 14., 16., 18., 20., 22., 24., 26.,
-                        28., 36., 48., 72., 80., 90., 100., 110., 120., 130., 140., 150., 160.,
-                        170., 180.,
-                    ];
-                    f.size = match cmd {
-                        "+1 pt" => f.size + 1.,
-                        "−1 pt" => f.size - 1.,
-                        "Aumentar fuente" => {
-                            sizes.into_iter().find(|n| *n > f.size).unwrap_or(180.)
-                        }
-                        _ => sizes.into_iter().rev().find(|n| *n < f.size).unwrap_or(4.),
-                    }
-                    .clamp(4., 180.)
-                })
-            }),
             "Espacio inseparable" | "Guion opcional" | "‑" | "–" | "—" | "…" | "®" | "™" => {
                 self.change(false, |s| {
                     s.replace(match cmd {
