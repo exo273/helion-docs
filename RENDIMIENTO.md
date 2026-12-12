@@ -1,4 +1,4 @@
-# Mediciones de Meridian Docs 0.9
+# Mediciones de Helion Docs 0.9
 
 Mismo equipo Linux x86-64, Intel Xeon E5-2650 v2 a 2,60 GHz. Se utilizó el perfil de pruebas de Cargo sin optimización, una ejecución por tamaño en procesos separados. En cada casilla se muestra **0.8 → 0.9**. Son observaciones puntuales y las diferencias pequeñas pueden deberse a variabilidad de la máquina.
 

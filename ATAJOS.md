@@ -1,4 +1,4 @@
-# Teclado de Meridian Docs · RC3
+# Teclado de Helion Docs · RC3
 
 El esquema internacional usa como referencia [Word para Windows](https://support.microsoft.com/en-us/accessibility/word/keyboard-shortcuts-in-word). Pulsa **F1** y busca por combinación o acción. En Linux, el escritorio y el método de entrada pueden interceptar teclas. Algunos signos dependen de la distribución del teclado.
 
@@ -137,4 +137,4 @@ El esquema internacional usa como referencia [Word para Windows](https://support
 
 ## Alcance
 
-La lista describe lo implementado en Meridian. Hay diferencias con el esquema de Word localizado en español. Las funciones exclusivas de Office como macros VBA, combinación de correspondencia y servicios en línea quedan fuera. Los cuadros de impresión, las referencias, la vista de esquema y la cinta son los propios de Meridian. La compatibilidad de los DOCX con Word de escritorio requiere pruebas adicionales.
+La lista describe lo implementado en Helion. Hay diferencias con el esquema de Word localizado en español. Las funciones exclusivas de Office como macros VBA, combinación de correspondencia y servicios en línea quedan fuera. Los cuadros de impresión, las referencias, la vista de esquema y la cinta son los propios de Helion. La compatibilidad de los DOCX con Word de escritorio requiere pruebas adicionales.

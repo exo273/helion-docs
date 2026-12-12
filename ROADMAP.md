@@ -1,10 +1,10 @@
-# Meridian Docs · Plan de mejoras
+# Helion Docs · Plan de mejoras
 
-Partimos de la [versión 0.1.0](https://github.com/exo273/meridian-docs/commit/a7bdb81bf2ecfd038700931f73f5d90540917d73). Las versiones siguientes son propuestas. Cada casilla describe un resultado que se pueda verificar. Al completarla, enlazar la prueba o el documento de ejemplo correspondiente.
+Partimos de la [versión 0.1.0](https://github.com/exo273/helion-docs/commit/a7bdb81bf2ecfd038700931f73f5d90540917d73). Las versiones siguientes son propuestas. Cada casilla describe un resultado que se pueda verificar. Al completarla, enlazar la prueba o el documento de ejemplo correspondiente.
 
 [Atajos y alcance de RC3](ATAJOS.md)
 
-**Versión actual · 1.0.0-rc.5.** [Resultados de la RC1](VALIDACION.md). Falta el intercambio directo en Microsoft Word de escritorio antes de declarar la 1.0 estable.
+**Versión actual · 1.0.0-rc.6.** [Resultados de la RC1](VALIDACION.md). Falta el intercambio directo en Microsoft Word de escritorio antes de declarar la 1.0 estable.
 
 ## 0.1.0 · Base disponible
 
@@ -105,7 +105,7 @@ La prueba parte de 50 páginas. Al insertar un capítulo, el destino final pasa 
 
 **Prueba de salida.** Intercambiar un DOCX con dos revisores, responder un comentario y aceptar solo una modificación. Comprobar en Word que las demás siguen pendientes.
 
-**Validación en Linux.** [Ejemplo con dos revisores](Revision.docx) guardado por LibreOffice Writer y reabierto en Meridian. Se conservaron el hilo resuelto, su respuesta y las dos marcas pendientes. La verificación en Microsoft Word de escritorio queda pendiente. El seguimiento abarca texto ordinario.
+**Validación en Linux.** [Ejemplo con dos revisores](Revision.docx) guardado por LibreOffice Writer y reabierto en Helion. Se conservaron el hilo resuelto, su respuesta y las dos marcas pendientes. La verificación en Microsoft Word de escritorio queda pendiente. El seguimiento abarca texto ordinario.
 
 ## 0.9 · Rendimiento, accesibilidad e idiomas
 
