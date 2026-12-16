@@ -4,7 +4,7 @@ use std::os::unix::fs::OpenOptionsExt;
 pub(crate) fn atomic(path: &Path, b: &[u8]) -> Result<()> {
     let parent = path.parent().ok_or("Ruta inválida")?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    let tmp = parent.join(format!(".meridian-{}", glib::uuid_string_random()));
+    let tmp = parent.join(format!(".helion-{}", glib::uuid_string_random()));
     let write = || -> std::io::Result<()> {
         let mut f = fs::OpenOptions::new()
             .create_new(true)
@@ -264,13 +264,8 @@ impl Ui {
         let e = self.e.borrow();
         let paper = e.book.paper(0);
         let setup = gtk::PageSetup::new();
-        let size = gtk::PaperSize::new_custom(
-            "meridian",
-            paper.name(),
-            paper.w,
-            paper.h,
-            gtk::Unit::Points,
-        );
+        let size =
+            gtk::PaperSize::new_custom("helion", paper.name(), paper.w, paper.h, gtk::Unit::Points);
         setup.set_paper_size(&size);
         let op = gtk::PrintOperation::new();
         op.set_use_full_page(true);
@@ -284,7 +279,7 @@ impl Ui {
         op.connect_request_page_setup(move |_, _, i, setup| {
             if let Some(p) = papers.get(i as usize) {
                 setup.set_paper_size(&gtk::PaperSize::new_custom(
-                    "meridian",
+                    "helion",
                     p.name(),
                     p.w,
                     p.h,
@@ -387,7 +382,7 @@ fn save_versioned(p: &Path, b: &[u8], expected: Option<&str>) -> Result<Option<S
 }
 pub(crate) fn checked_write(p: &Path, b: &[u8], expected: Option<&str>) -> Result<Option<String>> {
     if expected.is_none() {
-        let tmp = p.with_file_name(format!(".meridian-{}", glib::uuid_string_random()));
+        let tmp = p.with_file_name(format!(".helion-{}", glib::uuid_string_random()));
         atomic(&tmp, b)?;
         let r = fs::hard_link(&tmp, p);
         let _ = fs::remove_file(tmp);
