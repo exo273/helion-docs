@@ -18,7 +18,7 @@ pub const LANGUAGES: [(&str, &str); 14] = [
 ];
 
 fn path() -> PathBuf {
-    glib::user_config_dir().join("meridian-docs/language")
+    glib::user_config_dir().join("helion-docs/language")
 }
 type Catalog = HashMap<String, String>;
 fn catalog(code: &str) -> Catalog {
@@ -65,10 +65,7 @@ impl Ui {
         );
         drop.update_property(&[gtk::accessible::Property::Label(tr("Idioma"))]);
         body.append(&picker::languages(&drop));
-        let note = label(
-            "Reinicia Meridian Docs para aplicar el idioma.",
-            "dim-label",
-        );
+        let note = label("Reinicia Helion Docs para aplicar el idioma.", "dim-label");
         note.set_wrap(true);
         note.set_max_width_chars(40);
         body.append(&note);
