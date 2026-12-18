@@ -6,7 +6,7 @@ pub fn run() -> std::io::Result<()> {
     let dir = glib::home_dir().join(".local/bin");
     fs::create_dir_all(&dir)?;
     let tmp = dir.join(format!(".docs-{}", glib::uuid_string_random()));
-    let bin = dir.join("meridian-docs");
+    let bin = dir.join("helion-docs");
     fs::copy(std::env::current_exe()?, &tmp)?;
     fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))?;
     fs::rename(tmp, &bin)?;
@@ -19,7 +19,11 @@ pub fn run() -> std::io::Result<()> {
         fs::create_dir_all(&apps)?;
         fs::write(
             apps.join(format!("{ID}.svg")),
-            include_bytes!("../meridian-docs.svg"),
+            if name == "TahoeFino" {
+                include_bytes!("../helion-docs-sticker.svg").as_slice()
+            } else {
+                include_bytes!("../helion-docs.svg").as_slice()
+            },
         )?;
         if theme.join("index.theme").exists() {
             let _ = std::process::Command::new("gtk-update-icon-cache")
@@ -32,8 +36,8 @@ pub fn run() -> std::io::Result<()> {
     fs::create_dir_all(&apps)?;
     fs::write(
         apps.join(format!("{ID}.desktop")),
-        include_str!("../meridian-docs.desktop")
-            .replace("Exec=meridian-docs", &format!("Exec=\"{}\"", bin.display())),
+        include_str!("../helion-docs.desktop")
+            .replace("Exec=helion-docs", &format!("Exec=\"{}\"", bin.display())),
     )?;
     let _ = std::process::Command::new("update-desktop-database")
         .arg(apps)
@@ -45,6 +49,6 @@ pub fn run() -> std::io::Result<()> {
             include_bytes!("../Bienvenida.docx"),
         )?;
     }
-    println!("Meridian Docs instalado en {}", bin.display());
+    println!("Helion Docs instalado en {}", bin.display());
     Ok(())
 }
