@@ -2,6 +2,7 @@ mod access;
 mod context;
 mod format_bar;
 mod i18n;
+mod legacy;
 mod picker;
 mod shortcuts;
 use i18n::tr;
@@ -38,11 +39,11 @@ use std::{
     rc::Rc,
     time::Duration,
 };
-const ID: &str = "io.github.exo273.MeridianDocs";
+const ID: &str = "io.github.exo273.HelionDocs";
 const GAP: f64 = 24.;
 thread_local! {static OPEN:RefCell<Vec<Rc<Ui>>>=const{RefCell::new(vec![])}}
 fn data() -> PathBuf {
-    glib::user_data_dir().join("meridian-docs")
+    glib::user_data_dir().join("helion-docs")
 }
 struct Ui {
     palette: format_bar::Palette,
@@ -118,7 +119,7 @@ fn bar_scroll(b: &Row) -> ScrolledWindow {
 impl Ui {
     fn error(&self, msg: &str) {
         gtk::AlertDialog::builder()
-            .message("Meridian Docs")
+            .message("Helion Docs")
             .detail(tr(msg))
             .build()
             .show(Some(&self.win))
@@ -406,7 +407,7 @@ fn build_with_backup(
 ) -> Rc<Ui> {
     let win = ApplicationWindow::builder()
         .application(app)
-        .title("Meridian Docs")
+        .title("Helion Docs")
         .default_width(1290)
         .default_height(880)
         .icon_name(ID)
@@ -483,7 +484,7 @@ fn build_with_backup(
         gtk::Image::from_icon_name(ID)
     } else {
         gtk::Image::from_gicon(&gio::BytesIcon::new(&glib::Bytes::from_static(
-            include_bytes!("../meridian-docs.svg"),
+            include_bytes!("../helion-docs-sticker.svg"),
         )))
     };
     logo.set_pixel_size(30);
@@ -570,6 +571,7 @@ fn build_with_backup(
     u
 }
 fn main() {
+    legacy::connect();
     if std::env::args_os().nth(1).is_some_and(|a| a == "--install") {
         if let Err(e) = install::run() {
             eprintln!("{e}");
@@ -578,7 +580,7 @@ fn main() {
         return;
     }
     if std::env::args_os().nth(1).is_some_and(|a| a == "--version") {
-        println!("Meridian Docs {}", env!("CARGO_PKG_VERSION"));
+        println!("Helion Docs {}", env!("CARGO_PKG_VERSION"));
         return;
     }
     let app = adw::Application::builder()
