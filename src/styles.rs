@@ -395,7 +395,7 @@ impl Ui {
                 .collect::<Vec<_>>();
             styles.sort_by_key(|(id, _)| match id.as_str() {
                 "Normal" => 0,
-                "MeridianHeadings" => 1,
+                "HelionHeadings" | "MeridianHeadings" => 1,
                 "Heading1" | "Heading2" | "Heading3" => 2,
                 v if v.starts_with("Heading") => 4,
                 _ => 3,
@@ -466,8 +466,8 @@ impl Ui {
         });
         let map = self.e.borrow().now.doc.styles.clone();
         let new = id.is_none();
-        let id = id
-            .unwrap_or_else(|| format!("Meridian{}", glib::uuid_string_random().replace('-', "")));
+        let id =
+            id.unwrap_or_else(|| format!("Helion{}", glib::uuid_string_random().replace('-', "")));
         let def = map.get(&id).cloned().unwrap_or_else(|| Style {
             character,
             parent: if character {
