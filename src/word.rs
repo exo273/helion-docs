@@ -98,7 +98,7 @@ fn drawing(i: usize, im: &Image, flow: crate::objects::Flow, width: f64, height:
     let (sw, sh) = im.fit(width, height, flow);
     let alt = esc(&im.alt);
     let [l, t, r, b] = im.crop;
-    let meta=im.source.as_ref().map(|s|format!(r#" xmlns:md="urn:meridian:docs:object" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="md" md:source="{}""#,esc(&serde_json::to_string(s).unwrap()))).unwrap_or_default();
+    let meta=im.source.as_ref().map(|s|format!(r#" xmlns:md="urn:helion:docs:object" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="md" md:source="{}""#,esc(&serde_json::to_string(s).unwrap()))).unwrap_or_default();
     let (open, wrap, end) = if flow == Flow::Inline {
         ("<wp:inline>".into(), "", "inline")
     } else {
@@ -284,7 +284,7 @@ pub fn encode(d: &Doc) -> Result<Vec<u8>> {
     let mut links = String::new();
     tracked::write(d, &mut z, &mut links, &mut types)?;
     let mut body = format!(
-        r#"<w:document {NS} xmlns:md="urn:meridian:docs:references" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="md"><w:body>"#
+        r#"<w:document {NS} xmlns:md="urn:helion:docs:references" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="md"><w:body>"#
     );
     for (final_note, tag) in [(false, "footnote"), (true, "endnote")] {
         let mut entries = String::new();
@@ -432,7 +432,7 @@ pub fn encode(d: &Doc) -> Result<Vec<u8>> {
                 table_first = i;
                 let look = esc(&serde_json::to_string(&row.look).map_err(msg)?);
                 body += &format!(
-                    r#"<w:tbl xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:md="urn:meridian:docs:table" mc:Ignorable="md" md:look="{look}"><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>"#
+                    r#"<w:tbl xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:md="urn:helion:docs:table" mc:Ignorable="md" md:look="{look}"><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>"#
                 );
                 for border in ["top", "left", "bottom", "right", "insideH", "insideV"] {
                     let kind = if row.look.border.is_some() {
@@ -498,7 +498,7 @@ pub fn encode(d: &Doc) -> Result<Vec<u8>> {
                 body += "</w:tbl>";
                 if ends {
                     body += &format!(
-                        r#"<w:p><w:pPr><w:pStyle w:val="MeridianSectionBreak"/>{}</w:pPr></w:p>"#,
+                        r#"<w:p><w:pPr><w:pStyle w:val="HelionSectionBreak"/>{}</w:pPr></w:p>"#,
                         sections[section_id]
                     );
                 }
@@ -1173,7 +1173,10 @@ fn decode(file: impl Read + std::io::Seek) -> Result<Doc> {
         let table = node.has_tag_name("tr");
         let pr = child(node, "pPr");
         if pr.is_some_and(|v| {
-            val(v, "pStyle") == "MeridianSectionBreak" && child(v, "sectPr").is_some()
+            matches!(
+                val(v, "pStyle"),
+                "HelionSectionBreak" | "MeridianSectionBreak"
+            ) && child(v, "sectPr").is_some()
         }) && !node.descendants().any(|v| v.has_tag_name("r"))
         {
             new_section = true;
