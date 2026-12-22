@@ -231,7 +231,7 @@ fn mixed_sections() {
     s.style(1);
     s.replace("Atlas de papel");
     s.enter(false);
-    s.replace("MERIDIAN DOCS    /    0.3\n\nCarta · Portada sin numeración");
+    s.replace("HELION DOCS    /    0.3\n\nCarta · Portada sin numeración");
     s.split_section(false);
     let sec = s.section_mut();
     sec.paper = Paper::default();
@@ -241,7 +241,7 @@ fn mixed_sections() {
     sec.normal.footer = "Composición de página".into();
     sec.even = Some(Band {
         header: "ESTUDIO    /    PARES".into(),
-        footer: "Meridian Docs".into(),
+        footer: "Helion Docs".into(),
         number: true,
     });
     s.style(1);
@@ -443,9 +443,9 @@ fn template_contract() {
         doc: Rc::new(templates::example(2)),
         ..Default::default()
     };
-    let mut all = s.doc.styles["MeridianHeadings"].clone();
+    let mut all = s.doc.styles["HelionHeadings"].clone();
     all.ink = Some(0x155975);
-    s.define("MeridianHeadings", all);
+    s.define("HelionHeadings", all);
     let mut title = s.doc.styles["Heading2"].clone();
     title.size = Some(19.);
     s.define("Heading2", title);
@@ -875,7 +875,7 @@ fn long_references() {
     use refs::{Field, uid};
     let mut s = State::default();
     s.doc().initial.normal.number = true;
-    s.doc().initial.normal.header = "MERIDIAN   /   CUADERNO DE CAMPO".into();
+    s.doc().initial.normal.header = "HELION   /   CUADERNO DE CAMPO".into();
     s.doc().initial.normal.footer = "Edición de prueba   ·   Seguimiento de aves".into();
     s.replace("Cuaderno de campo");
     s.style(1);
@@ -923,7 +923,7 @@ fn long_references() {
         }
         if i == 49 {
             s.insert_field(Field::Cite(
-                "Meridian. Guía de registro en terreno. Material de ejemplo.".into(),
+                "Helion. Guía de registro en terreno. Material de ejemplo.".into(),
                 uid(),
             ));
         }
@@ -975,7 +975,7 @@ fn long_references() {
     assert!(s.doc.text.contains("pág. 51"));
     assert!(s.doc.text.contains("observación.[2]"));
     assert!(s.doc.text.contains("Regreso\t51"));
-    assert!(s.doc.text.contains("[1]   Meridian."));
+    assert!(s.doc.text.contains("[1]   Helion."));
     let v = roundtrip(&s.doc);
     assert_eq!(v.text, s.doc.text);
     assert_eq!(v.targets().len(), s.doc.targets().len());
