@@ -15,7 +15,7 @@ fn main() {
         .unwrap()
         .trim_end_matches('"')
         .to_owned();
-    let name = format!("Meridian-Docs-{version}-Linux-x86_64");
+    let name = format!("Helion-Docs-{version}-Linux-x86_64");
     assert_eq!(env::consts::ARCH, "x86_64");
     let out = PathBuf::from("dist");
     fs::create_dir_all(&out).unwrap();
@@ -82,7 +82,7 @@ fn main() {
             "rustc",
             "--locked",
             "--bin",
-            "meridian-docs",
+            "helion-docs",
             "--",
             "-C",
             "opt-level=2",
@@ -95,15 +95,15 @@ fn main() {
     let target = env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| "target".into());
-    let native = root.join("MeridianDocs");
+    let native = root.join("HelionDocs");
     fs::create_dir(&native).unwrap();
     fs::copy(
-        target.join("debug/meridian-docs"),
-        native.join("meridian-docs"),
+        target.join("debug/helion-docs"),
+        native.join("helion-docs"),
     )
     .unwrap();
-    run(Command::new(native.join("meridian-docs")).arg("--version"));
-    tool("desktop-file-validate", &["meridian-docs.desktop"]);
+    run(Command::new(native.join("helion-docs")).arg("--version"));
+    tool("desktop-file-validate", &["helion-docs.desktop"]);
     for path in fs::read_dir(".").unwrap().flatten() {
         if path.file_type().unwrap().is_file()
             && matches!(
@@ -117,7 +117,7 @@ fn main() {
     run(Command::new("cp")
         .args(["-R", "src", "tools", "fixtures", "locales"])
         .arg(&native));
-    let id = "io.github.exo273.MeridianDocs";
+    let id = "io.github.exo273.HelionDocs";
     let fp = |args: &[&str]| run(Command::new("flatpak").current_dir(&root).args(args));
     fp(&[
         "build-init",
@@ -128,20 +128,20 @@ fn main() {
         "51",
     ]);
     for (src, dst, mode) in [
-        ("meridian-docs", "bin/meridian-docs".into(), "755"),
+        ("helion-docs", "bin/helion-docs".into(), "755"),
         (
-            "meridian-docs.svg",
+            "helion-docs.svg",
             format!("share/icons/hicolor/scalable/apps/{id}.svg"),
             "644",
         ),
         (
-            "meridian-docs.desktop",
+            "helion-docs.desktop",
             format!("share/applications/{id}.desktop"),
             "644",
         ),
         (
             "Bienvenida.docx",
-            "share/meridian-docs/Bienvenida.docx".into(),
+            "share/helion-docs/Bienvenida.docx".into(),
             "644",
         ),
     ] {
@@ -154,12 +154,12 @@ fn main() {
         "build",
         "--runtime",
         "app",
-        "/app/bin/meridian-docs",
+        "/app/bin/helion-docs",
         "--version",
     ]);
     fp(&[
         "build-finish",
-        "--command=meridian-docs",
+        "--command=helion-docs",
         "--share=ipc",
         "--socket=wayland",
         "--socket=fallback-x11",
@@ -172,7 +172,7 @@ fn main() {
     fp(&["build-bundle", "repo", &bundle, id, "stable"]);
     run(Command::new("tar")
         .current_dir(&root)
-        .args(["-czf", &tar, "MeridianDocs"]));
+        .args(["-czf", &tar, "HelionDocs"]));
     let hashes = Command::new("sha256sum")
         .current_dir(&root)
         .args([&tar, &bundle])
@@ -183,6 +183,6 @@ fn main() {
         fs::rename(root.join(file), out.join(file)).unwrap();
     }
     fs::write(out.join(format!("{name}.sha256")), hashes.stdout).unwrap();
-    fs::rename(native.join("meridian-docs"), out.join("meridian-docs")).unwrap();
+    fs::rename(native.join("helion-docs"), out.join("helion-docs")).unwrap();
     fs::remove_dir_all(stage).unwrap();
 }
