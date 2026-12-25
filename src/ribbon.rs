@@ -95,7 +95,6 @@ impl Ui {
                     "Numeración",
                     "|",
                     "Estilos",
-                    "Buscar",
                 ],
             ),
             (
@@ -202,7 +201,6 @@ impl Ui {
                     "Autor",
                     "Versiones",
                     "|",
-                    "Buscar",
                     "Ortografía",
                     "Pegar sin formato",
                     "Recuento",
@@ -288,7 +286,6 @@ impl Ui {
                         let icon = match key {
                             "Limpiar formato" => "edit-clear-all-symbolic",
                             "Enlace" => "insert-link-symbolic",
-                            "Buscar" => "system-search-symbolic",
                             "Pegar" => "edit-paste-symbolic",
                             "Copiar" => "edit-copy-symbolic",
                             "Cortar" => "edit-cut-symbolic",
