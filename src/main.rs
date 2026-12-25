@@ -257,21 +257,24 @@ impl Ui {
             .set_content_width((b.width() * k + 2. * GAP).ceil() as i32);
         self.area
             .set_content_height(b.origin(b.len(), k).ceil() as i32);
-        self.title.set_text(&format!(
-            "{}{}",
-            if e.dirty() || self.recovered.get() {
-                "●  "
-            } else {
-                ""
-            },
-            self.path
-                .borrow()
-                .as_ref()
-                .or(self.original.as_ref())
-                .and_then(|p| p.file_name())
-                .and_then(|n| n.to_str())
-                .unwrap_or(tr("Sin título"))
-        ));
+        let path = self.path.borrow();
+        let name = path
+            .as_ref()
+            .or(self.original.as_ref())
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .unwrap_or(tr("Sin título"));
+        let dirty = if e.dirty() || self.recovered.get() {
+            "•  "
+        } else {
+            ""
+        };
+        let caption = format!("{dirty}{name}   ·   Helion Docs");
+        if self.title.text().as_str() != caption {
+            self.title.set_text(&caption);
+            self.win.set_title(Some(&format!("{name} — Helion Docs")));
+        }
+        drop(path);
         self.status.set_text(&format!(
             "{} {} {} {}    ·    {} {}    ·    {} {}    ·    {}",
             tr("Página"),
@@ -490,7 +493,9 @@ fn build_with_backup(
     logo.set_pixel_size(30);
     bar.pack_start(&logo);
     u.title.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-    u.title.set_max_width_chars(44);
+    u.title.set_max_width_chars(40);
+    u.title
+        .set_tooltip_text(Some(concat!("Helion Docs ", env!("CARGO_PKG_VERSION"))));
     bar.set_title_widget(Some(&u.title));
     for (key, ic) in [
         ("Nuevo", "document-new-symbolic"),
