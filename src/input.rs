@@ -382,7 +382,9 @@ impl Ui {
                 return Proceed;
             };
             if gtk::prelude::GtkWindowExt::focus(&u.win).is_some_and(|v| {
-                v.ancestor(gtk::Popover::static_type()).is_some() || v.is::<gtk::Text>()
+                v.ancestor(gtk::Popover::static_type()).is_some()
+                    || v.is::<gtk::Text>()
+                    || v.is::<gtk::TextView>()
             }) {
                 return Proceed;
             }
