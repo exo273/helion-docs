@@ -4,7 +4,7 @@ Partimos de la [versión 0.1.0](https://github.com/exo273/meridian-docs/commit/a
 
 [Atajos y alcance de RC3](ATAJOS.md)
 
-**Versión actual · 1.0.0-rc.3.** [Resultados de la RC1](VALIDACION.md). Falta el intercambio directo en Microsoft Word de escritorio antes de declarar la 1.0 estable.
+**Versión actual · 1.0.0-rc.4.** [Resultados de la RC1](VALIDACION.md). Falta el intercambio directo en Microsoft Word de escritorio antes de declarar la 1.0 estable.
 
 ## 0.1.0 · Base disponible
 

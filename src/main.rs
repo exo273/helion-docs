@@ -143,33 +143,66 @@ impl Ui {
         self.e.borrow_mut().go(i, extend);
         self.sync(false)
     }
-    fn paint(&self, c: &gtk::cairo::Context, w: i32) {
+    fn paint(
+        &self,
+        snapshot: &gtk::Snapshot,
+        w: i32,
+        pages: &mut std::collections::HashMap<usize, gtk::gsk::RenderNode>,
+    ) {
+        use gtk::graphene::Rect;
         let e = self.e.borrow();
         let b = &e.book;
         let k = self.scale();
-        let (_, top, _, bottom) = c.clip_extents().unwrap_or((0., 0., w as f64, 2000.));
+        // GTK snapshots the entire drawing area. Keep only the viewport plus a margin.
+        let adj = self.scroll.vadjustment();
+        let margin = adj.page_size() * 0.5 + 32.;
+        let top = (adj.value() - margin).max(0.);
+        let bottom = adj.value() + adj.page_size() + margin;
+        let range = b.at_y(top, k)..=b.at_y(bottom, k);
+        pages.retain(|n, _| range.contains(n));
         let sel = e.now.selection();
         let cursor =
             (self.blink.get() && self.area.has_focus() && sel.is_empty()).then_some(e.now.pos);
-        for n in b.at_y(top, k)..b.len() {
+        for n in range {
             let width = b.paper(n).w * k;
             let h = b.paper(n).h * k;
             let x = ((w as f64 - width) / 2.).max(GAP);
             let y = b.origin(n, k);
-            if y > bottom {
-                break;
+            let pad = 12. * k + 8.;
+            let bounds = Rect::new(
+                (x - pad) as f32,
+                (y - pad) as f32,
+                (width + 2. * pad) as f32,
+                (h + 2. * pad) as f32,
+            );
+            let node = pages.entry(n).or_insert_with(|| {
+                let page = gtk::Snapshot::new();
+                {
+                    let c = &page.append_cairo(&bounds);
+                    for a in 1..=5 {
+                        let a = a as f64;
+                        c.set_source_rgba(0., 0., 0., 0.035);
+                        c.rectangle(x - a, y - a + 2., width + 2. * a, h + 2. * a);
+                        let _ = c.fill();
+                    }
+                    let _ = c.save();
+                    c.translate(x, y);
+                    c.scale(k, k);
+                    b.paint(c, &e.now.doc, n, 0..0, None);
+                    b.revision_marks(c, &e.now.doc.review, n);
+                    b.guides(c, &e.now.doc, n, self.ruler.get(), self.marks.get());
+                    let _ = c.restore();
+                }
+                page.to_node().unwrap()
+            });
+            snapshot.append_node(&*node);
+            if sel.is_empty() && cursor.is_none_or(|pos| b.lines[b.index(pos)].page != n) {
+                continue;
             }
-            for a in 1..=5 {
-                let a = a as f64;
-                c.set_source_rgba(0., 0., 0., 0.035);
-                c.rectangle(x - a, y - a + 2., width + 2. * a, h + 2. * a);
-                let _ = c.fill();
-            }
-            let _ = c.save();
+            let c = &snapshot.append_cairo(&bounds);
             c.translate(x, y);
             c.scale(k, k);
-            b.paint(c, &e.now.doc, n, sel.clone(), cursor);
-            b.revision_marks(c, &e.now.doc.review, n);
+            b.overlay(c, n, sel.clone(), cursor);
             for f in b
                 .frames(n)
                 .filter(|f| sel.start == f.at && sel.end == f.at + 3)
@@ -186,9 +219,11 @@ impl Ui {
                     let _ = c.stroke();
                 }
             }
-            b.guides(c, &e.now.doc, n, self.ruler.get(), self.marks.get());
-            let _ = c.restore();
         }
+        if self.object_guide.get().is_none() && self.table_guide.get().is_none() {
+            return;
+        }
+        let c = &snapshot.append_cairo(&Rect::new(0., top as f32, w as f32, (bottom - top) as f32));
         if let Some((x, y, w, h)) = self.object_guide.get() {
             c.set_source_rgba(0.12, 0.44, 0.98, 0.75);
             c.rectangle(x, y, w, h);
@@ -209,6 +244,9 @@ impl Ui {
         let e = self.e.borrow();
         let b = &e.book;
         let page = e.page();
+        if changed {
+            self.area.invalidate_pages();
+        }
         self.area.sync_text(&e);
         let k = self.scale();
         let d = &e.now.doc;
@@ -510,12 +548,7 @@ fn build_with_backup(
             u.sync(false)
         }
     });
-    let weak = Rc::downgrade(&u);
-    u.area.set_draw_func(move |_, c, w, _| {
-        if let Some(u) = weak.upgrade() {
-            u.paint(c, w)
-        }
-    });
+    u.area.bind_view(&u);
     u.input();
     u.protect();
     u.sync(true);

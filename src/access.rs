@@ -15,6 +15,9 @@ mod imp {
     use super::*;
     #[derive(Default)]
     pub struct Canvas {
+        pub(super) ui: RefCell<std::rc::Weak<Ui>>,
+        pub(super) pages: RefCell<std::collections::HashMap<usize, gtk::gsk::RenderNode>>,
+        pub(super) geometry: Cell<(i32, f64, bool, bool)>,
         pub doc: RefCell<Rc<Doc>>,
         pub cursor: Cell<u32>,
         pub anchor: Cell<u32>,
@@ -32,7 +35,19 @@ mod imp {
         }
     }
     impl ObjectImpl for Canvas {}
-    impl WidgetImpl for Canvas {}
+    impl WidgetImpl for Canvas {
+        fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            if let Some(u) = self.ui.borrow().upgrade() {
+                let w = self.obj().width();
+                let key = (w, u.scale(), u.ruler.get(), u.marks.get());
+                let mut pages = self.pages.borrow_mut();
+                if self.geometry.replace(key) != key {
+                    pages.clear();
+                }
+                u.paint(snapshot, w, &mut pages);
+            }
+        }
+    }
     impl DrawingAreaImpl for Canvas {}
     impl AccessibleTextImpl for Canvas {
         fn contents(&self, start: u32, end: u32) -> Option<glib::Bytes> {
@@ -113,6 +128,26 @@ glib::wrapper! {
     @implements gtk::Accessible,gtk::AccessibleText,gtk::Buildable,gtk::ConstraintTarget;
 }
 impl Canvas {
+    pub(super) fn bind_view(&self, u: &Rc<Ui>) {
+        self.imp().ui.replace(Rc::downgrade(u));
+        let adj = u.scroll.vadjustment();
+        let area = self.downgrade();
+        adj.connect_value_changed(move |_| {
+            if let Some(a) = area.upgrade() {
+                a.queue_draw();
+            }
+        });
+        let area = self.downgrade();
+        adj.connect_changed(move |_| {
+            if let Some(a) = area.upgrade() {
+                a.queue_draw();
+            }
+        });
+    }
+    pub(super) fn invalidate_pages(&self) {
+        self.imp().pages.borrow_mut().clear();
+    }
+
     pub fn sync_text(&self, e: &Editor) {
         use gtk::AccessibleTextContentChange::{Insert, Remove};
         use gtk::accessible::Property;
