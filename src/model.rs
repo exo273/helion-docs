@@ -191,6 +191,7 @@ pub struct Span {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Doc {
+    pub review: crate::revisions::Review,
     pub styles: crate::styles::Styles,
     pub images: std::collections::BTreeMap<usize, Image>,
     pub language: String,
@@ -203,6 +204,7 @@ pub struct Doc {
 impl Default for Doc {
     fn default() -> Self {
         Self {
+            review: Default::default(),
             styles: crate::styles::defaults(),
             images: Default::default(),
             language: "es-ES".into(),
@@ -307,6 +309,7 @@ impl Doc {
         self.spans = out
     }
     pub fn replace(&mut self, r: Range<usize>, text: &str, font: &Font) {
+        self.review.shift(r.clone(), text.len());
         let p = self.index(r.start);
         let q = self.index(r.end);
         let mut next = self.paras[p].clone();

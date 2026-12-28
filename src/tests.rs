@@ -1052,3 +1052,162 @@ fn atomic_note_edits() {
     s.refresh_fields();
     assert_eq!(s.doc.text, "A[1] texto normal");
 }
+
+#[test]
+fn shared_review() {
+    use revisions::*;
+    let ana = By {
+        author: "Ana Soto".into(),
+        date: "2026-04-14T10:00:00Z".into(),
+    };
+    let luis = By {
+        author: "Luis Vera".into(),
+        date: "2026-04-14T11:20:00Z".into(),
+    };
+    let mut s = State::default();
+    s.style(1);
+    s.replace("Plan de publicación");
+    s.enter(false);
+    s.replace("El equipo enviará el borrador el martes. La edición final se publicará en mayo.");
+    let start = s.doc.text.find("el borrador").unwrap();
+    s.doc().review.comments.push(Thread {
+        range: start..start + "el borrador".len(),
+        posts: vec![Post {
+            by: ana.clone(),
+            text: "¿Incluimos también las ilustraciones?".into(),
+        }],
+        resolved: false,
+    });
+    s.doc().review.track = true;
+    let at = s.doc.text.find("martes").unwrap();
+    s.go(at, false);
+    s.go(at + 6, true);
+    s.replace("jueves");
+    for change in &mut s.doc().review.changes {
+        change.by = ana.clone()
+    }
+    let at = s.doc.text.find("mayo").unwrap() + 4;
+    s.go(at, false);
+    s.replace(" de 2027");
+    s.doc().review.changes.last_mut().unwrap().by = luis.clone();
+    let original = roundtrip(&s.doc);
+    assert!(original.review.track);
+    assert_eq!(original.review.changes.len(), 3);
+    assert_eq!(original.review.comments, s.doc.review.comments);
+    s.doc = Rc::new(original);
+    s.doc().review.comments[0].posts.push(Post {
+        by: luis.clone(),
+        text: "Sí. El equipo de diseño ya las entregó.".into(),
+    });
+    s.doc().review.comments[0].resolved = true;
+    s.resolve_edit(Some(2), true);
+    let d = roundtrip(&s.doc);
+    assert_eq!(d.review.comments, s.doc.review.comments);
+    assert_eq!(d.review.changes.len(), 2);
+    assert_eq!(d.review.changes[0].removed, "martes");
+    assert_eq!(d.review.changes[1].by, ana);
+    assert_eq!(&d.text[d.review.comments[0].range.clone()], "el borrador");
+    let mut old = d.clone();
+    old.decide_all(false, false);
+    assert!(old.text.contains("martes."));
+    assert!(old.text.ends_with("mayo de 2027."));
+    let mut final_doc = d.clone();
+    final_doc.decide_all(true, false);
+    assert!(final_doc.text.contains("jueves."));
+    assert!(final_doc.review.changes.is_empty());
+    let mut markup = d.clone();
+    markup.decide_all(false, true);
+    assert!(markup.text.contains("martesjueves"));
+    if let Ok(dir) = std::env::var("DOCS_FIXTURES") {
+        let path = Path::new(&dir).join("Revision.docx");
+        fs::write(&path, word::encode(&d).unwrap()).unwrap();
+        fs::write(path.with_extension("pdf"), Book::new(&d).pdf(&d).unwrap()).unwrap();
+    }
+}
+#[test]
+fn review_anchors() {
+    use revisions::*;
+    let mut e = Editor::new(Doc::default());
+    e.change(false, |s| {
+        s.replace("Árbol y río");
+        s.doc().review.comments.push(Thread {
+            range: 9..13,
+            posts: vec![Post {
+                by: By::now(),
+                text: "Agua".into(),
+            }],
+            resolved: false,
+        });
+        s.doc().review.track = true;
+        s.go(0, false);
+        s.replace("Un ");
+        s.replace("gran ");
+    });
+    assert_eq!(e.now.doc.review.changes.len(), 1);
+    let d = roundtrip(&e.now.doc);
+    assert_eq!(&d.text[d.review.comments[0].range.clone()], "río");
+    e.change(false, |s| s.resolve_edit(None, false));
+    assert_eq!(e.now.doc.text, "Árbol y río");
+    e.history(false);
+    assert_eq!(e.now.doc.text, "Un gran Árbol y río");
+    e.change(false, |s| s.generated("toc", "Índice"));
+    let d = roundtrip(&e.now.doc);
+    assert_eq!(&d.text[d.review.comments[0].range.clone()], "río");
+    assert_eq!(&d.text[d.review.changes[0].range.clone()], "Un gran ");
+}
+#[test]
+fn review_edits() {
+    let mut s = State::default();
+    s.replace("abcde");
+    s.doc().review.track = true;
+    for i in (1..4).rev() {
+        s.go(i, false);
+        s.go(i + 1, true);
+        s.replace("")
+    }
+    assert_eq!(s.doc.text, "ae");
+    s.resolve_edit(None, false);
+    assert_eq!(s.doc.text, "abcde");
+    s.go(1, false);
+    s.replace("xx");
+    s.go(1, true);
+    s.replace("");
+    assert!(s.doc.review.changes.is_empty());
+}
+
+#[test]
+#[ignore = "set WRITER_REVIEW to a Writer round trip of Revision.docx"]
+fn writer_review() {
+    let d = word::open(Path::new(&std::env::var("WRITER_REVIEW").unwrap())).unwrap();
+    assert_eq!(d.review.comments.len(), 1);
+    let t = &d.review.comments[0];
+    assert!(t.resolved);
+    assert_eq!(t.posts.len(), 2);
+    assert_eq!(t.posts[0].by.author, "Ana Soto");
+    assert_eq!(t.posts[1].by.author, "Luis Vera");
+    assert_eq!(&d.text[t.range.clone()], "el borrador");
+    assert_eq!(d.review.changes.len(), 2);
+    assert_eq!(d.review.changes[0].removed, "martes");
+    assert_eq!(&d.text[d.review.changes[1].range.clone()], "jueves");
+    assert!(d.text.contains("mayo de 2027."));
+    let mut original = roundtrip(&d);
+    original.decide_all(false, false);
+    assert!(original.text.contains("el martes."));
+    assert!(original.text.contains("mayo de 2027."));
+}
+
+#[test]
+fn overlapping_review_deletions() {
+    let mut s = State::default();
+    s.replace("árbol");
+    s.doc().review.track = true;
+    s.go(2, false);
+    s.go(3, true);
+    s.replace("");
+    s.go(0, false);
+    s.go(5, true);
+    s.replace("otro");
+    let mut d = roundtrip(&s.doc);
+    d.decide_all(false, false);
+    assert_eq!(d.text, "árbol");
+}

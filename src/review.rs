@@ -70,6 +70,14 @@ fn replace_hits(s: &mut State, hits: &[Range<usize>], v: &str) {
     // Entry fields are single-line. Rebuild the runs once, preserving paragraphs
     // and shifting the anchors of unmodified pictures along with their text.
     let Some(first) = hits.first() else { return };
+    if s.doc.review.track || !s.doc.review.empty() {
+        for r in hits.iter().rev() {
+            let f = s.doc.font(r.start);
+            s.doc().revised_replace(r.clone(), v, &f)
+        }
+        s.go(first.start, false);
+        return;
+    }
     let old = &s.doc;
     let mut out = Doc {
         styles: old.styles.clone(),

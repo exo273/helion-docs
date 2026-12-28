@@ -2,7 +2,7 @@
 
 [Hoja de ruta y pruebas por versión](ROADMAP.md) · [Compatibilidad con Word](#compatibilidad-con-word)
 
-Procesador de textos local para Linux. La versión 0.7.0 incorpora navegación por títulos, índices, referencias cruzadas, notas y bibliografía. Usa la cinta compacta, las miniaturas y los temas de Meridian Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
+Procesador de textos local para Linux. La versión 0.8.0 incorpora comentarios, control de cambios e historial local. Usa la cinta compacta, las miniaturas y los temas de Meridian Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
 
 ![Documento de ejemplo en Meridian Docs](editor.png)
 
@@ -25,6 +25,20 @@ Abre **Archivo → Bienvenida** para experimentar con una copia de la [guía edi
 | Ejecutivo | 184,15 × 266,7 |
 
 Cuando un párrafo llega al margen inferior, continúa en la siguiente página. El cambio de zoom conserva los saltos. Pulsa **Ctrl+Intro** para iniciar un párrafo en otra página o **Mayús+Intro** para saltar de línea. Las miniaturas permiten desplazarse entre hojas.
+
+## Revisión compartida en 0.8.0
+
+Prueba el [DOCX de dos revisores](Revision.docx) y compara el resultado con el [PDF final](Revision.pdf). La ampliación del año ya se aceptó. El cambio de martes a jueves sigue pendiente como una eliminación y una inserción.
+
+1. En **Revisar → Autor**, comprueba qué nombre se incluirá en el archivo. Por defecto se usa el nombre de la cuenta local.
+2. Selecciona texto y pulsa **Ctrl + Mayús + M**. En **Comentarios** puedes editar, responder, resolver y reabrir el hilo.
+3. Activa **Control de cambios** con **Ctrl + Mayús + E**. El editor subraya las inserciones en verde y marca el punto de las eliminaciones en rojo.
+4. Abre **Comparar vistas** para leer el original, las marcas o el resultado final. En **Cambios** puedes ir al texto y aceptar o rechazar cada marca por separado o todas juntas. Desactivar el seguimiento conserva las marcas pendientes.
+5. Guarda el DOCX para intercambiar las revisiones. El PDF muestra la versión final sin marcas.
+
+El seguimiento cubre inserciones y eliminaciones de texto ordinario. Los cambios de formato, saltos de párrafo, campos, objetos y estructura de tablas quedan fuera del seguimiento. Conserva una copia del original si necesitas revertir esas operaciones.
+
+**Revisar → Versiones** permite guardar una instantánea del documento y abrir versiones anteriores en ventanas independientes. Al sobrescribir el mismo DOCX se conserva automáticamente una copia local del archivo anterior. El historial está asociado a la ruta del archivo y puede contener texto eliminado. Para conservar una versión recuperada, usa **Guardar como** con otro nombre.
 
 ## Documentos largos en 0.7.0
 
@@ -119,7 +133,7 @@ El formato editable es DOCX. Al abrir un archivo existente, el primer guardado s
 
 Si otra ventana tiene el destino abierto, Docs pide otro nombre. Si la copia cambia en disco, permite abrir la versión externa en otra ventana o guardar aparte. Al abrir y al exportar una copia, Docs avisa de los elementos detectados que podrían perderse. La detección es parcial.
 
-El lector admite un subconjunto de WordprocessingML. Se admiten secciones continuas y de página siguiente, encabezados y pies de texto y numeración decimal al pie. Las columnas desiguales, los saltos de página par o impar, los tabuladores no alineados a la izquierda y los encabezados con objetos pueden simplificarse. La impresión en papel mixto depende del controlador y las bandejas disponibles. Las tablas admiten anchos proporcionales, alturas mínimas y uniones horizontales. Las combinaciones verticales, tablas anidadas y estilos externos complejos pueden simplificarse. Se admiten varias imágenes en línea por párrafo e hipervínculos de texto. Los anclajes absolutos y contornos complejos, estilos avanzados, numeraciones romanas, alfabéticas o personalizadas, campos avanzados, notas con formato complejo, comentarios y revisiones pueden simplificarse o perderse. Comprueba el contenido antes de compartirlo. Para conservar la composición visible usa **Exportar PDF**. Word puede ajustar líneas y páginas de otro modo, especialmente cuando sustituye fuentes.
+El lector admite un subconjunto de WordprocessingML. Se admiten secciones continuas y de página siguiente, encabezados y pies de texto y numeración decimal al pie. Las columnas desiguales, los saltos de página par o impar, los tabuladores no alineados a la izquierda y los encabezados con objetos pueden simplificarse. La impresión en papel mixto depende del controlador y las bandejas disponibles. Las tablas admiten anchos proporcionales, alturas mínimas y uniones horizontales. Las combinaciones verticales, tablas anidadas y estilos externos complejos pueden simplificarse. Se admiten varias imágenes en línea por párrafo e hipervínculos de texto. Los anclajes absolutos y contornos complejos, estilos avanzados, numeraciones romanas, alfabéticas o personalizadas, campos avanzados, notas con formato complejo y revisiones estructurales pueden simplificarse o perderse. Comprueba el contenido antes de compartirlo. Para conservar la composición visible usa **Exportar PDF**. Word puede ajustar líneas y páginas de otro modo, especialmente cuando sustituye fuentes.
 
 Se ha comprobado el intercambio con LibreOffice Writer. Falta la verificación directa en Microsoft Word de escritorio. LibreOffice no se necesita para ejecutar la aplicación.
 
@@ -127,7 +141,7 @@ Se ha comprobado el intercambio con LibreOffice Writer. Falta la verificación d
 
 En Linux x86-64 con las bibliotecas de GTK4, libadwaita y Hunspell, descomprime el paquete nativo y ejecuta `./meridian-docs --install` en la carpeta MeridianDocs. Instala el ejecutable en `~/.local/bin` y registra el lanzador en el directorio de aplicaciones del usuario. El instalador utiliza el icono azul del conjunto Meridian.
 
-El paquete Flatpak necesita GNOME Platform 51. Instálalo con `flatpak install --user ./Meridian-Docs-0.7.0-Linux-x86_64.flatpak`. Su identificador es `io.github.exo273.MeridianDocs`.
+El paquete Flatpak necesita GNOME Platform 51. Instálalo con `flatpak install --user ./Meridian-Docs-0.8.0-Linux-x86_64.flatpak`. Su identificador es `io.github.exo273.MeridianDocs`.
 
 ## Compilación y pruebas
 

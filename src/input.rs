@@ -119,6 +119,8 @@ impl Ui {
         let k = k.to_lower();
         if ctrl {
             let cmd = match k {
+                K::m if shift => "Comentar",
+                K::e if shift => "Control de cambios",
                 K::n => "Nuevo",
                 K::o => "Abrir",
                 K::s if shift => "Guardar como",

@@ -82,7 +82,7 @@ impl State {
             // Preserve a manually edited line when the index is regenerated.
             d.paras[before].role.clear();
         }
-        d.replace(r, s, &f);
+        d.revised_replace(r, s, &f);
         if let Some(p) = original {
             let last = d.index(end);
             d.paras[last] = p;

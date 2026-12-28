@@ -8,6 +8,7 @@ mod objects;
 mod paste;
 mod refs;
 mod review;
+mod revisions;
 mod ribbon;
 mod sample;
 mod shapes;
@@ -150,6 +151,7 @@ impl Ui {
             c.translate(x, y);
             c.scale(k, k);
             b.paint(c, &e.now.doc, n, sel.clone(), cursor);
+            b.revision_marks(c, &e.now.doc.review, n);
             for f in b
                 .frames(n)
                 .filter(|f| sel.start == f.at && sel.end == f.at + 3)
@@ -221,6 +223,20 @@ impl Ui {
             d.words(),
             b.paper(page).name()
         ));
+        if d.review.track || !d.review.empty() {
+            let n = d.review.comments.iter().filter(|t| !t.resolved).count();
+            self.status.set_text(&format!(
+                "{}    ·    {}{} cambios · {} abiertos",
+                self.status.text(),
+                if d.review.track {
+                    "● Seguimiento activo · "
+                } else {
+                    ""
+                },
+                d.review.changes.len(),
+                n
+            ))
+        }
         self.zoom_btn
             .set_label(&format!("{:.0} %", self.zoom.value()));
         self.blink.set(true);

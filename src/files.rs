@@ -231,7 +231,13 @@ impl Ui {
                     word::encode(&e.now.doc)
                 }
             }
-            .and_then(|b| checked_write(&path, &b, expected.as_deref()));
+            .and_then(|b| {
+                if same && !pdf {
+                    save_versioned(&path, &b, expected.as_deref())
+                } else {
+                    checked_write(&path, &b, expected.as_deref())
+                }
+            });
             if let Err(e) = result {
                 u.error(&e);
                 return;
@@ -368,6 +374,16 @@ fn stamp(p: &Path) -> Option<String> {
         .ok()?
         .etag()
         .map(|x| x.to_string())
+}
+fn save_versioned(p: &Path, b: &[u8], expected: Option<&str>) -> Result<Option<String>> {
+    if expected.is_none() || stamp(p).as_deref() != expected {
+        return Err("El archivo cambió en disco.".into());
+    }
+    let old = fs::read(p).map_err(|e| e.to_string())?;
+    if old != b {
+        crate::revisions::snapshot(p, &old)?;
+    }
+    checked_write(p, b, expected)
 }
 pub(crate) fn checked_write(p: &Path, b: &[u8], expected: Option<&str>) -> Result<Option<String>> {
     if expected.is_none() {
@@ -673,5 +689,55 @@ fn gtk_recovery() {
     for _ in 0..80 {
         ctx.iteration(false);
     }
+    u.go(0, false);
+    u.change(false, |s| {
+        s.doc().review.track = true;
+        s.replace("Edición ");
+        s.doc().review.comments.push(crate::revisions::Thread {
+            range: 0..8,
+            posts: vec![crate::revisions::Post {
+                by: crate::revisions::By::now(),
+                text: "Revisar".into(),
+            }],
+            resolved: false,
+        });
+    });
+    for cmd in [
+        "Comentarios",
+        "Cambios",
+        "Comparar vistas",
+        "Autor",
+        "Comentar",
+    ] {
+        u.command(cmd)
+    }
+    for _ in 0..100 {
+        ctx.iteration(false);
+    }
     u.clear_draft();
+}
+
+#[test]
+fn version_roundtrip() {
+    let path = std::env::temp_dir().join(format!("{}.docx", glib::uuid_string_random()));
+    let mut s = State::default();
+    s.replace("Antes");
+    let original = word::encode(&s.doc).unwrap();
+    let tag = checked_write(&path, &original, None).unwrap();
+    s.replace(" y después");
+    let next = word::encode(&s.doc).unwrap();
+    save_versioned(&path, &next, tag.as_deref()).unwrap();
+    let dir = crate::revisions::version_dir(&path);
+    let list = fs::read_dir(&dir)
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .collect::<Vec<_>>();
+    assert_eq!(list.len(), 1);
+    assert_eq!(word::open(&list[0]).unwrap().text, "Antes");
+    assert_eq!(fs::read(&path).unwrap(), next);
+    assert!(save_versioned(&path, &original, Some("stale")).is_err());
+    assert_eq!(fs::read(&path).unwrap(), next);
+    fs::remove_file(path).unwrap();
+    fs::remove_file(&list[0]).unwrap();
+    fs::remove_dir(dir).unwrap();
 }
