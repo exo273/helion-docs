@@ -2,7 +2,7 @@
 
 Partimos de la [versión 0.1.0](https://github.com/exo273/meridian-docs/commit/a7bdb81bf2ecfd038700931f73f5d90540917d73). Las versiones siguientes son propuestas. Cada casilla describe un resultado que se pueda verificar. Al completarla, enlazar la prueba o el documento de ejemplo correspondiente.
 
-**Versión actual · 0.2.0.** Incluye las tareas de 0.1.1 y 0.2 en una sola entrega. El siguiente bloque previsto es 0.3.
+**Versión actual · 0.3.0.** El siguiente bloque previsto es 0.4, estilos, listas y plantillas.
 
 ## 0.1.0 · Base disponible
 
@@ -36,10 +36,12 @@ Partimos de la [versión 0.1.0](https://github.com/exo273/meridian-docs/commit/a
 
 ## 0.3 · Secciones y composición de página
 
-- [ ] Admitir saltos de sección continuos y de página siguiente. Conservar papel, orientación y márgenes por sección al abrir, editar, imprimir y exportar.
-- [ ] Personalizar encabezados, pies y numeración por sección, con primera página distinta, pares e impares y reinicio de numeración.
-- [ ] Añadir regla, tabuladores, sangría francesa, espacio antes y después, columnas y marcas de formato visibles.
-- [ ] Controlar líneas viudas y huérfanas, mantener párrafos juntos y evitar que un título quede solo al pie de página.
+- [x] Admitir saltos de sección continuos y de página siguiente. Conservar papel, orientación y márgenes por sección al abrir, editar, imprimir y exportar.
+- [x] Personalizar encabezados, pies y numeración por sección, con primera página distinta, pares e impares y reinicio de numeración.
+- [x] Añadir regla, tabuladores, sangría francesa, espacio antes y después, columnas y marcas de formato visibles.
+- [x] Controlar líneas viudas y huérfanas, mantener párrafos juntos y evitar que un título quede solo al pie de página.
+
+[Ejemplo DOCX](Secciones.docx) · [PDF de referencia](Secciones.pdf) · [Pruebas de secciones y paginación](src/tests.rs)
 
 **Prueba de salida.** Crear una portada Carta sin número, dos páginas A4 numeradas y un anexo Legal horizontal. Medir cada hoja del PDF y comprobar las secciones del DOCX al reabrirlo.
 

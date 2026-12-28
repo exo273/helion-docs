@@ -8,12 +8,11 @@ impl Ui {
         let e = self.e.borrow();
         let b = &e.book;
         let k = self.scale();
-        let step = GAP + b.paper.h * k;
-        let n = (y / step) as usize;
+        let n = b.at_y(y, k);
         b.hit(
             n,
-            (x - self.left(b.paper.w)) / k,
-            (y - GAP - n as f64 * step) / k,
+            (x - self.left(b.paper(n).w)) / k,
+            (y - b.origin(n, k)) / k,
         )
     }
     pub fn clipboard(self: &Rc<Self>, cmd: &str) {

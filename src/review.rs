@@ -72,10 +72,7 @@ fn replace_hits(s: &mut State, hits: &[Range<usize>], v: &str) {
     let old = &s.doc;
     let mut out = Doc {
         paras: old.paras.clone(),
-        paper: old.paper.clone(),
-        header: old.header.clone(),
-        footer: old.footer.clone(),
-        number: old.number,
+        initial: old.initial.clone(),
         language: old.language.clone(),
         warnings: old.warnings.clone(),
         ..Default::default()

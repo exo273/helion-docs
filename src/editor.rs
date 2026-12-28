@@ -8,6 +8,28 @@ pub struct State {
     pub pending: Option<Font>,
 }
 impl State {
+    pub fn section(&self) -> &Section {
+        self.doc.section(self.doc.index(self.pos))
+    }
+    pub fn section_mut(&mut self) -> &mut Section {
+        let i = self.doc.section_index(self.doc.index(self.pos));
+        let d = self.doc();
+        d.paras[i].section.as_deref_mut().unwrap_or(&mut d.initial)
+    }
+    pub fn split_section(&mut self, continuous: bool) {
+        self.go(self.selection().start, false);
+        let mut sec = self.section().clone();
+        sec.continuous = continuous;
+        sec.restart = None;
+        let start = self.selection().start;
+        if start == 0 || self.doc.paragraph(start).start != start {
+            self.enter(true);
+        }
+        let i = self.doc.index(self.pos);
+        let p = &mut self.doc().paras[i];
+        p.page = false;
+        p.section = Some(Box::new(sec));
+    }
     pub fn selection(&self) -> Range<usize> {
         self.anchor.min(self.pos)..self.anchor.max(self.pos)
     }
@@ -50,7 +72,11 @@ impl State {
         let b = src.index(r.end);
         for (i, p) in src.paras[a..=b].iter().enumerate() {
             if i > 0 || whole {
-                d.paras[base + i] = p.clone()
+                let section = d.paras[base + i].section.take();
+                d.paras[base + i] = p.clone();
+                if i == 0 {
+                    d.paras[base + i].section = section;
+                }
             }
         }
         self.pending = None;
@@ -113,6 +139,7 @@ impl State {
         }
         self.paras(|p| {
             p.level = level;
+            p.keep_next = level > 0;
             p.font = f.clone();
             p.before = if level == 0 { 0. } else { 8. };
             p.after = 8.
@@ -138,7 +165,10 @@ impl State {
         let a = self.doc.index(start);
         let n = text.matches('\n').count() + 1;
         for p in &mut self.doc().paras[a..a + n] {
-            *p = Para::default();
+            *p = Para {
+                section: p.section.take(),
+                ..Default::default()
+            };
             edit(p)
         }
         self.go(start, false)

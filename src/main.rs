@@ -48,6 +48,8 @@ struct Ui {
     recovered: Cell<bool>,
     stamp: RefCell<Option<String>>,
     column: Cell<Option<f64>>,
+    ruler: Cell<bool>,
+    marks: Cell<bool>,
     rev: Cell<u64>,
     blink: Cell<bool>,
     im: gtk::IMMulticontext,
@@ -114,15 +116,15 @@ impl Ui {
         let e = self.e.borrow();
         let b = &e.book;
         let k = self.scale();
-        let width = b.paper.w * k;
-        let h = b.paper.h * k;
-        let x = ((w as f64 - width) / 2.).max(GAP);
         let (_, top, _, bottom) = c.clip_extents().unwrap_or((0., 0., w as f64, 2000.));
         let sel = e.now.selection();
         let cursor =
             (self.blink.get() && self.area.has_focus() && sel.is_empty()).then_some(e.now.pos);
-        for n in (top / (h + GAP)) as usize..b.len() {
-            let y = GAP + n as f64 * (h + GAP);
+        for n in b.at_y(top, k)..b.len() {
+            let width = b.paper(n).w * k;
+            let h = b.paper(n).h * k;
+            let x = ((w as f64 - width) / 2.).max(GAP);
+            let y = b.origin(n, k);
             if y > bottom {
                 break;
             }
@@ -136,6 +138,7 @@ impl Ui {
             c.translate(x, y);
             c.scale(k, k);
             b.paint(c, &e.now.doc, n, sel.clone(), cursor);
+            b.guides(c, &e.now.doc, n, self.ruler.get(), self.marks.get());
             let _ = c.restore();
         }
     }
@@ -146,9 +149,9 @@ impl Ui {
         let k = self.scale();
         let d = &e.now.doc;
         self.area
-            .set_content_width((b.paper.w * k + 2. * GAP).ceil() as i32);
+            .set_content_width((b.width() * k + 2. * GAP).ceil() as i32);
         self.area
-            .set_content_height(((b.paper.h * k + GAP) * b.len() as f64 + GAP).ceil() as i32);
+            .set_content_height(b.origin(b.len(), k).ceil() as i32);
         self.title.set_text(&format!(
             "{}{}    ·    Meridian Docs",
             if e.dirty() || self.recovered.get() {
@@ -165,11 +168,15 @@ impl Ui {
                 .unwrap_or("Sin título")
         ));
         self.status.set_text(&format!(
-            "Página {} de {}    ·    {} palabras    ·    {}",
+            "Página {} de {}    ·    Sección {}    ·    {} palabras    ·    {}",
             page + 1,
             b.len(),
+            1 + d.paras[..=d.index(e.now.pos)]
+                .iter()
+                .filter(|p| p.section.is_some())
+                .count(),
             d.words(),
-            d.paper.name()
+            b.paper(page).name()
         ));
         self.zoom_btn
             .set_label(&format!("{:.0} %", self.zoom.value()));
@@ -187,7 +194,7 @@ impl Ui {
                     if let Some(u) = w.upgrade() {
                         let e = u.e.borrow();
                         if n < e.book.len() {
-                            let k = width as f64 / e.book.paper.w;
+                            let k = width as f64 / e.book.paper(n).w;
                             c.scale(k, k);
                             e.book.paint(c, &e.now.doc, n, 0..0, None)
                         }
@@ -197,8 +204,8 @@ impl Ui {
                     let pos = u.e.borrow().book.start(n);
                     u.area.grab_focus();
                     u.go(pos, false);
-                    let step = u.e.borrow().book.paper.h * u.scale() + GAP;
-                    u.scroll.vadjustment().set_value(n as f64 * step)
+                    let step = u.e.borrow().book.origin(n, u.scale()) - GAP;
+                    u.scroll.vadjustment().set_value(step)
                 });
                 let r = Row::new(Vertical, 4);
                 r.append(&a);
@@ -216,7 +223,7 @@ impl Ui {
                 row.remove_css_class("active")
             }
             let a = row.first_child().unwrap().first_child().unwrap();
-            a.set_size_request(132, (132. * b.paper.h / b.paper.w).round() as i32);
+            a.set_size_request(132, (132. * b.paper(n).h / b.paper(n).w).round() as i32);
             if changed {
                 a.queue_draw()
             }
@@ -227,8 +234,8 @@ impl Ui {
         }
         self.update_format(&e);
         let line = &b.lines[b.index(e.now.pos)];
-        let x = self.left(b.paper.w) + line.cx(e.now.pos) * k;
-        let y = GAP + page as f64 * (b.paper.h * k + GAP) + line.y * k;
+        let x = self.left(b.paper(page).w) + line.cx(e.now.pos) * k;
+        let y = b.origin(page, k) + line.y * k;
         self.im.set_cursor_location(&gdk::Rectangle::new(
             x as i32,
             y as i32,
@@ -310,6 +317,8 @@ fn build_with_backup(
         recovered: Cell::new(draft.is_some()),
         stamp: Default::default(),
         column: Cell::new(None),
+        ruler: Cell::new(false),
+        marks: Cell::new(false),
         original: source,
         backup: draft.unwrap_or_else(|| {
             data()

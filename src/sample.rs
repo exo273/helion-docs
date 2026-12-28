@@ -1,10 +1,10 @@
 use crate::{editor::State, model::*};
 pub fn example() -> Doc {
     let mut s = State::default();
-    s.doc().header =
+    s.doc().initial.normal.header =
         "MERIDIAN     /     DOCUMENTOS                                    GUÍA DE INICIO".into();
-    s.doc().footer = "Meridian Docs     ·     Edición local".into();
-    s.doc().number = true;
+    s.doc().initial.normal.footer = "Meridian Docs     ·     Edición local".into();
+    s.doc().initial.normal.number = true;
     let mut line = |t: &str, level: u8, page: bool, list: u8, table: bool| {
         if !s.doc.text.is_empty() {
             s.enter(page)

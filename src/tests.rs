@@ -12,9 +12,9 @@ fn page_break_roundtrip() {
     let d = sample::example();
     let v = roundtrip(&d);
     assert_eq!(v.text, d.text);
-    assert_eq!(v.header, d.header);
-    assert_eq!(v.footer, d.footer);
-    assert!(v.number);
+    assert_eq!(v.initial.normal.header, d.initial.normal.header);
+    assert_eq!(v.initial.normal.footer, d.initial.normal.footer);
+    assert!(v.initial.normal.number);
     assert_eq!(Book::new(&v).len(), 2);
     assert_eq!(v.paras.iter().filter(|p| p.table).count(), 5);
     assert_eq!(v.paras.iter().filter(|p| p.list == 2).count(), 3);
@@ -27,14 +27,14 @@ fn native_layout_and_word_units() {
     for (name, w, h) in PAPERS {
         for land in [true, false] {
             let mut d = sample::example();
-            d.paper.w = pt(if land { *h } else { *w });
-            d.paper.h = pt(if land { *w } else { *h });
-            d.paper.margins = [25., 30., 40., 55.];
+            d.initial.paper.w = pt(if land { *h } else { *w });
+            d.initial.paper.h = pt(if land { *w } else { *h });
+            d.initial.paper.margins = [25., 30., 40., 55.];
             let v = roundtrip(&d);
-            assert_eq!(v.paper.name(), *name);
-            assert_eq!(v.paper.margins, d.paper.margins);
-            assert!((d.paper.w - v.paper.w).abs() < 0.03);
-            assert!((d.paper.h - v.paper.h).abs() < 0.03);
+            assert_eq!(v.initial.paper.name(), *name);
+            assert_eq!(v.initial.paper.margins, d.initial.paper.margins);
+            assert!((d.initial.paper.w - v.initial.paper.w).abs() < 0.03);
+            assert!((d.initial.paper.h - v.initial.paper.h).abs() < 0.03);
             let b = Book::new(&v);
             assert!(b.len() >= 2);
             assert!(b.pdf(&v).unwrap().starts_with(b"%PDF"));
@@ -57,12 +57,12 @@ fn auto_pages_and_reflow() {
     let b = Book::new(&d);
     assert!(b.len() > 3);
     for line in &b.lines {
-        assert!(line.y >= 72. && line.y + line.h <= d.paper.h - 72.01 + 0.02)
+        assert!(line.y >= 72. && line.y + line.h <= d.initial.paper.h - 72.01 + 0.02)
     }
     for i in 0..b.len() {
         assert_eq!(b.lines[b.index(b.start(i))].page, i)
     }
-    d.paper.margins = [30.; 4];
+    d.initial.paper.margins = [30.; 4];
     assert!(Book::new(&d).len() < b.len());
 }
 #[test]
@@ -138,7 +138,11 @@ fn oversized_row_continues() {
     let b = Book::new(&s.doc);
     assert!(b.len() > 1);
     assert!(b.lines.windows(2).all(|v| v[0].start <= v[1].start));
-    assert!(b.lines.iter().all(|l| l.y + l.h <= b.paper.h - 72. + 0.01));
+    assert!(
+        b.lines
+            .iter()
+            .all(|l| l.y + l.h <= b.paper(0).h - 72. + 0.01)
+    );
 }
 #[test]
 fn rich_clipboard() {
@@ -212,4 +216,202 @@ fn preferred_column() {
     let x = b.lines[0].cx(6);
     assert_eq!(b.vertical(&d, 1, x), 10);
     assert_eq!(b.vertical(&d, 2, x), 17);
+}
+
+#[test]
+fn mixed_sections() {
+    let mut s = State::default();
+    s.section_mut().paper = Paper {
+        w: 612.,
+        h: 792.,
+        ..Default::default()
+    };
+    s.section_mut().first = Some(Band::default());
+    s.section_mut().normal.number = true;
+    s.style(1);
+    s.replace("Atlas de papel");
+    s.enter(false);
+    s.replace("MERIDIAN DOCS    /    0.3\n\nCarta · Portada sin numeración");
+    s.split_section(false);
+    let sec = s.section_mut();
+    sec.paper = Paper::default();
+    sec.restart = Some(1);
+    sec.first = None;
+    sec.normal.header = "ESTUDIO    /    IMPARES".into();
+    sec.normal.footer = "Composición de página".into();
+    sec.even = Some(Band {
+        header: "ESTUDIO    /    PARES".into(),
+        footer: "Meridian Docs".into(),
+        number: true,
+    });
+    s.style(1);
+    s.replace("01   La página");
+    s.enter(false);
+    s.replace("Esta sección utiliza papel A4. La numeración vuelve a empezar en uno.");
+    s.enter(true);
+    s.style(1);
+    s.replace("02   Encabezados");
+    s.enter(false);
+    s.replace("Las páginas pares tienen un encabezado y un pie propios.");
+    s.split_section(false);
+    let sec = s.section_mut();
+    sec.paper = Paper {
+        w: 1008.,
+        h: 612.,
+        margins: [54., 48., 54., 48.],
+    };
+    sec.normal.header = "ANEXO    /    LEGAL HORIZONTAL".into();
+    sec.even = None;
+    s.style(1);
+    s.replace("Anexo    /    Medidas de papel");
+    s.enter(false);
+    s.paras(|p| {
+        p.tabs = vec![144., 288.];
+        p.together = true;
+    });
+    s.replace("Formato\tAncho\tAlto\nCarta\t215,9 mm\t279,4 mm\nA4\t210 mm\t297 mm\nLegal horizontal\t355,6 mm\t215,9 mm");
+    let d = roundtrip(&s.doc);
+    assert_eq!(s.doc.text, d.text);
+    assert_eq!(d.paras.iter().filter(|p| p.section.is_some()).count(), 2);
+    assert!(d.initial.first.is_some());
+    assert_eq!(d.paras.last().unwrap().tabs, [144., 288.]);
+    let b = Book::new(&d);
+    assert_eq!(b.len(), 4);
+    for (i, name) in ["Carta · Letter", "A4", "A4", "Legal"]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(b.paper(i).name(), name);
+        assert_eq!(b.at_y(b.origin(i, 1.4) + 4., 1.4), i);
+    }
+    assert_eq!(b.paper(3).w, 1008.);
+    assert_eq!(b.paper(3).margins, [54., 48., 54., 48.]);
+    if let Ok(dir) = std::env::var("DOCS_FIXTURES") {
+        let p = Path::new(&dir).join("Secciones");
+        fs::write(p.with_extension("pdf"), b.pdf(&d).unwrap()).unwrap();
+        fs::write(p.with_extension("docx"), word::encode(&d).unwrap()).unwrap();
+    }
+}
+#[test]
+fn continuous_columns() {
+    let mut s = State::default();
+    s.replace("Inicio");
+    s.split_section(true);
+    s.section_mut().columns = 2;
+    s.paras(|p| {
+        p.first = -12.;
+        p.indent = 12.;
+        p.before = 3.;
+        p.after = 4.;
+        p.widow = false;
+    });
+    s.replace(&"columna\n".repeat(45));
+    let d = roundtrip(&s.doc);
+    assert!(d.paras[1].section.as_ref().unwrap().continuous);
+    assert_eq!(d.paras[1].first, -12.);
+    assert!(!d.paras[1].widow);
+    let b = Book::new(&d);
+    assert_eq!(b.len(), 1);
+    assert!(b.lines.last().unwrap().x > 300.);
+    assert!(b.lines[1..].iter().all(|l| l.y > b.lines[0].y));
+}
+#[test]
+fn keep_heading_and_next() {
+    let mut s = State::default();
+    s.section_mut().paper = Paper {
+        w: 300.,
+        h: 180.,
+        margins: [20.; 4],
+    };
+    s.replace("a\nb\nc\nd");
+    s.enter(false);
+    s.style(1);
+    s.replace("Título");
+    s.enter(false);
+    s.replace("Texto");
+    let b = Book::new(&s.doc);
+    assert_eq!(b.lines[4].page, 1);
+    assert_eq!(b.lines[4].page, b.lines[5].page);
+}
+#[test]
+fn widow_control_and_paragraph_integrity() {
+    let mut s = State::default();
+    s.replace("a\u{2028}b\u{2028}c\u{2028}d\u{2028}e");
+    let h = Book::new(&s.doc).lines[0].h;
+    s.section_mut().paper = Paper {
+        w: 350.,
+        h: 100. + 4.5 * h,
+        margins: [50.; 4],
+    };
+    let b = Book::new(&s.doc);
+    assert_eq!(
+        b.lines.iter().map(|l| l.page).collect::<Vec<_>>(),
+        [0, 0, 0, 1, 1]
+    );
+    s.paras(|p| p.widow = false);
+    assert_eq!(Book::new(&s.doc).lines[3].page, 0);
+    let mut p = State::default();
+    p.section_mut().paper = s.section().paper.clone();
+    p.replace("a\nb\nc\u{2028}d\u{2028}e");
+    p.paras(|v| v.together = true);
+    let b = Book::new(&roundtrip(&p.doc));
+    assert_eq!(b.lines[2].page, 1);
+    assert_eq!(b.lines[4].page, 1);
+}
+#[test]
+fn split_preserves_selected_text_and_undo() {
+    let mut e = Editor::new(Doc::default());
+    e.change(false, |s| s.replace("uno dos"));
+    e.go(4, false);
+    e.go(7, true);
+    e.change(false, |s| {
+        s.split_section(false);
+        s.section_mut().paper.w = 612.;
+    });
+    assert_eq!(e.now.doc.text, "uno \ndos");
+    assert_eq!(e.book.len(), 2);
+    e.history(false);
+    assert_eq!(e.now.doc.text, "uno dos");
+    assert_eq!(e.book.len(), 1);
+}
+#[test]
+fn heading_returns_to_body() {
+    let mut s = State::default();
+    s.style(1);
+    s.replace("Título");
+    s.enter(false);
+    s.replace("Cuerpo");
+    assert_eq!(s.font().size, 12.);
+}
+#[test]
+fn section_after_table() {
+    let mut s = State::default();
+    s.replace("Uno\tDos");
+    s.paras(|p| p.table = true);
+    s.split_section(false);
+    s.replace("Anexo");
+    let d = roundtrip(&s.doc);
+    assert_eq!(d.text, s.doc.text);
+    assert!(d.paras[1].section.is_some());
+    assert_eq!(Book::new(&d).len(), 2);
+}
+#[test]
+#[ignore = "set WRITER_SECTIONS to a Writer round trip of Secciones.docx"]
+fn writer_sections() {
+    let d = word::open(Path::new(&std::env::var("WRITER_SECTIONS").unwrap())).unwrap();
+    let b = Book::new(&d);
+    assert_eq!(b.len(), 4);
+    assert_eq!(b.paper(0).name(), "Carta · Letter");
+    assert_eq!(b.paper(1).name(), "A4");
+    assert_eq!(b.paper(3).name(), "Legal");
+    assert!(b.paper(3).w > b.paper(3).h);
+    assert_eq!(
+        d.paras
+            .iter()
+            .filter_map(|p| p.section.as_ref())
+            .next()
+            .unwrap()
+            .restart,
+        Some(1)
+    );
 }
