@@ -67,9 +67,24 @@ fn font(f: &Font, base: &Font) -> String {
         ink: (f.ink != base.ink).then_some(f.ink),
         bold: (f.bold != base.bold).then_some(f.bold),
         italic: (f.italic != base.italic).then_some(f.italic),
-        underline: (f.underline != base.underline).then_some(f.underline),
+        underline: (f.underline != base.underline
+            && !(f.underline && (f.double_line || f.words_only)))
+            .then_some(f.underline),
         ..Default::default()
     });
+    if f.underline && f.double_line {
+        xml += r#"<w:u w:val="double"/>"#
+    } else if f.underline && f.words_only {
+        xml += r#"<w:u w:val="words"/>"#
+    }
+    if f.script > 0 {
+        xml += r#"<w:vertAlign w:val="superscript"/>"#
+    } else if f.script < 0 {
+        xml += r#"<w:vertAlign w:val="subscript"/>"#
+    }
+    if f.small_caps {
+        xml += "<w:smallCaps/>"
+    }
     if f.strike {
         xml += "<w:strike/>";
     }
@@ -196,7 +211,7 @@ fn paragraph(
             .chain(std::iter::once((a.end, None)))
         {
             if at > start {
-                let text = esc(&d.text[start..at])
+                let text = esc(&d.text[start..at].replace('\x0b', "\t"))
                     .replace('\t', "</w:t><w:tab/><w:t xml:space=\"preserve\">")
                     .replace('\u{2028}', "</w:t><w:br/><w:t xml:space=\"preserve\">");
                 let source = if ink.is_some() {
@@ -626,10 +641,22 @@ fn readfont(f: &mut Font, n: Node) {
         ("i", &mut f.italic),
         ("u", &mut f.underline),
         ("strike", &mut f.strike),
+        ("smallCaps", &mut f.small_caps),
     ] {
         if child(n, k).is_some() {
             *v = on(val(n, k))
         }
+    }
+    if child(n, "u").is_some() {
+        f.double_line = val(n, "u") == "double";
+        f.words_only = val(n, "u") == "words";
+    }
+    if child(n, "vertAlign").is_some() {
+        f.script = match val(n, "vertAlign") {
+            "superscript" => 1,
+            "subscript" => -1,
+            _ => 0,
+        };
     }
     if let Ok(sz) = val(n, "sz").parse::<u16>() {
         f.size = (sz as f64 / 2.).clamp(4., 180.)
@@ -1307,7 +1334,7 @@ fn decode(file: impl Read + std::io::Seek) -> Result<Doc> {
                     }
                     "noBreakHyphen" => d.append("\u{2011}", &f),
                     "softHyphen" => d.append("\u{ad}", &f),
-                    "tab" => d.append(if table { " " } else { "\t" }, &f),
+                    "tab" => d.append(if table { "\x0b" } else { "\t" }, &f),
                     "br" if att(x, "type") == "page" => {
                         d.append("\n", &f);
                         let mut next = p.clone();
@@ -1481,4 +1508,37 @@ fn stop_loss_before_save() {
     let mut d = Doc::default();
     d.replace(0..0, "Contenido\u{1}no válido", &Font::default());
     assert!(checked_docx(&d).unwrap_err().contains("canceló"));
+}
+
+#[test]
+fn keyboard_formats_docx() {
+    for script in [-1, 1] {
+        let mut doc = Doc::default();
+        let f = Font {
+            script,
+            small_caps: true,
+            underline: true,
+            double_line: script > 0,
+            words_only: script < 0,
+            ..Default::default()
+        };
+        doc.append("Hidrógeno dos", &f);
+        let back = decode(std::io::Cursor::new(checked_docx(&doc).unwrap())).unwrap();
+        let got = back.font(1);
+        assert_eq!(got.script, script);
+        assert!(got.small_caps && got.underline);
+        assert_eq!(got.double_line, f.double_line);
+        assert_eq!(got.words_only, f.words_only);
+    }
+}
+
+#[test]
+fn tab_inside_cell() {
+    let mut s = crate::State::default();
+    s.insert_table("A\x0bB\tC\nD\tE");
+    let d = decode(std::io::Cursor::new(checked_docx(&s.doc).unwrap())).unwrap();
+    assert!(d.text.starts_with("A\x0bB\tC"));
+    s.move_paragraphs(true);
+    assert_eq!(crate::table::Grid::at(&s.doc, 0).unwrap().rows.len(), 2);
+    assert!(s.doc.text.starts_with("D\tE\nA\x0bB"));
 }

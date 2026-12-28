@@ -243,6 +243,19 @@ impl Editor {
         self.redo.clear();
         self.last = typing.then(Instant::now);
     }
+    pub fn previous_edit(&self, step: usize) -> Option<usize> {
+        let n = self.undo.len().min(4);
+        if n == 0 {
+            return None;
+        }
+        let mut pos = self.undo[self.undo.len() - 1 - step % n]
+            .pos
+            .min(self.now.doc.text.len());
+        while !self.now.doc.text.is_char_boundary(pos) {
+            pos -= 1
+        }
+        Some(pos)
+    }
     pub fn history(&mut self, redo: bool) {
         let (a, b) = if redo {
             (&mut self.redo, &mut self.undo)

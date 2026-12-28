@@ -36,7 +36,12 @@ fn typeset(
     ink: Option<u32>,
 ) -> Layout {
     let l = Layout::new(ctx);
-    l.set_text(&d.text[r.clone()]);
+    let text = &d.text[r.clone()];
+    if text.contains('\x0b') {
+        l.set_text(&text.replace('\x0b', "\t"))
+    } else {
+        l.set_text(text)
+    }
     l.set_width((w.max(10.) * S) as i32);
     l.set_wrap(p::WrapMode::WordChar);
     l.set_indent((para.first.clamp(-w * 0.5, w * 0.8) * S) as i32);
@@ -68,8 +73,31 @@ fn typeset(
             let (a, b, c) = rgb(n);
             add(p::AttrColor::new_background(a, b, c).into())
         }
+        if f.script != 0 {
+            add(p::AttrFloat::new_scale(0.7).into());
+            let rise = if f.script > 0 { 0.35 } else { -0.2 };
+            add(p::AttrInt::new_rise((rise * f.size * S) as i32).into());
+        }
+        if f.small_caps {
+            add(p::AttrInt::new_variant(p::Variant::SmallCaps).into())
+        }
         if f.underline {
-            add(p::AttrInt::new_underline(p::Underline::Single).into())
+            let line = if f.double_line {
+                p::Underline::Double
+            } else {
+                p::Underline::Single
+            };
+            if f.words_only {
+                for word in d.text[range.clone()].split_whitespace() {
+                    let start = word.as_ptr() as usize - d.text.as_ptr() as usize - r.start;
+                    let mut a: p::Attribute = p::AttrInt::new_underline(line).into();
+                    a.set_start_index(start as u32);
+                    a.set_end_index((start + word.len()) as u32);
+                    attrs.insert(a)
+                }
+            } else {
+                add(p::AttrInt::new_underline(line).into())
+            }
         }
         if f.strike {
             add(p::AttrInt::new_strikethrough(true).into())

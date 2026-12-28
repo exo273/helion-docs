@@ -2,7 +2,7 @@
 
 [Hoja de ruta y pruebas por versión](ROADMAP.md) · [Compatibilidad con Word](#compatibilidad-con-word)
 
-Procesador de textos local para Linux. La candidata 1.0.0-rc.2 incorpora verificación del DOCX antes de guardar y pruebas de intercambio reproducibles. Usa la cinta compacta, las miniaturas y los temas de Meridian Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
+Procesador de textos local para Linux. La candidata 1.0.0-rc.3 incorpora verificación del DOCX antes de guardar y pruebas de intercambio reproducibles. Usa la cinta compacta, las miniaturas y los temas de Meridian Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
 
 ## Selección visual
 
@@ -13,7 +13,7 @@ En **Insertar → Tabla**, mueve el puntero por la cuadrícula y haz clic para i
 
 ![Documento de ejemplo en Meridian Docs](editor.png)
 
-## Candidata 1.0.0-rc.2
+## Candidata 1.0.0-rc.3
 
 **Pendiente de validación en Word de escritorio.** Consulta los [resultados de compatibilidad y distribución](VALIDACION.md) antes de trabajar con archivos importantes. Conserva siempre los originales.
 
@@ -43,7 +43,7 @@ Cuando un párrafo llega al margen inferior, continúa en la siguiente página. 
 
 ## Rendimiento, teclado e idiomas en 0.9.0
 
-**Vista → Idioma de la interfaz** o **Ctrl + Mayús + L** abre el selector. Elige un idioma, pulsa **Aplicar** y reinicia Docs. La preferencia es independiente del idioma de corrección de cada documento. El español es el idioma inicial. También hay catálogos para inglés, francés, alemán, italiano, portugués, neerlandés, polaco, sueco, checo, rumano, griego, ucraniano y ruso. Cubren la cinta, la ayuda de atajos, el estado y los controles frecuentes. Algunos diálogos avanzados, mensajes y documentos de ejemplo siguen en español. Los catálogos incluyen traducciones automáticas con revisión parcial.
+**Vista → Idioma de la interfaz** o **Ctrl + Alt + Mayús + L** abre el selector. Elige un idioma, pulsa **Aplicar** y reinicia Docs. La preferencia es independiente del idioma de corrección de cada documento. El español es el idioma inicial. También hay catálogos para inglés, francés, alemán, italiano, portugués, neerlandés, polaco, sueco, checo, rumano, griego, ucraniano y ruso. Cubren la cinta, la ayuda de atajos, el estado y los controles frecuentes. Algunos diálogos avanzados, mensajes y documentos de ejemplo siguen en español. Los catálogos incluyen traducciones automáticas con revisión parcial.
 
 Pulsa **F6** para pasar del documento a la cinta. Usa las flechas entre pestañas, **Tab** para avanzar a los controles y **Esc** o **F6** para volver al documento. En una tabla, **Tab** y **Mayús + Tab** cambian de celda. **F1** permite buscar comandos en el idioma seleccionado.
 
@@ -56,7 +56,7 @@ La composición incremental reutiliza párrafos antes y después de una edición
 Prueba el [DOCX de dos revisores](Revision.docx) y compara el resultado con el [PDF final](Revision.pdf). La ampliación del año ya se aceptó. El cambio de martes a jueves sigue pendiente como una eliminación y una inserción.
 
 1. En **Revisar → Autor**, comprueba qué nombre se incluirá en el archivo. Por defecto se usa el nombre de la cuenta local.
-2. Selecciona texto y pulsa **Ctrl + Mayús + M**. En **Comentarios** puedes editar, responder, resolver y reabrir el hilo.
+2. Selecciona texto y pulsa **Ctrl + Alt + M**. En **Comentarios** puedes editar, responder, resolver y reabrir el hilo.
 3. Activa **Control de cambios** con **Ctrl + Mayús + E**. El editor subraya las inserciones en verde y marca el punto de las eliminaciones en rojo.
 4. Abre **Comparar vistas** para leer el original, las marcas o el resultado final. En **Cambios** puedes ir al texto y aceptar o rechazar cada marca por separado o todas juntas. Desactivar el seguimiento conserva las marcas pendientes.
 5. Guarda el DOCX para intercambiar las revisiones. El PDF muestra la versión final sin marcas.
@@ -138,11 +138,15 @@ Abre el [ejemplo de cuatro páginas](Secciones.docx) y compáralo con su [PDF](S
 
 ### Teclado
 
+[Guía de atajos de Docs](ATAJOS.md) · [Referencia oficial de Microsoft Word](https://support.microsoft.com/en-us/accessibility/word/keyboard-shortcuts-in-word)
+
+**F1** abre el buscador. **Mayús + F10**, la tecla de menú o el clic derecho muestran las acciones de la selección, el objeto o la tabla. En RC3, **Ctrl + Mayús + S** abre los estilos, **Ctrl + Mayús + L** activa las viñetas y **Ctrl + Mayús + M** reduce la sangría.
+
 | Acción | Teclas |
 | --- | --- |
 | Ayuda | F1 |
 | Nuevo, abrir, guardar | Ctrl+N, Ctrl+O, Ctrl+S |
-| Guardar como | F12 o Ctrl+Mayús+S |
+| Guardar como | F12 |
 | Buscar y reemplazar | Ctrl+F o Ctrl+H |
 | Seleccionar todo, copiar, cortar, pegar | Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V |
 | Deshacer y rehacer | Ctrl+Z, Ctrl+Y |
@@ -166,7 +170,7 @@ Se ha comprobado el intercambio con LibreOffice Writer. Falta la verificación d
 
 En Linux x86-64 con las bibliotecas de GTK4, libadwaita y Hunspell, descomprime el paquete nativo y ejecuta `./meridian-docs --install` en la carpeta MeridianDocs. Instala el ejecutable en `~/.local/bin` y registra el lanzador en el directorio de aplicaciones del usuario. El instalador utiliza el icono azul del conjunto Meridian.
 
-El paquete Flatpak necesita GNOME Platform 51. Instálalo con `flatpak install --user ./Meridian-Docs-1.0.0-rc.2-Linux-x86_64.flatpak`. Su identificador es `io.github.exo273.MeridianDocs`.
+El paquete Flatpak necesita GNOME Platform 51. Instálalo con `flatpak install --user ./Meridian-Docs-1.0.0-rc.3-Linux-x86_64.flatpak`. Su identificador es `io.github.exo273.MeridianDocs`.
 
 ## Compilación y pruebas
 

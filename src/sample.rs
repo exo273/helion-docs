@@ -72,7 +72,7 @@ pub fn example() -> Doc {
     for t in [
         "Busca palabras con Ctrl+F.",
         "Comprueba el encabezado y la numeración en Insertar.",
-        "Guarda una copia en Word con Ctrl+Mayús+S o exporta un PDF.",
+        "Guarda una copia en Word con F12 o exporta un PDF.",
     ] {
         line(t, 0, false, 2, false)
     }
