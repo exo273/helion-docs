@@ -2,7 +2,11 @@
 
 [Hoja de ruta y pruebas por versión](ROADMAP.md) · [Compatibilidad con Word](#compatibilidad-con-word)
 
-Procesador de textos local para Linux. La candidata 1.0.0-rc.4 incorpora verificación del DOCX antes de guardar y pruebas de intercambio reproducibles. Usa la cinta compacta, las miniaturas y los temas de Meridian Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
+Procesador de textos local para Linux. La candidata 1.0.0-rc.5 incorpora verificación del DOCX antes de guardar y pruebas de intercambio reproducibles. Usa la cinta compacta, las miniaturas y los temas de Meridian Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
+
+## Formato rápido
+
+En **Inicio**, usa las dos letras A junto al tamaño para aumentar o reducir la fuente. El marcador aplica el resaltado y la A con una línea de color cambia el texto. Pulsa el icono para repetir el último color de esa ventana o abre la flecha para elegir uno de los 32 tonos o **Personalizar**. El menú del marcador también permite **Quitar resaltado**.
 
 ## Selección visual
 

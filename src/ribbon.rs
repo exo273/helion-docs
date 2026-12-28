@@ -32,7 +32,6 @@ impl Ui {
                 "Cursiva" => f.italic,
                 "Subrayado" => f.underline,
                 "Tachado" => f.strike,
-                "Resaltado" => f.mark.is_some(),
                 "Viñetas" => p.list == 1,
                 "Numeración" => p.list == 2,
                 "Izquierda" => p.align == 0,
@@ -77,12 +76,16 @@ impl Ui {
                     "|",
                     "Fuente",
                     "Tamaño",
+                    "Aumentar fuente",
+                    "Reducir fuente",
                     "Negrita",
                     "Cursiva",
                     "Subrayado",
                     "Tachado",
-                    "Color",
                     "Resaltado",
+                    "Color",
+                    "Limpiar formato",
+                    "Enlace",
                     "|",
                     "Izquierda",
                     "Centrar",
@@ -278,7 +281,14 @@ impl Ui {
                             u.tools.append(&gtk::Separator::new(Vertical));
                             continue;
                         }
+                        if matches!(key, "Color" | "Resaltado") {
+                            u.tools.append(&format_bar::split(&u, key));
+                            continue;
+                        }
                         let icon = match key {
+                            "Limpiar formato" => "edit-clear-all-symbolic",
+                            "Enlace" => "insert-link-symbolic",
+                            "Buscar" => "system-search-symbolic",
                             "Pegar" => "edit-paste-symbolic",
                             "Copiar" => "edit-copy-symbolic",
                             "Cortar" => "edit-cut-symbolic",
@@ -295,6 +305,7 @@ impl Ui {
                             _ => "",
                         };
                         let b = u.action(key, icon);
+                        format_bar::decorate(&b, key);
                         u.tools.append(&b)
                     }
                     u.update_format(&u.e.borrow());
@@ -477,24 +488,19 @@ impl Ui {
             true
         })
     }
-    fn color(self: &Rc<Self>, highlight: bool) {
-        let u = self.clone();
-        glib::spawn_future_local(async move {
-            let chooser = gtk::ColorDialog::builder().with_alpha(false).build();
-            if let Ok(v) = chooser.choose_rgba_future(Some(&u.win), None).await {
-                let n = |v: f32| (v * 255.).round() as u32;
-                let c = n(v.red()) << 16 | n(v.green()) << 8 | n(v.blue());
-                u.change(false, |s| {
-                    s.format(|f| {
-                        if highlight {
-                            f.mark = Some(c)
-                        } else {
-                            f.ink = c
-                        }
-                    })
-                })
-            }
-        });
+    pub fn apply_paint(self: &Rc<Self>, key: &'static str, value: Option<u32>) {
+        if let Some(rgb) = value {
+            self.palette.paint(key).set(rgb);
+        }
+        self.change(false, |s| {
+            s.format(|f| {
+                if key == "Resaltado" {
+                    f.mark = value
+                } else if let Some(rgb) = value {
+                    f.ink = rgb
+                }
+            })
+        })
     }
     fn font(self: &Rc<Self>) {
         let u = self.clone();
@@ -581,7 +587,26 @@ impl Ui {
                 self.go(n, true)
             }
             "Fuente" => self.font(),
-            "Color" | "Resaltado" => self.color(key == "Resaltado"),
+            "+1 pt" | "−1 pt" | "Aumentar fuente" | "Reducir fuente" => self.change(false, |s| {
+                s.format(|f| {
+                    let sizes = [
+                        4., 5., 6., 7., 8., 9., 10., 11., 12., 14., 16., 18., 20., 22., 24., 26.,
+                        28., 36., 48., 72., 80., 90., 100., 110., 120., 130., 140., 150., 160.,
+                        170., 180.,
+                    ];
+                    f.size = match key {
+                        "+1 pt" => f.size + 1.,
+                        "−1 pt" => f.size - 1.,
+                        "Aumentar fuente" => {
+                            sizes.into_iter().find(|n| *n > f.size).unwrap_or(180.)
+                        }
+                        _ => sizes.into_iter().rev().find(|n| *n < f.size).unwrap_or(4.),
+                    }
+                    .clamp(4., 180.)
+                })
+            }),
+            "Color" => self.custom_paint("Color"),
+            "Resaltado" => self.custom_paint("Resaltado"),
             "Tamaño" => {
                 let (w, b) = self.dialog(key);
                 let size = spin(&b, "Puntos", self.e.borrow().now.font().size, 4., 180., 0.5);
