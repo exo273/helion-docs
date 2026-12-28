@@ -64,7 +64,7 @@ impl Ui {
                 .unwrap_or(0) as u32,
         );
         drop.update_property(&[gtk::accessible::Property::Label(tr("Idioma"))]);
-        body.append(&drop);
+        body.append(&picker::languages(&drop));
         let note = label(
             "Reinicia Meridian Docs para aplicar el idioma.",
             "dim-label",

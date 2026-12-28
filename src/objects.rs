@@ -317,10 +317,11 @@ impl Ui {
                     }
                     u.object_options(None, Source::sample(kind).render().unwrap())
                 });
-                item.set_tooltip_text(Some(name));
+                item.add_css_class("visual-card");
+                item.set_tooltip_text(Some(tr(name)));
                 let col = Row::new(Vertical, 2);
                 col.append(&preview);
-                let title = Label::new(Some(name));
+                let title = Label::new(Some(tr(name)));
                 title.set_max_width_chars(11);
                 title.set_ellipsize(gtk::pango::EllipsizeMode::End);
                 title.add_css_class("caption");
@@ -329,7 +330,7 @@ impl Ui {
                 grid.attach(
                     &item,
                     i as i32 % if key == "Forma" { 6 } else { 4 },
-                    i as i32 / 6,
+                    i as i32 / if key == "Forma" { 6 } else { 4 },
                     1,
                     1,
                 );
@@ -433,15 +434,35 @@ impl Ui {
         left.append(&Label::new(Some("Texto alternativo")));
         left.append(&alt);
         let width = ribbon::spin(&right, "Ancho (pt)", old.w, 1., 4000., 1.);
-        let flow = gtk::DropDown::from_strings(&[
+        let names = [
             "En línea",
             "Izquierda · texto a la derecha",
             "Derecha · texto a la izquierda",
             "Centrado · arriba y abajo",
-        ]);
+        ];
+        let flow = gtk::DropDown::from_strings(&names);
         flow.set_selected(old.flow as u32);
         right.append(&Label::new(Some("Anclaje y ajuste al párrafo")));
-        right.append(&flow);
+        right.append(&picker::diagram(&flow, &names, |i, c| {
+            for j in 0..8 {
+                let (x, w) = match (i, j) {
+                    (0, 4) => (32., 40.),
+                    (1, 2..=5) => (32., 40.),
+                    (2, 2..=5) => (0., 40.),
+                    (3, 2..=5) | (0, 1..=3) => continue,
+                    _ => (0., 72.),
+                };
+                picker::rect(c, x, 4. + 6. * j as f64, w, 3., false)
+            }
+            picker::rect(
+                c,
+                [0., 0., 44., 22.][i],
+                if i == 0 { 10. } else { 16. },
+                28.,
+                21.,
+                true,
+            )
+        }));
         let pos = at.unwrap_or_else(|| self.e.borrow().now.selection().start);
         {
             let e = self.e.borrow();

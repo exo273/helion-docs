@@ -574,7 +574,25 @@ impl Ui {
             "Final",
         ]);
         modes.set_selected(1);
-        b.append(&modes);
+        b.append(&picker::diagram(
+            &modes,
+            &["Original", "Marcas", "Final"],
+            |i, c| {
+                for j in 0..6 {
+                    if j == 2 && i != 2 {
+                        c.set_source_rgb(0.95, 0.36, 0.3);
+                        c.rectangle(0., 20., 54., 4.);
+                        let _ = c.fill();
+                    } else if j == 3 && i != 0 {
+                        c.set_source_rgb(0.21, 0.74, 0.49);
+                        c.rectangle(0., 28., 62., 4.);
+                        let _ = c.fill();
+                    } else {
+                        picker::rect(c, 0., 4. + 8. * j as f64, 72., 4., false)
+                    }
+                }
+            },
+        ));
         let pages = Row::new(Vertical, 14);
         pages.set_halign(gtk::Align::Center);
         b.append(
