@@ -1,4 +1,7 @@
-# Helion Docs
+<div align="center">
+  <img src="helion-docs.svg" width="88" alt="">
+  <h1>Helion Docs</h1>
+</div>
 
 [Hoja de ruta y pruebas por versión](ROADMAP.md) · [Compatibilidad con Word](#compatibilidad-con-word)
 
@@ -217,3 +220,7 @@ Los paquetes y las sumas SHA-256 se crean en `dist/`. El programa de empaquetado
 [Helion Notes](https://github.com/exo273/helion-notes) · [Helion Docs](https://github.com/exo273/helion-docs) · [Helion Slides](https://github.com/exo273/helion-slides) · Helion Sheets (próximamente)
 
 [Icono completo](helion-docs.svg) · [Icono tipo sticker](helion-docs-sticker.svg)
+
+## Recursos del proyecto
+
+[Logo](helion-docs.svg) · [Icono tipo sticker](helion-docs-sticker.svg) · [Convenciones de commits](CONTRIBUTING.md)
