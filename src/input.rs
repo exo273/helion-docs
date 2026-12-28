@@ -215,6 +215,11 @@ impl Ui {
                         .map_or(d.text.len(), |j| i + j + 1)
                 }
             }
+            K::Tab | K::ISO_Left_Tab if d.paras[d.index(i)].list != 0 => {
+                drop(e);
+                self.change(false, |s| s.list_depth(!shift));
+                return true;
+            }
             K::Tab => {
                 drop(e);
                 self.change(false, |s| s.replace("\t"));

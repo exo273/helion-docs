@@ -2,7 +2,7 @@
 
 Partimos de la [versión 0.1.0](https://github.com/exo273/meridian-docs/commit/a7bdb81bf2ecfd038700931f73f5d90540917d73). Las versiones siguientes son propuestas. Cada casilla describe un resultado que se pueda verificar. Al completarla, enlazar la prueba o el documento de ejemplo correspondiente.
 
-**Versión actual · 0.3.0.** El siguiente bloque previsto es 0.4, estilos, listas y plantillas.
+**Versión actual · 0.4.0.** El siguiente bloque previsto es 0.5, tablas.
 
 ## 0.1.0 · Base disponible
 
@@ -47,9 +47,13 @@ Partimos de la [versión 0.1.0](https://github.com/exo273/meridian-docs/commit/a
 
 ## 0.4 · Estilos, listas y plantillas
 
-- [ ] Crear y editar estilos de párrafo y carácter con herencia. Actualizar los párrafos vinculados sin borrar énfasis locales.
-- [ ] Crear listas multinivel, reiniciar o continuar numeración y cambiar de nivel con Tab y Mayús+Tab.
-- [ ] Añadir una galería visual de plantillas para informes, cartas, contratos y trabajos universitarios. Guardar plantillas propias.
+- [x] Crear y editar estilos de párrafo y carácter con herencia. Actualizar los párrafos vinculados sin borrar énfasis locales.
+- [x] Crear listas multinivel, reiniciar o continuar numeración y cambiar de nivel con Tab y Mayús+Tab.
+- [x] Añadir una galería visual de plantillas para informes, cartas, contratos y trabajos universitarios. Guardar plantillas propias.
+
+[Contrato DOCX](Contrato.docx) · [PDF](Contrato.pdf) · [Pruebas](src/tests.rs) · [Plantillas](src/templates.rs)
+
+Verificado con LibreOffice Writer. Sigue pendiente la comprobación en Microsoft Word de escritorio.
 
 **Prueba de salida.** Cambiar el estilo de todos los títulos de un contrato y conservar la numeración 1, 1.1, 1.2 y 2 después del intercambio con Word.
 

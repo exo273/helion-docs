@@ -369,7 +369,7 @@ fn stamp(p: &Path) -> Option<String> {
         .etag()
         .map(|x| x.to_string())
 }
-fn checked_write(p: &Path, b: &[u8], expected: Option<&str>) -> Result<Option<String>> {
+pub(crate) fn checked_write(p: &Path, b: &[u8], expected: Option<&str>) -> Result<Option<String>> {
     if expected.is_none() {
         let tmp = p.with_file_name(format!(".meridian-{}", glib::uuid_string_random()));
         atomic(&tmp, b)?;
@@ -576,6 +576,7 @@ fn gtk_recovery() {
     assert_eq!(fs::read(&source).unwrap(), bytes);
     fs::remove_file(source).unwrap();
     assert!(backup.exists());
+    u.win.set_default_size(920, 690);
     for cmd in [
         "Buscar",
         "Enlace",
@@ -587,9 +588,15 @@ fn gtk_recovery() {
         "Encabezado y pie",
         "Regla",
         "Marcas ¶",
+        "Estilos",
+        "Multinivel",
+        "Plantillas",
+        "Guardar plantilla",
     ] {
-        u.command(cmd)
+        u.command(cmd);
     }
+    u.edit_style(Some("Heading1".into()), false);
+    u.edit_style(None, true);
     let cb = u.area.clipboard();
     let html = glib::Bytes::from_static(
         "<b>Edición</b> <a href='https://example.org'>sitio</a>".as_bytes(),

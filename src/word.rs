@@ -31,23 +31,50 @@ fn rels(s: &str) -> String {
         r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{s}</Relationships>"#
     )
 }
-fn font(f: &Font) -> String {
-    let family = esc(&f.family);
-    let mut s = format!(
-        r#"<w:rPr><w:rFonts w:ascii="{family}" w:hAnsi="{family}" w:cs="{family}"/><w:b w:val="{}"/><w:i w:val="{}"/><w:strike w:val="{}"/><w:color w:val="{:06X}"/><w:sz w:val="{}"/>"#,
-        f.bold,
-        f.italic,
-        f.strike,
-        f.ink,
-        (f.size * 2.).round()
-    );
-    if f.underline {
-        s.push_str(r#"<w:u w:val="single"/>"#)
+use crate::styles::{Style, resolve};
+fn properties(s: &Style) -> String {
+    let mut xml = String::new();
+    if let Some(f) = &s.family {
+        let name = esc(f);
+        xml += &format!(r#"<w:rFonts w:ascii="{name}" w:hAnsi="{name}" w:cs="{name}"/>"#);
+    }
+    for (k, v) in [("b", s.bold), ("i", s.italic)] {
+        if let Some(v) = v {
+            xml += &format!(r#"<w:{k} w:val="{v}"/>"#);
+        }
+    }
+    if let Some(c) = s.ink {
+        xml += &format!(r#"<w:color w:val="{c:06X}"/>"#);
+    }
+    if let Some(size) = s.size {
+        xml += &format!(r#"<w:sz w:val="{}"/>"#, (size * 2.).round());
+    }
+    if let Some(v) = s.underline {
+        xml += &format!(r#"<w:u w:val="{}"/>"#, if v { "single" } else { "none" });
+    }
+    xml
+}
+fn font(f: &Font, base: &Font) -> String {
+    let mut xml = String::from("<w:rPr>");
+    if !f.character.is_empty() {
+        xml += &format!(r#"<w:rStyle w:val="{}"/>"#, esc(&f.character));
+    }
+    xml += &properties(&Style {
+        family: (f.family != base.family).then(|| f.family.clone()),
+        size: (f.size != base.size).then_some(f.size),
+        ink: (f.ink != base.ink).then_some(f.ink),
+        bold: (f.bold != base.bold).then_some(f.bold),
+        italic: (f.italic != base.italic).then_some(f.italic),
+        underline: (f.underline != base.underline).then_some(f.underline),
+        ..Default::default()
+    });
+    if f.strike {
+        xml += "<w:strike/>";
     }
     if let Some(c) = f.mark {
-        s += &format!(r#"<w:shd w:val="clear" w:fill="{c:06X}"/>"#)
+        xml += &format!(r#"<w:shd w:val="clear" w:fill="{c:06X}"/>"#);
     }
-    s + "</w:rPr>"
+    xml + "</w:rPr>"
 }
 fn drawing(i: usize, im: &Image) -> String {
     let w = (im.w * 12700.) as i64;
@@ -59,9 +86,8 @@ fn drawing(i: usize, im: &Image) -> String {
 fn paragraph(links: &mut String, d: &Doc, i: usize, r: std::ops::Range<usize>) -> String {
     let p = &d.paras[i];
     let mut s = String::from("<w:p><w:pPr>");
-    if p.level > 0 {
-        s += &format!(r#"<w:pStyle w:val="Heading{}"/>"#, p.level)
-    }
+    s += &format!(r#"<w:pStyle w:val="{}"/>"#, esc(&p.style_id));
+    let inherited = resolve(&d.styles, &p.style_id).font();
     s += &format!(
         r#"<w:keepNext w:val="{}"/><w:keepLines w:val="{}"/>"#,
         p.keep_next, p.together
@@ -72,8 +98,9 @@ fn paragraph(links: &mut String, d: &Doc, i: usize, r: std::ops::Range<usize>) -
     s += &format!(r#"<w:widowControl w:val="{}"/>"#, p.widow);
     if p.list > 0 {
         s += &format!(
-            r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="{}"/></w:numPr>"#,
-            p.list
+            r#"<w:numPr><w:ilvl w:val="{}"/><w:numId w:val="{}"/></w:numPr>"#,
+            p.depth,
+            p.num_id()
         )
     }
     if !p.tabs.is_empty() {
@@ -83,8 +110,16 @@ fn paragraph(links: &mut String, d: &Doc, i: usize, r: std::ops::Range<usize>) -
         }
         s += "</w:tabs>";
     }
-    let indent = if p.list > 0 { p.indent + 18. } else { p.indent };
-    let first = if p.list > 0 { -18. } else { p.first };
+    let indent = if p.list > 0 {
+        p.indent + p.list_indent()
+    } else {
+        p.indent
+    };
+    let first = if p.list > 0 {
+        -p.marker_width()
+    } else {
+        p.first
+    };
     s += &format!(
         r#"<w:spacing w:before="{}" w:after="{}" w:line="{}" w:lineRule="auto"/><w:ind w:left="{}" w:{}="{}"/><w:jc w:val="{}"/>{}</w:pPr>"#,
         tw(p.before),
@@ -94,7 +129,7 @@ fn paragraph(links: &mut String, d: &Doc, i: usize, r: std::ops::Range<usize>) -
         if first < 0. { "hanging" } else { "firstLine" },
         tw(first.abs()),
         ["left", "center", "right", "both"][p.align as usize],
-        font(&p.font)
+        font(&p.font, &inherited)
     );
     for (a, f) in d.runs(r) {
         let mut start = a.start;
@@ -108,10 +143,11 @@ fn paragraph(links: &mut String, d: &Doc, i: usize, r: std::ops::Range<usize>) -
                 let text = esc(&d.text[start..at])
                     .replace('\t', "</w:t><w:tab/><w:t xml:space=\"preserve\">")
                     .replace('\u{2028}', "</w:t><w:br/><w:t xml:space=\"preserve\">");
-                let run = format!(
-                    r#"<w:r>{}<w:t xml:space="preserve">{text}</w:t></w:r>"#,
-                    font(f)
-                );
+                let run = format!(r#"<w:r>{}<w:t xml:space="preserve">{text}</w:t></w:r>"#, {
+                    let mut base = inherited.clone();
+                    resolve(&d.styles, &f.character).apply(&mut base);
+                    font(f, &base)
+                });
                 match f.link.as_deref() {
                     Some(url) if url.starts_with('#') => {
                         s += &format!(
@@ -302,23 +338,92 @@ pub fn encode(d: &Doc) -> Result<Vec<u8>> {
     body += "</w:body></w:document>";
     put(&mut z, "word/document.xml", body)?;
     let mut styles = format!(
-        r#"<w:styles {NS}><w:docDefaults><w:rPrDefault><w:rPr><w:lang w:val="{}"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>"#,
+        r#"<w:styles {NS}><w:docDefaults><w:rPrDefault><w:rPr><w:lang w:val="{}"/></w:rPr></w:rPrDefault></w:docDefaults>"#,
         esc(&d.language)
     );
-    for n in 1..=9 {
+    for (id, s) in &d.styles {
+        let kind = if s.character {
+            "character"
+        } else {
+            "paragraph"
+        };
+        let default = if id == "Normal" {
+            r#" w:default="1""#
+        } else {
+            ""
+        };
         styles += &format!(
-            r#"<w:style w:type="paragraph" w:styleId="Heading{n}"><w:name w:val="heading {n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:outlineLvl w:val="{}"/></w:pPr></w:style>"#,
-            n - 1
-        )
+            r#"<w:style w:type="{kind}" w:styleId="{}"{default}><w:name w:val="{}"/>"#,
+            esc(id),
+            esc(&s.name)
+        );
+        if !s.parent.is_empty() {
+            styles += &format!(r#"<w:basedOn w:val="{}"/>"#, esc(&s.parent));
+        }
+        if !s.character {
+            if s.level.is_some() {
+                styles += r#"<w:next w:val="Normal"/>"#;
+            }
+            styles += "<w:pPr>";
+            if s.level.is_some() {
+                styles += "<w:keepNext/>";
+            }
+            if let Some(after) = s.after {
+                styles += &format!(r#"<w:spacing w:after="{}"/>"#, tw(after));
+            }
+            if let Some(n) = s.level {
+                styles += &format!(r#"<w:outlineLvl w:val="{}"/>"#, n.saturating_sub(1));
+            }
+            styles += "</w:pPr>";
+        }
+        styles += "<w:rPr>";
+        if id == "Normal" {
+            let f = s.font();
+            styles += &properties(&Style {
+                family: Some(f.family),
+                size: Some(f.size),
+                ink: Some(f.ink),
+                ..s.clone()
+            });
+        } else {
+            styles += &properties(s);
+        }
+        styles += "</w:rPr></w:style>";
     }
     put(&mut z, "word/styles.xml", styles + "</w:styles>")?;
-    put(
-        &mut z,
-        "word/numbering.xml",
-        format!(
-            r#"<w:numbering {NS}><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="2"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num></w:numbering>"#
-        ),
-    )?;
+    let mut nums = format!("<w:numbering {NS}>");
+    for (id, kind) in [(1, "bullet"), (2, "decimal")] {
+        nums += &format!(
+            r#"<w:abstractNum w:abstractNumId="{id}"><w:multiLevelType w:val="multilevel"/>"#
+        );
+        for i in 0..9 {
+            let pattern = if id == 1 {
+                ["•", "◦", "▪"][i % 3].to_string()
+            } else {
+                (1..=i + 1)
+                    .map(|n| format!("%{n}"))
+                    .collect::<Vec<_>>()
+                    .join(".")
+            };
+            nums += &format!(
+                r#"<w:lvl w:ilvl="{i}"><w:start w:val="1"/><w:numFmt w:val="{kind}"/><w:suff w:val="tab"/><w:lvlText w:val="{pattern}"/><w:lvlJc w:val="left"/></w:lvl>"#
+            );
+        }
+        nums += "</w:abstractNum>";
+    }
+    for id in d
+        .paras
+        .iter()
+        .filter(|p| p.list > 0)
+        .map(Para::num_id)
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        nums += &format!(
+            r#"<w:num w:numId="{id}"><w:abstractNumId w:val="{}"/></w:num>"#,
+            id.min(2)
+        );
+    }
+    put(&mut z, "word/numbering.xml", nums + "</w:numbering>")?;
     put(&mut z, "word/_rels/document.xml.rels", rels(&links))?;
     put(&mut z, "[Content_Types].xml", types + "</Types>")?;
     Ok(z.finish().map_err(msg)?.into_inner())
@@ -612,6 +717,58 @@ pub fn open(path: &Path) -> Result<Doc> {
         {
             readfont(&mut base.font, v)
         }
+        for s in st.descendants().filter(|s| {
+            s.has_tag_name("style") && matches!(att(*s, "type"), "paragraph" | "character")
+        }) {
+            let id = att(s, "styleId");
+            if id.is_empty() {
+                continue;
+            }
+            let mut def = Style {
+                name: val(s, "name").to_owned(),
+                character: att(s, "type") == "character",
+                parent: val(s, "basedOn").to_owned(),
+                ..Default::default()
+            };
+            if def.name.is_empty() {
+                def.name = id.into();
+            }
+            if let Some(pr) = child(s, "pPr") {
+                def.level = val(pr, "outlineLvl")
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|&x| x < 9)
+                    .map(|x| x + 1);
+                if let Some(sp) = child(pr, "spacing")
+                    && !att(sp, "after").is_empty()
+                {
+                    def.after = Some(num(att(sp, "after"), 6.).clamp(0., 200.));
+                }
+            }
+            if let Some(pr) = child(s, "rPr") {
+                let mut f = Font::default();
+                readfont(&mut f, pr);
+                if child(pr, "rFonts").is_some() {
+                    def.family = Some(f.family);
+                }
+                if child(pr, "sz").is_some() {
+                    def.size = Some(f.size);
+                }
+                if child(pr, "color").is_some() {
+                    def.ink = Some(f.ink);
+                }
+                if child(pr, "b").is_some() {
+                    def.bold = Some(f.bold);
+                }
+                if child(pr, "i").is_some() {
+                    def.italic = Some(f.italic);
+                }
+                if child(pr, "u").is_some() {
+                    def.underline = Some(f.underline);
+                }
+            }
+            d.styles.insert(id.into(), def);
+        }
         for s in st
             .descendants()
             .filter(|s| s.has_tag_name("style") && att(*s, "type") == "paragraph")
@@ -625,6 +782,15 @@ pub fn open(path: &Path) -> Result<Doc> {
             }
             if let Some(x) = child(s, "rPr") {
                 readfont(&mut p.font, x)
+            }
+            p.style_id = att(s, "styleId").to_string();
+            let def = resolve(&d.styles, &p.style_id);
+            def.apply(&mut p.font);
+            if let Some(level) = def.level {
+                p.level = level;
+            }
+            if let Some(after) = def.after {
+                p.after = after;
             }
             if att(s, "default") == "1" {
                 base = p.clone()
@@ -650,6 +816,7 @@ pub fn open(path: &Path) -> Result<Doc> {
             );
         }
     }
+    let mut series_ids = HashMap::new();
     let mut images = HashMap::new();
     for node in body.children().flat_map(|n| {
         n.descendants().filter(move |x| {
@@ -676,7 +843,10 @@ pub fn open(path: &Path) -> Result<Doc> {
                 let id = val(n, "numId");
                 if id != "0" {
                     p.list = *numbers.get(id).unwrap_or(&1);
-                    p.indent = (p.indent - 18.).max(0.);
+                    p.depth = val(n, "ilvl").parse::<u8>().unwrap_or(0).min(8);
+                    let fresh = series_ids.len() as u32;
+                    p.series = *series_ids.entry(id.to_string()).or_insert(fresh);
+                    p.indent = (p.indent - p.list_indent()).max(0.);
                     p.first = 0.
                 }
             }
@@ -704,6 +874,8 @@ pub fn open(path: &Path) -> Result<Doc> {
             }
             let mut f = p.font.clone();
             if let Some(v) = child(run, "rPr") {
+                f.character = val(v, "rStyle").to_string();
+                resolve(&d.styles, &f.character).apply(&mut f);
                 readfont(&mut f, v)
             }
             if let Some(h) = run.ancestors().find(|n| n.has_tag_name("hyperlink")) {

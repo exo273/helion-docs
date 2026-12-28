@@ -111,6 +111,7 @@ impl Ui {
                 "Formato",
                 &[
                     "Estilos",
+                    "Multinivel",
                     "Normal",
                     "Título 1",
                     "Título 2",
@@ -186,6 +187,8 @@ impl Ui {
                 "Archivo",
                 &[
                     "Nuevo",
+                    "Plantillas",
+                    "Guardar plantilla",
                     "Abrir",
                     "Guardar",
                     "Guardar como",
@@ -531,7 +534,25 @@ impl Ui {
                 } else {
                     k
                 };
-                s.paras(|p| p.list = n)
+                let i = s.doc.index(s.selection().start);
+                let series = if i > 0 && s.doc.paras[i - 1].list == 2 {
+                    s.doc.paras[i - 1].series
+                } else {
+                    s.doc
+                        .paras
+                        .iter()
+                        .map(|p| p.series)
+                        .max()
+                        .unwrap_or(0)
+                        .saturating_add(1)
+                };
+                s.paras(|p| {
+                    p.list = n;
+                    p.series = series;
+                    if n == 0 {
+                        p.depth = 0;
+                    }
+                })
             }),
             "Izquierda" | "Centrar" | "Derecha" | "Justificar" => self.change(false, |s| {
                 s.paras(|p| {
@@ -559,10 +580,13 @@ impl Ui {
                     }
                 })
             }),
-            "Estilos" | "Interlineado" | "Símbolos" => {
+            "Estilos" => self.styles_dialog(),
+            "Multinivel" => self.lists_dialog(),
+            "Plantillas" => self.gallery(),
+            "Guardar plantilla" => self.save_template(),
+            "Interlineado" | "Símbolos" => {
                 let (w, b) = self.dialog(key);
                 let names: &[&str] = match key {
-                    "Estilos" => &["Normal", "Título 1", "Título 2", "Título 3"],
                     "Interlineado" => &["Sencillo", "1,15 líneas", "1,5 líneas", "Doble"],
                     _ => &[
                         "§", "¶", "©", "®", "™", "€", "£", "¥", "±", "≠", "≈", "≤", "≥", "→", "←",
@@ -588,9 +612,7 @@ impl Ui {
                         }
                     });
                     btn.add_css_class("tile");
-                    if key == "Estilos" && i > 0 {
-                        btn.add_css_class(&format!("title-{i}"))
-                    }
+
                     grid.attach(&btn, i as i32 % cols, i as i32 / cols, 1, 1)
                 }
                 b.append(&grid);
@@ -778,8 +800,15 @@ fn arrows(scroll: &ScrolledWindow) -> Row {
     let refresh = move |a: &gtk::Adjustment| {
         if let Some(r) = weak.upgrade() {
             let show = r.width() > 0 && a.upper() > r.width() as f64 + 1.;
-            buttons[0].set_visible(show);
-            buttons[1].set_visible(show);
+            // Adjustment changes can arrive during size allocation.
+            if buttons[0].is_visible() != show {
+                let pair = buttons.clone();
+                glib::idle_add_local_once(move || {
+                    for b in pair {
+                        b.set_visible(show);
+                    }
+                });
+            }
             buttons[0].set_sensitive(a.value() > 0.5);
             buttons[1].set_sensitive(a.value() + a.page_size() < a.upper() - 0.5);
         }

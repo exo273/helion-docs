@@ -2,7 +2,7 @@
 
 [Hoja de ruta y pruebas por versión](ROADMAP.md) · [Compatibilidad con Word](#compatibilidad-con-word)
 
-Procesador de textos local para Linux. La versión 0.3.0 permite combinar varios formatos de página en un mismo DOCX. Usa la cinta compacta, las miniaturas y los temas de Meridian Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
+Procesador de textos local para Linux. La versión 0.4.0 incorpora estilos vinculados, listas multinivel y plantillas reutilizables en DOCX. Usa la cinta compacta, las miniaturas y los temas de Meridian Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
 
 ![Documento de ejemplo en Meridian Docs](editor.png)
 
@@ -25,6 +25,15 @@ Abre **Archivo → Bienvenida** para experimentar con una copia de la [guía edi
 | Ejecutivo | 184,15 × 266,7 |
 
 Cuando un párrafo llega al margen inferior, continúa en la siguiente página. El cambio de zoom conserva los saltos. Pulsa **Ctrl+Intro** para iniciar un párrafo en otra página o **Mayús+Intro** para saltar de línea. Las miniaturas permiten desplazarse entre hojas.
+
+## Estilos, listas y plantillas en 0.4.0
+
+En **Archivo → Plantillas** puedes abrir un informe ejecutivo, una carta formal, un contrato o un trabajo universitario. Cada miniatura representa la primera página. La plantilla se abre en un documento nuevo. **Archivo → Guardar plantilla** conserva el contenido completo, las imágenes y el formato en una copia local. Sustituye los datos personales por marcadores antes de guardarla. La instalación nativa usa `~/.local/share/meridian-docs/templates/` por defecto.
+
+- **Inicio → Estilos** muestra los estilos de párrafo y carácter. Elige un estilo para aplicarlo o pulsa el lápiz para editarlo. Al crearlo, selecciona una base del mismo tipo y deja vacías las propiedades que quieras heredar.
+- En las cuatro plantillas, cambia el color o la familia de **Títulos del documento** para actualizar los tres niveles sin modificar sus tamaños. Las propiedades de formato local que difieren de la base se conservan.
+- **Formato → Multinivel** activa numeración decimal o viñetas. Tab aumenta el nivel y Mayús+Tab lo reduce, hasta nueve niveles. En tablas, Tab sigue navegando entre celdas. El menú permite reiniciar en 1 o continuar la lista anterior.
+- Abre el [contrato editable](Contrato.docx) y su [PDF](Contrato.pdf) para comprobar la secuencia 1, 1.1, 1.2 y 2. Es un ejemplo de formato con campos por completar.
 
 ## Secciones y composición en 0.3.0
 
@@ -76,7 +85,7 @@ El formato editable es DOCX. Al abrir un archivo existente, el primer guardado s
 
 Si otra ventana tiene el destino abierto, Docs pide otro nombre. Si la copia cambia en disco, permite abrir la versión externa en otra ventana o guardar aparte. Al abrir y al exportar una copia, Docs avisa de los elementos detectados que podrían perderse. La detección es parcial.
 
-El lector admite un subconjunto de WordprocessingML. Se admiten secciones continuas y de página siguiente, encabezados y pies de texto y numeración decimal al pie. Las columnas desiguales, los saltos de página par o impar, los tabuladores no alineados a la izquierda y los encabezados con objetos pueden simplificarse. La impresión en papel mixto depende del controlador y las bandejas disponibles. Las tablas usan columnas iguales. Se admiten varias imágenes en línea por párrafo e hipervínculos de texto. Los objetos flotantes, estilos complejos, listas multinivel, campos avanzados, notas al pie, comentarios y revisiones pueden simplificarse o perderse. Comprueba el contenido antes de compartirlo. Para conservar la composición visible usa **Exportar PDF**. Word puede ajustar líneas y páginas de otro modo, especialmente cuando sustituye fuentes.
+El lector admite un subconjunto de WordprocessingML. Se admiten secciones continuas y de página siguiente, encabezados y pies de texto y numeración decimal al pie. Las columnas desiguales, los saltos de página par o impar, los tabuladores no alineados a la izquierda y los encabezados con objetos pueden simplificarse. La impresión en papel mixto depende del controlador y las bandejas disponibles. Las tablas usan columnas iguales. Se admiten varias imágenes en línea por párrafo e hipervínculos de texto. Los objetos flotantes, estilos complejos, numeraciones romanas, alfabéticas o personalizadas, campos avanzados, notas al pie, comentarios y revisiones pueden simplificarse o perderse. Comprueba el contenido antes de compartirlo. Para conservar la composición visible usa **Exportar PDF**. Word puede ajustar líneas y páginas de otro modo, especialmente cuando sustituye fuentes.
 
 Se ha comprobado el intercambio con LibreOffice Writer. Falta la verificación directa en Microsoft Word de escritorio. LibreOffice no se necesita para ejecutar la aplicación.
 
@@ -84,7 +93,7 @@ Se ha comprobado el intercambio con LibreOffice Writer. Falta la verificación d
 
 En Linux x86-64 con las bibliotecas de GTK4, libadwaita y Hunspell, descomprime el paquete nativo y ejecuta `./meridian-docs --install` en la carpeta MeridianDocs. Instala el ejecutable en `~/.local/bin` y registra el lanzador en el directorio de aplicaciones del usuario. El instalador utiliza el icono azul del conjunto Meridian.
 
-El paquete Flatpak necesita GNOME Platform 51. Instálalo con `flatpak install --user ./Meridian-Docs-0.3.0-Linux-x86_64.flatpak`. Su identificador es `io.github.exo273.MeridianDocs`.
+El paquete Flatpak necesita GNOME Platform 51. Instálalo con `flatpak install --user ./Meridian-Docs-0.4.0-Linux-x86_64.flatpak`. Su identificador es `io.github.exo273.MeridianDocs`.
 
 ## Compilación y pruebas
 

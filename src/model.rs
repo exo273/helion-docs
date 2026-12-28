@@ -54,6 +54,7 @@ impl Paper {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Font {
+    pub character: String,
     pub family: String,
     pub size: f64,
     pub bold: bool,
@@ -67,6 +68,7 @@ pub struct Font {
 impl Default for Font {
     fn default() -> Self {
         Self {
+            character: String::new(),
             family: "Liberation Serif".into(),
             size: 12.,
             bold: false,
@@ -125,6 +127,9 @@ pub struct Band {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Para {
+    pub style_id: String,
+    pub depth: u8,
+    pub series: u32,
     pub section: Option<Box<Section>>,
     pub tabs: Vec<f64>,
     pub widow: bool,
@@ -146,6 +151,9 @@ pub struct Para {
 impl Default for Para {
     fn default() -> Self {
         Self {
+            style_id: "Normal".into(),
+            depth: 0,
+            series: 0,
             section: None,
             tabs: vec![],
             widow: true,
@@ -173,6 +181,7 @@ pub struct Span {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Doc {
+    pub styles: crate::styles::Styles,
     pub images: std::collections::BTreeMap<usize, Image>,
     pub language: String,
     pub warnings: Vec<String>,
@@ -184,6 +193,7 @@ pub struct Doc {
 impl Default for Doc {
     fn default() -> Self {
         Self {
+            styles: crate::styles::defaults(),
             images: Default::default(),
             language: "es-ES".into(),
             warnings: vec![],
@@ -281,9 +291,17 @@ impl Doc {
         next.page = false;
         next.section = None;
 
-        next.font = font.clone();
+        if font.character.is_empty() {
+            next.font = font.clone();
+        }
         if next.level > 0 {
-            next = Para::default()
+            next = Para {
+                font: crate::styles::resolve(&self.styles, "Normal").font(),
+                list: next.list,
+                depth: next.depth,
+                series: next.series,
+                ..Para::default()
+            }
         }
         let count = text.matches('\n').count();
         if r.start == self.paragraph(r.start).start && q > p && r.end == self.paragraph(r.end).start
