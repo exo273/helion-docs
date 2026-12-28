@@ -654,5 +654,24 @@ fn gtk_recovery() {
     for _ in 0..50 {
         ctx.iteration(false);
     }
+    u.command("Esquema");
+    assert!(u.show_outline.get());
+    u.command("Esquema");
+    u.go(0, false);
+    u.command("Índice");
+    u.command("Actualizar · F9");
+    for cmd in [
+        "Marcador",
+        "Nota al pie",
+        "Nota al final",
+        "Cita",
+        "Referencia cruzada",
+        "Numerar pie",
+    ] {
+        u.command(cmd)
+    }
+    for _ in 0..80 {
+        ctx.iteration(false);
+    }
     u.clear_draft();
 }

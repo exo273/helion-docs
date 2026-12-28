@@ -112,6 +112,10 @@ impl Ui {
         if m.intersects(M::ALT_MASK | M::SUPER_MASK) {
             return false;
         }
+        if k == K::F9 {
+            self.command("Actualizar · F9");
+            return true;
+        }
         let k = k.to_lower();
         if ctrl {
             let cmd = match k {
@@ -328,6 +332,9 @@ impl Ui {
                     return;
                 }
                 let i = u.hit(x, y);
+                if g.current_event_state().contains(M::CONTROL_MASK) && u.follow_link(i) {
+                    return;
+                }
                 if count == 1 {
                     u.go(i, g.current_event_state().contains(M::SHIFT_MASK))
                 } else {

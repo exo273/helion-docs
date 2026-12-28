@@ -168,6 +168,24 @@ impl Ui {
                 ],
             ),
             (
+                "Referencias",
+                &[
+                    "Esquema",
+                    "Índice",
+                    "Actualizar · F9",
+                    "|",
+                    "Marcador",
+                    "Referencia cruzada",
+                    "Numerar pie",
+                    "|",
+                    "Nota al pie",
+                    "Nota al final",
+                    "Cita",
+                    "Bibliografía",
+                    "Editar nota o cita",
+                ],
+            ),
+            (
                 "Revisar",
                 &[
                     "Buscar",
@@ -705,7 +723,11 @@ impl Ui {
                 self.table_command(key)
             }
             "Papel" | "Márgenes" | "Orientación" | "Personalizar" => self.paper(key),
+            "Páginas" if self.show_outline.get() => self.switch_outline(false),
             "Páginas" => self.side.set_visible(!self.side.is_visible()),
+            "Esquema" | "Índice" | "Actualizar · F9" | "Marcador" | "Referencia cruzada"
+            | "Numerar pie" | "Nota al pie" | "Nota al final" | "Cita" | "Bibliografía"
+            | "Editar nota o cita" => self.reference_command(key),
             "Acercar" => self.zoom.set_value(self.zoom.value() + 10.),
             "Alejar" => self.zoom.set_value(self.zoom.value() - 10.),
             "100 %" => self.zoom.set_value(100.),

@@ -117,7 +117,7 @@ fn paragraph(
     ink: Option<u32>,
 ) -> String {
     let p = &d.paras[i];
-    let mut s = String::from("<w:p><w:pPr>");
+    let mut s = format!(r#"<w:p md:role="{}"><w:pPr>"#, esc(&p.role));
     s += &format!(r#"<w:pStyle w:val="{}"/>"#, esc(&p.style_id));
     let inherited = resolve(&d.styles, &p.style_id).font();
     s += &format!(
@@ -163,7 +163,27 @@ fn paragraph(
         ["left", "center", "right", "both"][p.align as usize],
         font(&p.font, &inherited)
     );
+    let mark = !p.bookmark.is_empty() && d.paragraph(r.start).start == r.start;
+    if mark {
+        s += &format!(
+            r#"<w:bookmarkStart w:id="{i}" w:name="{}"/>"#,
+            esc(&p.bookmark)
+        )
+    }
     for (a, f) in d.runs(r) {
+        if let Some(crate::refs::Field::Note(end, _, _)) = &f.field {
+            let tag = if *end { "endnote" } else { "footnote" };
+            s += &format!(
+                r#"<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:{tag}Reference w:id="{}"/></w:r>"#,
+                a.start + 1
+            );
+            continue;
+        }
+        let field = f
+            .field
+            .as_ref()
+            .map(|v| format!(r#" md:field="{}""#, esc(&serde_json::to_string(v).unwrap())))
+            .unwrap_or_default();
         let mut start = a.start;
         for (at, im) in d
             .images
@@ -181,7 +201,7 @@ fn paragraph(
                     String::new()
                 };
                 let run = format!(
-                    r#"<w:r{source}>{}<w:t xml:space="preserve">{text}</w:t></w:r>"#,
+                    r#"<w:r{source}{field}>{}<w:t xml:space="preserve">{text}</w:t></w:r>"#,
                     {
                         let mut base = inherited.clone();
                         resolve(&d.styles, &f.character).apply(&mut base);
@@ -225,6 +245,9 @@ fn paragraph(
             }
         }
     }
+    if mark {
+        s += &format!(r#"<w:bookmarkEnd w:id="{i}"/>"#)
+    }
     s + "</w:p>"
 }
 pub fn encode(d: &Doc) -> Result<Vec<u8>> {
@@ -238,7 +261,38 @@ pub fn encode(d: &Doc) -> Result<Vec<u8>> {
         r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>"#,
     );
     let mut links = String::new();
-    let mut body = format!("<w:document {NS}><w:body>");
+    let mut body = format!(
+        r#"<w:document {NS} xmlns:md="urn:meridian:docs:references" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="md"><w:body>"#
+    );
+    for (final_note, tag) in [(false, "footnote"), (true, "endnote")] {
+        let mut entries = String::new();
+        for span in &d.spans {
+            if let Some(crate::refs::Field::Note(end, text, _)) = &span.style.field
+                && *end == final_note
+            {
+                entries += &format!(
+                    r#"<w:{tag} w:id="{}"><w:p><w:r><w:{tag}Ref/></w:r><w:r><w:t xml:space="preserve"> {}</w:t></w:r></w:p></w:{tag}>"#,
+                    span.range.start + 1,
+                    esc(text)
+                );
+            }
+        }
+        if entries.is_empty() {
+            continue;
+        }
+        let part = format!("{tag}s.xml");
+        links += &rel(tag, &format!("{tag}s"), &part);
+        types += &format!(
+            r#"<Override PartName="/word/{part}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.{tag}s+xml"/>"#
+        );
+        put(
+            &mut z,
+            &format!("word/{part}"),
+            format!(
+                r#"<w:{tag}s {NS}><w:{tag} w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:{tag}><w:{tag} w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:{tag}>{entries}</w:{tag}s>"#
+            ),
+        )?;
+    }
     let mut pos = 0;
     for (&i, im) in &d.images {
         let file = format!("media/{}.png", i + 1);
@@ -921,6 +975,24 @@ pub fn open(path: &Path) -> Result<Doc> {
         }
     }
     let mut series_ids = HashMap::new();
+    let mut notes = HashMap::new();
+    let mut counters = [0; 2];
+    for (end, tag) in [(false, "footnote"), (true, "endnote")] {
+        let xml = optional(&mut z, &format!("word/{tag}s.xml"));
+        if let Ok(doc) = Document::parse(&xml) {
+            for n in doc.descendants().filter(|n| n.has_tag_name(tag)) {
+                let text = n
+                    .descendants()
+                    .filter(|t| t.has_tag_name("t"))
+                    .filter_map(|t| t.text())
+                    .collect::<String>();
+                notes.insert(
+                    (end, att(n, "id").to_string()),
+                    text.trim().replace(['\r', '\n'], " "),
+                );
+            }
+        }
+    }
     let mut images = HashMap::new();
     for node in body.children().flat_map(|n| {
         n.descendants().filter(move |x| {
@@ -940,6 +1012,13 @@ pub fn open(path: &Path) -> Result<Doc> {
             .and_then(|v| styles.get(val(v, "pStyle")))
             .cloned()
             .unwrap_or_else(|| base.clone());
+        p.role = att(node, "role").into();
+        if let Some(mark) = node
+            .descendants()
+            .find(|v| v.has_tag_name("bookmarkStart") && att(*v, "name") != "_GoBack")
+        {
+            p.bookmark = att(mark, "name").into()
+        }
         if table {
             let tbl = node.parent().unwrap();
             let tr = child(node, "trPr").unwrap_or(node);
@@ -1051,9 +1130,24 @@ pub fn open(path: &Path) -> Result<Doc> {
                     (!att(h, "anchor").is_empty()).then(|| format!("#{}", att(h, "anchor")))
                 });
             }
+            f.field = serde_json::from_str(att(run, "field")).ok();
             for x in run.children().filter(Node::is_element) {
                 match x.tag_name().name() {
                     "t" => d.append(&x.text().unwrap_or("").replace(['\r', '\n', '\0'], " "), &f),
+                    "footnoteReference" | "endnoteReference" => {
+                        let end = x.has_tag_name("endnoteReference");
+                        let count = &mut counters[usize::from(end)];
+                        *count += 1;
+                        let mut nf = f.clone();
+                        if let Some(t) = notes.get(&(end, att(x, "id").to_string())) {
+                            nf.field =
+                                Some(crate::refs::Field::Note(end, t.clone(), crate::refs::uid()));
+                            nf.ink = 0x235585;
+                        } else {
+                            d.warnings.push("Nota sin contenido".into())
+                        }
+                        d.append(&format!("[{count}]"), &nf)
+                    }
                     "tab" => d.append(if table { " " } else { "\t" }, &f),
                     "br" if att(x, "type") == "page" => {
                         d.append("\n", &f);
@@ -1138,11 +1232,11 @@ fn limitations(body: Node) -> Vec<String> {
                 "Control de cambios"
             }
             "commentReference" | "commentRangeStart" => "Comentarios",
-            "footnoteReference" | "endnoteReference" => "Notas al pie o al final",
+
             "sdt" | "altChunk" | "object" | "pict" | "txbxContent" | "oMath" | "chart"
             | "AlternateContent" => "Contenido incrustado, fórmulas o cuadros de texto",
             "vMerge" | "hMerge" => "Celdas combinadas",
-            "bookmarkStart" => "Marcadores",
+
             "blip" if !att(n, "link").is_empty() => "Imágenes externas",
             "drawing" if !n.descendants().any(|x| x.has_tag_name("blip")) => "Dibujos sin imagen",
             _ => continue,

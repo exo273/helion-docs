@@ -841,3 +841,214 @@ fn inline_and_floating_objects() {
     assert_eq!(s.doc.images.len(), 3);
     assert!(s.doc.text.ends_with('\u{fffc}'));
 }
+
+#[test]
+fn outline_move() {
+    let mut s = State::default();
+    s.replace("Uno\nTexto\nDetalle\nImagen \nDos\nDatos\nTres");
+    for i in [0, 2, 4, 6] {
+        s.go(s.doc.ranges()[i].start, false);
+        s.style(if i == 2 { 2 } else { 1 })
+    }
+    s.go(s.doc.ranges()[3].end, false);
+    s.insert_image(objects::Source::sample("heart").render().unwrap());
+    s.go(s.doc.ranges()[5].end, false);
+    s.insert_field(refs::Field::Note(
+        false,
+        "Nota de datos".into(),
+        refs::uid(),
+    ));
+    let before = s.doc.text.clone();
+    assert!(s.move_heading(0, true));
+    assert!(s.doc.text.starts_with("Dos\nDatos[1]\nUno\nTexto\nDetalle"));
+    assert_eq!(
+        *s.doc.images.keys().next().unwrap(),
+        s.doc.text.find('\u{fffc}').unwrap()
+    );
+    assert!(s.move_heading(2, false));
+    assert_eq!(s.doc.text, before);
+    assert!(!s.move_heading(0, false));
+}
+
+#[test]
+fn long_references() {
+    use refs::{Field, uid};
+    let mut s = State::default();
+    s.doc().initial.normal.number = true;
+    s.doc().initial.normal.header = "MERIDIAN   /   CUADERNO DE CAMPO".into();
+    s.doc().initial.normal.footer = "Edición de prueba   ·   Seguimiento de aves".into();
+    s.replace("Cuaderno de campo");
+    s.style(1);
+    s.enter(false);
+    s.generated("toc", "Índice");
+    s.go(s.doc.text.len(), false);
+    s.replace("Consulta el último recorrido en la ");
+    s.insert_field(Field::Cross("Fin".into(), true));
+    s.go(s.doc.text.len(), false);
+    for i in 1..=49 {
+        s.enter(true);
+        if (i - 1) % 5 == 0 || i == 49 {
+            s.style(1);
+            s.replace(&format!(
+                "Recorrido {i:02} · {}",
+                [
+                    "Mirador", "Ribera", "Bosque", "Humedal", "Pradera", "Laguna", "Quebrada",
+                    "Estuario", "Delta", "Costa", "Regreso"
+                ][if i == 49 { 10 } else { i / 5 }]
+            ));
+            if i == 49 {
+                s.paras(|p| p.bookmark = "Fin".into())
+            }
+            s.enter(false)
+        }
+        s.format(|f| {
+            f.bold = true;
+            f.ink = 0x194970;
+            f.size = 16.
+        });
+        s.replace(&format!("Ficha {i:02}   /   Observación de aves"));
+        s.enter(false);
+        s.format(|f| {
+            f.bold = false;
+            f.ink = 0x182334;
+            f.size = 12.
+        });
+        s.replace("Anota la hora de inicio y la de término. Cuenta cada individuo una sola vez, aunque vuelva a entrar en el área de observación.");
+        if i == 1 {
+            s.insert_field(Field::Note(
+                false,
+                "Se recomienda mantener el mismo punto de observación durante diez minutos.".into(),
+                uid(),
+            ));
+        }
+        if i == 49 {
+            s.insert_field(Field::Cite(
+                "Meridian. Guía de registro en terreno. Material de ejemplo.".into(),
+                uid(),
+            ));
+        }
+        for title in [
+            "Fecha y hora",
+            "Coordenadas",
+            "Condiciones del cielo",
+            "Especie y número de individuos",
+            "Comportamiento",
+            "Observaciones adicionales",
+        ] {
+            s.enter(false);
+            s.replace(title);
+            s.enter(false);
+            s.replace("_________________________________________________________");
+            s.paras(|p| p.after = 22.);
+        }
+    }
+    s.enter(false);
+    s.generated("bib", "Bibliografía");
+    s.refresh_fields();
+    assert_eq!(Book::new(&s.doc).len(), 50);
+    assert!(s.doc.text.contains("pág. 50"));
+    let at = s
+        .doc
+        .targets()
+        .into_iter()
+        .find(|t| t.title.starts_with("Recorrido 01"))
+        .unwrap()
+        .at;
+    s.go(at, false);
+    s.block("Preparación del recorrido\nAntes de salir, revisa los binoculares y lleva una ficha por punto de observación.",|_|{});
+    s.style(1);
+    s.paras(|p| p.page = true);
+    let k = s.doc.index(s.pos);
+    assert!(s.doc.paras[k + 2].page);
+    assert_eq!(s.doc.paras[k + 2].level, 1);
+    s.go(s.doc.ranges()[k + 1].start, false);
+    s.go(s.doc.ranges()[k + 1].end, true);
+    s.format(|f| *f = Font::default());
+    s.go(s.doc.ranges()[k + 1].end, false);
+    s.insert_field(Field::Note(
+        false,
+        "Comprueba la fecha y carga la batería del GPS.".into(),
+        uid(),
+    ));
+    let b = Book::new(&s.doc);
+    assert_eq!(b.len(), 51);
+    assert!(s.doc.text.contains("pág. 51"));
+    assert!(s.doc.text.contains("observación.[2]"));
+    assert!(s.doc.text.contains("Regreso\t51"));
+    assert!(s.doc.text.contains("[1]   Meridian."));
+    let v = roundtrip(&s.doc);
+    assert_eq!(v.text, s.doc.text);
+    assert_eq!(v.targets().len(), s.doc.targets().len());
+    let mut reopened = State {
+        doc: Rc::new(v),
+        ..Default::default()
+    };
+    reopened.refresh_fields();
+    assert_eq!(reopened.doc.text, s.doc.text);
+    let pdf = b.pdf(&s.doc).unwrap();
+    assert!(pdf.starts_with(b"%PDF"));
+    if let Ok(dir) = std::env::var("DOCS_FIXTURES") {
+        let p = Path::new(&dir).join("Memoria.docx");
+        fs::write(&p, word::encode(&s.doc).unwrap()).unwrap();
+        fs::write(p.with_extension("pdf"), pdf).unwrap()
+    }
+}
+
+#[test]
+fn notes_and_captions() {
+    let mut s = State::default();
+    s.replace("Texto");
+    s.insert_field(refs::Field::Note(true, "Fuente final".into(), refs::uid()));
+    s.enter(false);
+    s.generated("Figura", "0 · Mapa");
+    s.go(s.doc.text.len(), false);
+    s.generated("Tabla", "0 · Datos");
+    s.go(s.doc.text.len(), false);
+    s.generated("Figura", "0 · Esquema");
+    let d = roundtrip(&s.doc);
+    assert!(d.text.contains("Figura 2 · Esquema"));
+    assert!(d.text.contains("Tabla 1 · Datos"));
+    assert!(
+        d.spans.iter().any(
+            |r| matches!(&r.style.field,Some(refs::Field::Note(true,t,_)) if t=="Fuente final")
+        )
+    );
+    assert_eq!(Book::new(&d).len(), 2)
+}
+
+#[test]
+#[ignore = "set WRITER_REFS to the Writer round trip of Memoria.docx"]
+fn writer_references() {
+    let d = word::open(Path::new(&std::env::var("WRITER_REFS").unwrap())).unwrap();
+    let notes = d
+        .spans
+        .iter()
+        .filter(|s| matches!(s.style.field, Some(refs::Field::Note(..))))
+        .count();
+    assert_eq!(notes, 2);
+    assert!(d.text.contains("pág. 51"));
+    assert!(d.targets().iter().any(|t| t.name == "Fin"));
+    assert!(
+        d.spans
+            .iter()
+            .any(|s| s.style.link.as_deref() == Some("#Fin"))
+    );
+}
+
+#[test]
+fn atomic_note_edits() {
+    let mut s = State::default();
+    s.replace("A");
+    s.insert_field(refs::Field::Note(false, "Fuente".into(), refs::uid()));
+    s.go(3, false);
+    assert_eq!(s.pos, 1);
+    s.go(2, false);
+    assert_eq!(s.pos, 4);
+    s.anchor = 3;
+    s.replace("");
+    assert_eq!(s.doc.text, "A");
+    s.insert_field(refs::Field::Cite("Autor. Obra.".into(), refs::uid()));
+    s.replace(" texto normal");
+    s.refresh_fields();
+    assert_eq!(s.doc.text, "A[1] texto normal");
+}

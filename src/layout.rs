@@ -311,7 +311,122 @@ impl Book {
                 |l| l.at(x),
             )
     }
+    pub fn number_at(&self, at: usize) -> u32 {
+        self.pages[self.lines[self.index(at)].page].number
+    }
     pub fn new(d: &Doc) -> Self {
+        use crate::refs::Field;
+        let mut reserve = Vec::<f64>::new();
+        let mut b = Self::compose(d, &reserve);
+        let notes: Vec<_> = d
+            .spans
+            .iter()
+            .filter_map(|span| {
+                if let Some(Field::Note(end, t, _)) = &span.style.field {
+                    Some((
+                        span.range.start,
+                        *end,
+                        format!("{}  {t}", &d.text[span.range.clone()]),
+                    ))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if notes.is_empty() {
+            return b;
+        }
+        let ctx = context();
+        let wrap = |text: &str, w: f64| {
+            let layout = Layout::new(&ctx);
+            layout.set_font_description(Some(&desc(&Font {
+                size: 9.,
+                ..Default::default()
+            })));
+            layout.set_width((w * S) as i32);
+            layout.set_wrap(p::WrapMode::WordChar);
+            layout.set_text(text);
+            layout
+                .lines_readonly()
+                .iter()
+                .map(|l| {
+                    let start = l.start_index() as usize;
+                    text[start..start + l.length() as usize].to_string()
+                })
+                .collect::<Vec<_>>()
+        };
+        for pass in 0..10 {
+            let mut foot = vec![vec![]; b.len()];
+            let mut endnotes = vec![];
+            for (at, end, t) in &notes {
+                let page = b.lines[b.index(*at)].page;
+                let paper = b.paper(page);
+                let width = paper.w - paper.margins[0] - paper.margins[2];
+                if *end {
+                    endnotes.push(t.clone())
+                } else {
+                    foot[page].extend(wrap(t, width))
+                }
+            }
+            reserve.resize(b.len(), 0.);
+            let mut changed = false;
+            for (n, rows) in foot.iter().enumerate() {
+                if rows.is_empty() {
+                    continue;
+                }
+                let p = b.paper(n);
+                let cap = (p.h - p.margins[1] - p.margins[3]) * 0.35;
+                let need = (rows.len() as f64 * 14. + 10.).min(cap);
+                if need > reserve[n] {
+                    reserve[n] = need;
+                    changed = true
+                }
+            }
+            if changed && pass < 9 {
+                b = Self::compose(d, &reserve);
+                continue;
+            }
+            let mut overflow = vec![];
+            for (n, rows) in foot.into_iter().enumerate() {
+                let p = b.paper(n);
+                let [x, _, r, bot] = p.margins;
+                let width = p.w - x - r;
+                let bottom = p.h - bot;
+                let mut y = bottom - reserve[n] + 6.;
+                for t in rows {
+                    if y + 13. > bottom {
+                        overflow.push(t)
+                    } else {
+                        b.pages[n].art.push(Art::Mark(t, x, y, 9., width));
+                        y += 14.;
+                    }
+                }
+            }
+            if !overflow.is_empty() || !endnotes.is_empty() {
+                let sec = d.section(d.paras.len() - 1);
+                let p = &sec.paper;
+                let [x, top, r, bot] = p.margins;
+                let width = p.w - x - r;
+                b.page(sec, false);
+                b.art(Art::Mark("Notas".into(), x, top, 15., width));
+                let mut y = top + 30.;
+                for text in overflow.into_iter().chain(endnotes) {
+                    for line in wrap(&text, width) {
+                        if y + 14. > p.h - bot {
+                            b.page(sec, false);
+                            y = top
+                        }
+                        b.art(Art::Mark(line, x, y, 9., width));
+                        y += 14.
+                    }
+                    y += 4.;
+                }
+            }
+            break;
+        }
+        b
+    }
+    fn compose(d: &Doc, reserve: &[f64]) -> Self {
         let ctx = context();
         let mut b = Self {
             lines: vec![],
@@ -353,7 +468,9 @@ impl Book {
             }
             let paper = &sec.paper;
             let left = paper.margins[0];
-            let limit = paper.h - paper.margins[3];
+            let page_bottom =
+                |n: usize| paper.h - paper.margins[3] - reserve.get(n - 1).copied().unwrap_or(0.);
+            let mut limit = page_bottom(b.len());
             let (width, gap) = sec.geometry();
             let stride = width + gap;
             // A column following a continuous break starts below all previous columns.
@@ -363,6 +480,7 @@ impl Book {
                         column += 1;
                     } else {
                         b.page(sec, false);
+                        limit = page_bottom(b.len());
                         column = 0;
                         top = paper.margins[1];
                         bottom_used = top;
@@ -822,11 +940,57 @@ impl Book {
             cairo::PdfSurface::for_stream(self.paper(0).w, self.paper(0).h, Vec::<u8>::new())
                 .map_err(|e| e.to_string())?;
         let c = cairo::Context::new(&surface).map_err(|e| e.to_string())?;
+        let mut parents = vec![(0u8, 0i32)];
+        let mut destinations = std::collections::HashMap::new();
+        for target in d.targets() {
+            let l = &self.lines[self.index(target.at)];
+            let attrs = format!("page={} pos=[{} {}]", l.page + 1, l.x, l.y);
+            if !target.name.is_empty() {
+                destinations.insert(format!("#{}", target.name), attrs.clone());
+            }
+            let level = if target.level > 0 { target.level } else { 4 };
+            while parents.last().unwrap().0 >= level {
+                parents.pop();
+            }
+            let name = if target.level > 0 {
+                target.title
+            } else {
+                target.name
+            };
+            let id = surface
+                .add_outline(
+                    parents.last().unwrap().1,
+                    &name.replace('\0', ""),
+                    &attrs,
+                    cairo::PdfOutline::OPEN,
+                )
+                .map_err(|e| e.to_string())?;
+            parents.push((level, id));
+        }
         for n in 0..self.len() {
             surface
                 .set_size(self.paper(n).w, self.paper(n).h)
                 .map_err(|e| e.to_string())?;
             self.paint(&c, d, n, 0..0, None);
+            for &i in &self.pages[n].lines {
+                let l = &self.lines[i];
+                for (r, f) in d.runs(l.start..l.end) {
+                    if let Some(dest) = f.link.as_ref().and_then(|url| destinations.get(url)) {
+                        let a = l.cx(r.start);
+                        let z = l.cx(r.end);
+                        let attrs = format!(
+                            "{} rect=[{} {} {} {}]",
+                            dest,
+                            a.min(z),
+                            l.y,
+                            (a - z).abs().max(1.),
+                            l.h
+                        );
+                        c.tag_begin("Link", &attrs);
+                        c.tag_end("Link");
+                    }
+                }
+            }
             c.show_page().map_err(|e| e.to_string())?
         }
         drop(c);
