@@ -83,6 +83,10 @@ impl Default for Font {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Image {
+    pub alt: String,
+    pub crop: [u32; 4],
+    pub flow: crate::objects::Flow,
+    pub source: Option<crate::objects::Source>,
     pub png: Arc<Vec<u8>>,
     pub w: f64,
     pub h: f64,

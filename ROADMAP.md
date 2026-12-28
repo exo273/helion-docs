@@ -2,7 +2,7 @@
 
 Partimos de la [versión 0.1.0](https://github.com/exo273/meridian-docs/commit/a7bdb81bf2ecfd038700931f73f5d90540917d73). Las versiones siguientes son propuestas. Cada casilla describe un resultado que se pueda verificar. Al completarla, enlazar la prueba o el documento de ejemplo correspondiente.
 
-**Versión actual · 0.5.0.** El siguiente bloque previsto es 0.6, imágenes y objetos.
+**Versión actual · 0.6.0.** El siguiente bloque previsto es 0.7, documentos largos y referencias.
 
 ## 0.1.0 · Base disponible
 
@@ -72,11 +72,15 @@ La muestra de 54 filas usa alturas mínimas de 32 puntos. Docs y Writer repiten 
 
 ## 0.6 · Imágenes y objetos
 
-- [ ] Insertar varias imágenes en línea, redimensionar con tiradores, recortar, reemplazar y añadir texto alternativo.
-- [ ] Elegir anclaje y ajuste de texto. Conservar proporciones y posición al cambiar márgenes.
-- [ ] Añadir formas, cuadros de texto y gráficos con selectores visuales y reutilizar los controles de Slides donde resulte viable.
+- [x] Insertar varias imágenes en línea, redimensionar con tiradores, recortar, reemplazar y añadir texto alternativo.
+- [x] Elegir anclaje y ajuste de texto. Conservar proporciones y posición al cambiar márgenes.
+- [x] Añadir formas, cuadros de texto y gráficos con selectores visuales y reutilizar los controles de Slides donde resulte viable.
 
 **Prueba de salida.** Mover una foto con texto alrededor, añadir un pie y cambiar de A4 a Carta. Verificar que ningún objeto tape texto ni desaparezca al guardar.
+
+[Informe DOCX](Objetos.docx) · [PDF](Objetos.pdf) · [Objetos](src/objects.rs) · [Formas](src/shapes.rs) · [Pruebas](src/tests.rs)
+
+Comprobado con una fotografía local en A4 y Carta, con márgenes de 72 y 88 puntos. Writer conservó los tres objetos del informe y el texto alternativo al guardar de nuevo el DOCX. Los gráficos, formas y recuadros se intercambian como imágenes con datos de edición propios de Docs. Falta la comprobación directa en Microsoft Word.
 
 ## 0.7 · Documentos largos y referencias
 

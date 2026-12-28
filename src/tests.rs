@@ -673,3 +673,171 @@ fn split_row_policy() {
     let b = Book::new(&s.doc);
     assert!(b.lines[b.index(at)].y < 90.);
 }
+
+#[test]
+fn object_gallery() {
+    for kind in
+        shapes::ITEMS
+            .iter()
+            .map(|t| t.0)
+            .chain(["text", "bars", "lineChart", "pie", "ring"])
+    {
+        let src = objects::Source::sample(kind);
+        let im = src.render().unwrap();
+        let mut state = State::default();
+        state.insert_image(im);
+        let v = roundtrip(&state.doc);
+        assert_eq!(v.images[&0].source.as_ref(), Some(&src), "{kind}");
+        assert_eq!(Book::new(&v).frames(0).count(), 1)
+    }
+    let mut bad = objects::Source::sample("ring");
+    bad.text = "0 0".into();
+    assert!(bad.render().is_err());
+}
+#[test]
+fn picture_wrap_move() {
+    use objects::Flow;
+    let mut im = if let Ok(p) = std::env::var("DOCS_PHOTO") {
+        word::image(&fs::read(p).unwrap(), 170.).unwrap()
+    } else {
+        objects::Source::sample("cloud").render().unwrap()
+    };
+    im.alt = "Foto <con> detalle & descripción".into();
+    im.crop = [5000, 10000, 5000, 10000];
+    im.h *= 0.8 / 0.9;
+    im.flow = Flow::Left;
+    let mut s = State::default();
+    s.insert_image(im);
+    s.replace(&"El sendero recorre el bosque antes de llegar al mirador. ".repeat(23));
+    s.enter(false);
+    s.replace("Figura 1 · Vista del sendero");
+    let mut e = Editor::new((*s.doc).clone());
+    assert_eq!(e.book.frames(0).next().unwrap().x, 72.);
+    e.change(false, |s| s.move_image(0, 10, true));
+    assert_eq!(e.now.doc.images[&0].flow, Flow::Right);
+    e.history(false);
+    assert_eq!(e.now.doc.images[&0].flow, Flow::Left);
+    e.history(true);
+    for (w, h, margin) in [(pt(210.), pt(297.), 72.), (612., 792., 88.)] {
+        let paper = &mut e.now.doc().initial.paper;
+        paper.w = w;
+        paper.h = h;
+        paper.margins = [margin; 4];
+        let d = roundtrip(&e.now.doc);
+        assert_eq!(d.text, e.now.doc.text);
+        let pic = &d.images[&0];
+        assert_eq!(pic.alt, e.now.doc.images[&0].alt);
+        assert_eq!(pic.flow, Flow::Right);
+        assert_eq!(pic.crop, [5000, 10000, 5000, 10000]);
+        let b = Book::new(&d);
+        let f = b.frames(0).next().unwrap();
+        assert!((f.x + f.w + margin - w).abs() < 0.1);
+        assert!(
+            b.lines
+                .iter()
+                .filter(|l| l.y < f.y + f.h)
+                .all(|l| l.cx(l.end) <= f.x + 0.1)
+        );
+        assert!(b.lines.iter().any(|l| l.y > f.y + f.h && l.cx(l.end) > f.x));
+        assert_eq!(b.len(), 1);
+        assert!(b.pdf(&d).unwrap().starts_with(b"%PDF"));
+    }
+}
+
+#[test]
+fn objects_report() {
+    use objects::{Flow, Source};
+    let mut s = State::default();
+    s.style(1);
+    s.replace("Observatorio editorial");
+    s.enter(false);
+    let mut ring = Source::sample("ring").render().unwrap();
+    ring.resize(128.);
+    ring.flow = Flow::Right;
+    ring.alt = "Revisión 24, diseño 48, edición 36 y publicación 72".into();
+    s.insert_image(ring);
+    s.replace("En el primer trimestre, el equipo completó 180 tareas. Publicación concentró el 40 % del trabajo, seguida de diseño, edición y revisión. El gráfico muestra cómo se repartieron las tareas entre las cuatro áreas.");
+    s.replace("\u{2028}\u{2028}Revisión     24      ·      Diseño     48\u{2028}Edición       36      ·      Publicación     72");
+    s.enter(false);
+    s.format(|f| {
+        f.italic = true;
+        f.ink = 0x536780;
+        f.size = 10.
+    });
+    s.replace("Figura 1 · Distribución de tareas por área.");
+    s.enter(false);
+    s.style(2);
+    s.replace("Evolución mensual");
+    s.enter(false);
+    let mut bars = Source::sample("bars");
+    bars.text = "42 60 78".into();
+    let mut im = bars.render().unwrap();
+    im.flow = Flow::Block;
+    im.alt = "Enero 42, febrero 60 y marzo 78".into();
+    s.insert_image(im);
+    s.paras(|p| p.align = 1);
+    s.replace("Enero          Febrero          Marzo");
+    s.enter(false);
+    let mut note = Source::sample("text");
+    note.text = "En marzo se completaron 36 tareas más que en enero.".into();
+    s.insert_image(note.render().unwrap());
+    let d = roundtrip(&s.doc);
+    assert_eq!(d.text, s.doc.text);
+    assert_eq!(d.images.len(), 3);
+    let b = Book::new(&d);
+    assert_eq!(b.frames(0).count(), 3);
+    assert_eq!(b.len(), 1);
+    if let Ok(dir) = std::env::var("DOCS_FIXTURES") {
+        let p = Path::new(&dir).join("Objetos.docx");
+        fs::write(&p, word::encode(&d).unwrap()).unwrap();
+        fs::write(p.with_extension("pdf"), b.pdf(&d).unwrap()).unwrap()
+    }
+}
+
+#[test]
+#[ignore = "set WRITER_OBJECTS to a Writer round trip of Objetos.docx"]
+fn writer_objects() {
+    let doc = word::open(Path::new(&std::env::var("WRITER_OBJECTS").unwrap())).unwrap();
+    assert_eq!(doc.images.len(), 3);
+    let mut pics = doc.images.values();
+    let ring = pics.next().unwrap();
+    assert_eq!(ring.flow, objects::Flow::Right);
+    assert!(ring.alt.contains("Revisión"));
+    assert_eq!(pics.next().unwrap().flow, objects::Flow::Block);
+    assert_eq!(pics.next().unwrap().flow, objects::Flow::Inline);
+    let b = Book::new(&doc);
+    assert_eq!(b.frames(0).count(), 3);
+    assert_eq!(b.len(), 1);
+}
+
+#[test]
+fn inline_and_floating_objects() {
+    use objects::{Flow, Source};
+    let mut s = State::default();
+    s.replace("Antes ");
+    for kind in ["ellipse", "rect", "heart"] {
+        let mut im = Source::sample(kind).render().unwrap();
+        im.resize(45.);
+        im.flow = Flow::Left;
+        s.insert_image(im);
+    }
+    s.replace(" Después");
+    let d = roundtrip(&s.doc);
+    let b = Book::new(&d);
+    let frames: Vec<_> = b.frames(0).collect();
+    assert_eq!(frames.len(), 3);
+    assert!(frames.windows(2).all(|v| v[0].x + v[0].w <= v[1].x + 0.1));
+    let f = frames[1];
+    let ratio = f.w / f.h;
+    let mut resized = d.images[&f.at].clone();
+    resized.resize(f.w * f.drag_scale(3, f.w, f.h));
+    assert!((resized.w - 90.).abs() < 0.1);
+    assert!((resized.w / resized.h - ratio).abs() < 0.001);
+    let mut s = State {
+        doc: Rc::new(d),
+        ..Default::default()
+    };
+    s.move_image(f.at, s.doc.text.len(), false);
+    assert_eq!(s.doc.images.len(), 3);
+    assert!(s.doc.text.ends_with('\u{fffc}'));
+}
