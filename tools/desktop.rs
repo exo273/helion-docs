@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 fn launch(home: &Path, label: &str) {
-    let mut child = Command::new(home.join(".local/bin/meridian-docs"))
+    let mut child = Command::new(home.join(".local/bin/helion-docs"))
         .env("HOME", home)
         .env("XDG_DATA_HOME", home.join("data"))
         .env("XDG_CONFIG_HOME", home.join("config"))
@@ -25,7 +25,7 @@ fn main() {
     let old = args.next().expect("previous binary");
     let new = args.next().expect("candidate binary");
     let test = args.next().expect("Rust test executable");
-    let base = env::temp_dir().join(format!("meridian-test-{}", std::process::id()));
+    let base = env::temp_dir().join(format!("helion-test-{}", std::process::id()));
     fs::create_dir(&base).unwrap();
     let install = |exe: &Path, home: &Path| {
         let ok = Command::new(exe)
@@ -40,7 +40,7 @@ fn main() {
     for (name, prev) in [("clean", false), ("upgrade", true)] {
         let home = base.join(name);
         fs::create_dir(&home).unwrap();
-        let file = home.join("data/meridian-docs/Bienvenida.docx");
+        let file = home.join("data/helion-docs/Bienvenida.docx");
         if prev {
             install(&old, &home);
             fs::copy("Contrato.docx", &file).unwrap();
@@ -57,7 +57,7 @@ fn main() {
         );
         assert_eq!(
             fs::read(&new).unwrap(),
-            fs::read(home.join(".local/bin/meridian-docs")).unwrap()
+            fs::read(home.join(".local/bin/helion-docs")).unwrap()
         );
         launch(&home, name);
     }

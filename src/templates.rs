@@ -26,7 +26,7 @@ pub fn example(index: usize) -> Doc {
         .into();
     s.doc().initial.normal.number = index != 1;
     s.define(
-        "MeridianHeadings",
+        "HelionHeadings",
         Style {
             name: "Títulos del documento".into(),
             parent: "Normal".into(),
@@ -42,14 +42,14 @@ pub fn example(index: usize) -> Doc {
     );
     for n in 1..=3 {
         let style = s.doc().styles.get_mut(&format!("Heading{n}")).unwrap();
-        style.parent = "MeridianHeadings".into();
+        style.parent = "HelionHeadings".into();
         style.family = None;
         style.ink = None;
         style.bold = None;
         style.size = Some([26., 16., 13.][n - 1]);
     }
     s.define(
-        "MeridianNote",
+        "HelionNote",
         Style {
             name: "Detalle".into(),
             parent: "Normal".into(),
@@ -64,7 +64,7 @@ pub fn example(index: usize) -> Doc {
             s.enter(false)
         }
         if level == 4 {
-            s.apply_style("MeridianNote")
+            s.apply_style("HelionNote")
         } else {
             s.style(level)
         }
@@ -270,11 +270,7 @@ impl Ui {
         saved.sort();
         for own in [false, true] {
             content.append(&label(
-                if own {
-                    "Mis plantillas"
-                } else {
-                    "Meridian Docs"
-                },
+                if own { "Mis plantillas" } else { "Helion Docs" },
                 "heading",
             ));
             if own && saved.is_empty() {

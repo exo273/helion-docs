@@ -26,7 +26,7 @@ mod imp {
     }
     #[glib::object_subclass]
     impl ObjectSubclass for Canvas {
-        const NAME: &'static str = "MeridianDocumentCanvas";
+        const NAME: &'static str = "HelionDocumentCanvas";
         type Type = super::Canvas;
         type ParentType = DrawingArea;
         type Interfaces = (gtk::AccessibleText,);

@@ -1,8 +1,8 @@
-# Meridian Docs
+# Helion Docs
 
 [Hoja de ruta y pruebas por versión](ROADMAP.md) · [Compatibilidad con Word](#compatibilidad-con-word)
 
-Procesador de textos local para Linux. La candidata 1.0.0-rc.5 incorpora verificación del DOCX antes de guardar y pruebas de intercambio reproducibles. Usa la cinta compacta, las miniaturas y los temas de Meridian Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
+Procesador de textos local para Linux. La candidata 1.0.0-rc.6 incorpora verificación del DOCX antes de guardar y pruebas de intercambio reproducibles. Usa la cinta compacta, las miniaturas y los temas de Helion Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
 
 ## Formato rápido
 
@@ -15,7 +15,7 @@ En **Insertar → Tabla**, mueve el puntero por la cuadrícula y haz clic para i
 **Tamaño** ofrece una vista previa de cada tamaño de letra y admite valores personalizados. Hay tarjetas para interlineado, secciones, listas multinivel, estilos, filas y columnas, ajuste de imágenes y referencias. El borde de color identifica el ajuste activo en las galerías de formato.
 
 
-![Documento de ejemplo en Meridian Docs](editor.png)
+![Documento de ejemplo en Helion Docs](editor.png)
 
 ## Candidata 1.0.0-rc.4
 
@@ -25,7 +25,7 @@ El editor dibuja las páginas visibles y un margen de desplazamiento. La selecci
 
 **Pendiente de validación en Word de escritorio.** Consulta los [resultados de compatibilidad y distribución](VALIDACION.md) antes de trabajar con archivos importantes. Conserva siempre los originales.
 
-Al guardar un DOCX desde el editor, Meridian vuelve a abrir los bytes en memoria. Si la lectura falla o detecta diferencias en el texto, las notas, el número o descripción de las imágenes, los comentarios o el texto de las revisiones, cancela la escritura. Esta comprobación cubre el contenido ya importado. Las diferencias visuales y los elementos omitidos al leer el archivo original requieren revisión adicional.
+Al guardar un DOCX desde el editor, Helion vuelve a abrir los bytes en memoria. Si la lectura falla o detecta diferencias en el texto, las notas, el número o descripción de las imágenes, los comentarios o el texto de las revisiones, cancela la escritura. Esta comprobación cubre el contenido ya importado. Las diferencias visuales y los elementos omitidos al leer el archivo original requieren revisión adicional.
 
 El formato editable es **DOCX**. DOC binario, ODT y archivos de Office cifrados quedan fuera de esta versión. Para editarlos, abre el original en una aplicación compatible y guarda una copia DOCX sin contraseña si corresponde.
 
@@ -93,7 +93,7 @@ Abre el [informe de ejemplo](Objetos.docx) y compáralo con su [PDF](Objetos.pdf
 - Haz doble clic o usa **Editar objeto** para definir el ancho en puntos, añadir texto alternativo y elegir cómo se distribuye el texto. Puedes recortar las fotos por los cuatro lados con vista previa. El recorte conserva la imagen original en el DOCX.
 - **En línea** permite varias imágenes por párrafo. **Izquierda** y **Derecha** reservan un lateral del párrafo y el texto recupera el ancho completo debajo de la imagen. **Centrado** reserva una franja completa. Se admite un objeto flotante por párrafo. En las tablas se usa la disposición en línea.
 - **Reemplazar** cambia la imagen, conserva el ancho, el anclaje y el texto alternativo y reinicia el recorte. **Pie de imagen** añade un párrafo editable debajo del párrafo de anclaje.
-- **Forma** incluye las 28 siluetas de Meridian Slides. **Cuadro de texto** crea un recuadro de texto breve. **Gráfico** ofrece columnas, líneas, circular y anillo. Introduce entre 2 y 30 valores no negativos separados por espacios. Se admite la coma decimal y al menos un valor debe ser mayor que cero.
+- **Forma** incluye las 28 siluetas de Helion Slides. **Cuadro de texto** crea un recuadro de texto breve. **Gráfico** ofrece columnas, líneas, circular y anillo. Introduce entre 2 y 30 valores no negativos separados por espacios. Se admite la coma decimal y al menos un valor debe ser mayor que cero.
 
 Docs guarda una representación PNG de cada objeto y sus datos de edición en el DOCX. En Word y Writer se muestran como imágenes. Otros editores pueden eliminar los datos internos al guardar. Conserva una copia de Docs para volver a editar los valores, el texto y los colores.
 
@@ -109,7 +109,7 @@ Abre el [ejemplo de tres páginas](Tablas.docx) y compáralo con el [PDF](Tablas
 
 ## Estilos, listas y plantillas en 0.4.0
 
-En **Archivo → Plantillas** puedes abrir un informe ejecutivo, una carta formal, un contrato o un trabajo universitario. Cada miniatura representa la primera página. La plantilla se abre en un documento nuevo. **Archivo → Guardar plantilla** conserva el contenido completo, las imágenes y el formato en una copia local. Sustituye los datos personales por marcadores antes de guardarla. La instalación nativa usa `~/.local/share/meridian-docs/templates/` por defecto.
+En **Archivo → Plantillas** puedes abrir un informe ejecutivo, una carta formal, un contrato o un trabajo universitario. Cada miniatura representa la primera página. La plantilla se abre en un documento nuevo. **Archivo → Guardar plantilla** conserva el contenido completo, las imágenes y el formato en una copia local. Sustituye los datos personales por marcadores antes de guardarla. La instalación nativa usa `~/.local/share/helion-docs/templates/` por defecto.
 
 - **Inicio → Estilos** muestra los estilos de párrafo y carácter. Elige un estilo para aplicarlo o pulsa el lápiz para editarlo. Al crearlo, selecciona una base del mismo tipo y deja vacías las propiedades que quieras heredar.
 - En las cuatro plantillas, cambia el color o la familia de **Títulos del documento** para actualizar los tres niveles sin modificar sus tamaños. Las propiedades de formato local que difieren de la base se conservan.
@@ -129,7 +129,7 @@ Abre el [ejemplo de cuatro páginas](Secciones.docx) y compáralo con su [PDF](S
 
 ## Escritura y revisión
 
-- **F7** abre el corrector local por documento. Elige el idioma, revisa sugerencias, corrige o ignora cada palabra. El diccionario personal se guarda en `~/.local/share/meridian-docs/words/`. Se necesitan diccionarios Hunspell UTF-8. Puedes colocar los pares `.dic` y `.aff` en `~/.local/share/meridian-docs/dictionaries/`. La revisión es manual.
+- **F7** abre el corrector local por documento. Elige el idioma, revisa sugerencias, corrige o ignora cada palabra. El diccionario personal se guarda en `~/.local/share/helion-docs/words/`. Se necesitan diccionarios Hunspell UTF-8. Puedes colocar los pares `.dic` y `.aff` en `~/.local/share/helion-docs/dictionaries/`. La revisión es manual.
 - **Ctrl+V** admite HTML básico del portapapeles, incluidos negrita, cursiva, subrayado y enlaces. **Ctrl+Mayús+V** usa texto sin formato. Los estilos CSS complejos, RTF e imágenes incrustadas en HTML no se importan.
 - **Ctrl+K** permite añadir o editar un enlace en la selección o bajo el cursor. Vacía la dirección para quitarlo.
 - **↑ y ↓** recuerdan la columna visual. Usa Mayús para extender la selección o arrastra hacia el borde de la ventana para desplazarte entre páginas.
@@ -142,7 +142,7 @@ Abre el [ejemplo de cuatro páginas](Secciones.docx) y compáralo con su [PDF](S
 - **Disposición** permite ajustar también la orientación, las sangrías y el interlineado.
 - **Revisar** permite contar palabras, buscar con o sin distinción de mayúsculas y filtrar palabras completas. Selecciona un fragmento antes de abrir Buscar y marca **Solo en la selección inicial** para limitar los cambios. Ctrl+Z revierte el reemplazo conjunto.
 - **Vista** controla las miniaturas, el zoom y la apariencia clara, oscura o del sistema. El papel conserva su fondo blanco.
-- **Archivo** abre DOCX, guarda documentos, exporta PDF e imprime. **Recuperar** permite abrir los borradores guardados cada ocho segundos en el directorio de datos de la aplicación, de forma predeterminada en `~/.local/share/meridian-docs/recovery/`. El inicio muestra los borradores pendientes con fecha y extracto. Se conservan al cancelar o fallar el guardado y se eliminan al guardar el documento o descartar los cambios.
+- **Archivo** abre DOCX, guarda documentos, exporta PDF e imprime. **Recuperar** permite abrir los borradores guardados cada ocho segundos en el directorio de datos de la aplicación, de forma predeterminada en `~/.local/share/helion-docs/recovery/`. El inicio muestra los borradores pendientes con fecha y extracto. Se conservan al cancelar o fallar el guardado y se eliminan al guardar el documento o descartar los cambios.
 
 ### Teclado
 
@@ -176,9 +176,9 @@ Se ha comprobado el intercambio con LibreOffice Writer. Falta la verificación d
 
 ## Instalación
 
-En Linux x86-64 con las bibliotecas de GTK4, libadwaita y Hunspell, descomprime el paquete nativo y ejecuta `./meridian-docs --install` en la carpeta MeridianDocs. Instala el ejecutable en `~/.local/bin` y registra el lanzador en el directorio de aplicaciones del usuario. El instalador utiliza el icono azul del conjunto Meridian.
+En Linux x86-64 con las bibliotecas de GTK4, libadwaita y Hunspell, descomprime el paquete nativo y ejecuta `./helion-docs --install` en la carpeta HelionDocs. Instala el ejecutable en `~/.local/bin` y registra el lanzador en el directorio de aplicaciones del usuario. El instalador utiliza el icono azul del conjunto Helion.
 
-El paquete Flatpak necesita GNOME Platform 51. Instálalo con `flatpak install --user ./Meridian-Docs-1.0.0-rc.3-Linux-x86_64.flatpak`. Su identificador es `io.github.exo273.MeridianDocs`.
+El paquete Flatpak necesita GNOME Platform 51. Instálalo con `flatpak install --user ./Helion-Docs-1.0.0-rc.3-Linux-x86_64.flatpak`. Su identificador es `io.github.exo273.HelionDocs`.
 
 ## Compilación y pruebas
 
@@ -203,3 +203,9 @@ rustc --edition 2024 tools/release.rs -o target-release
 ```
 
 Los paquetes y las sumas SHA-256 se crean en `dist/`. El programa de empaquetado ejecuta las pruebas ordinarias, las de intercambio con Writer y las mediciones de rendimiento. Las pruebas gráficas se ejecutan por separado en sesiones aisladas, como se describe en [Validación](VALIDACION.md).
+
+## Suite Helion
+
+[Helion Notes](https://github.com/exo273/helion-notes) · [Helion Docs](https://github.com/exo273/helion-docs) · [Helion Slides](https://github.com/exo273/helion-slides) · Helion Sheets (próximamente)
+
+[Icono completo](helion-docs.svg) · [Icono tipo sticker](helion-docs-sticker.svg)

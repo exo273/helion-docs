@@ -656,8 +656,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "meridian-docs"
-version = "1.0.0-rc.5"
+name = "helion-docs"
+version = "1.0.0-rc.6"
 dependencies = [
  "cairo-rs",
  "ego-tree",

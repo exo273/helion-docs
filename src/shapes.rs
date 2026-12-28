@@ -1,4 +1,4 @@
-// Geometry shared with Meridian Slides.
+// Geometry shared with Helion Slides.
 use gtk::cairo::Context;
 use std::f64::consts::{PI, TAU};
 

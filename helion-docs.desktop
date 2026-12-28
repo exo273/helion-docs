@@ -1,12 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=Meridian Docs
+Name=Helion Docs
 GenericName=Word processor
 GenericName[es]=Procesador de textos
 Comment[es]=Crea y edita documentos de Word
 Comment=Create and edit Word documents
-Exec=meridian-docs %F
-Icon=io.github.exo273.MeridianDocs
+Exec=helion-docs %F
+Icon=io.github.exo273.HelionDocs
 Terminal=false
 StartupNotify=true
 Categories=Office;WordProcessor;
