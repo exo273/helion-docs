@@ -534,6 +534,35 @@ fn build_with_backup(
     let body = Row::new(Horizontal, 0);
     body.append(&u.side);
     body.append(&u.scroll);
+    let path = Rc::downgrade(&u);
+    let read = Rc::downgrade(&u);
+    let edit = Rc::downgrade(&u);
+    let reset_core = helion_core::panel::attach(
+        &win,
+        &bar,
+        &body,
+        helion_core::panel::Document {
+            path: Box::new(move || path.upgrade().and_then(|u| u.path.borrow().clone())),
+
+            text: Box::new(move || {
+                read.upgrade()
+                    .map(|u| u.e.borrow().now.doc.text.clone())
+                    .unwrap_or_default()
+            }),
+            insert: Box::new(move |s| {
+                if let Some(u) = edit.upgrade() {
+                    u.change(false, |e| {
+                        e.go(e.pos, false);
+                        e.paste_text(s)
+                    });
+                    u.area.grab_focus();
+                }
+            }),
+            insert_label: "Insertar en el cursor",
+        },
+    );
+    drop(reset_core);
+
     root.append(&body);
     let foot = Row::new(Horizontal, 14);
     foot.add_css_class("foot");
@@ -576,7 +605,16 @@ fn build_with_backup(
     u
 }
 fn main() {
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--mcp") {
+        helion_core::mcp::desktop(
+            "docs",
+            "io.github.exo273.HelionDocs",
+            env!("CARGO_PKG_VERSION"),
+        );
+        return;
+    }
     legacy::connect();
+    helion_core::localize(i18n::tr);
     if std::env::args_os().nth(1).is_some_and(|a| a == "--install") {
         if let Err(e) = install::run() {
             eprintln!("{e}");
