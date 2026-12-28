@@ -39,10 +39,12 @@ pub fn run() -> std::io::Result<()> {
         .arg(apps)
         .status();
     fs::create_dir_all(data())?;
-    fs::write(
-        data().join("Bienvenida.docx"),
-        include_bytes!("../Bienvenida.docx"),
-    )?;
+    if !data().join("Bienvenida.docx").exists() {
+        fs::write(
+            data().join("Bienvenida.docx"),
+            include_bytes!("../Bienvenida.docx"),
+        )?;
+    }
     println!("Meridian Docs instalado en {}", bin.display());
     Ok(())
 }

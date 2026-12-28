@@ -56,7 +56,7 @@ fn drawing(i: usize, im: &Image) -> String {
         r#"<w:r><w:drawing><wp:inline><wp:extent cx="{w}" cy="{h}"/><wp:docPr id="{i}" name="Imagen {i}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="{i}" name="Imagen {i}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img{i}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#
     )
 }
-fn paragraph(d: &Doc, i: usize, r: std::ops::Range<usize>) -> String {
+fn paragraph(links: &mut String, d: &Doc, i: usize, r: std::ops::Range<usize>) -> String {
     let p = &d.paras[i];
     let mut s = String::from("<w:p><w:pPr>");
     if p.level > 0 {
@@ -84,17 +84,43 @@ fn paragraph(d: &Doc, i: usize, r: std::ops::Range<usize>) -> String {
         ["left", "center", "right", "both"][p.align as usize],
         font(&p.font)
     );
-    if let Some(im) = &p.image {
-        s += &drawing(i + 1, im)
-    }
     for (a, f) in d.runs(r) {
-        let text = esc(&d.text[a].replace('\u{fffc}', ""))
-            .replace('\t', "</w:t><w:tab/><w:t xml:space=\"preserve\">")
-            .replace('\u{2028}', "</w:t><w:br/><w:t xml:space=\"preserve\">");
-        s += &format!(
-            r#"<w:r>{}<w:t xml:space="preserve">{text}</w:t></w:r>"#,
-            font(f)
-        )
+        let mut start = a.start;
+        for (at, im) in d
+            .images
+            .range(a.clone())
+            .map(|(&at, im)| (at, Some(im)))
+            .chain(std::iter::once((a.end, None)))
+        {
+            if at > start {
+                let text = esc(&d.text[start..at])
+                    .replace('\t', "</w:t><w:tab/><w:t xml:space=\"preserve\">")
+                    .replace('\u{2028}', "</w:t><w:br/><w:t xml:space=\"preserve\">");
+                let run = format!(
+                    r#"<w:r>{}<w:t xml:space="preserve">{text}</w:t></w:r>"#,
+                    font(f)
+                );
+                match f.link.as_deref() {
+                    Some(url) if url.starts_with('#') => {
+                        s += &format!(
+                            r#"<w:hyperlink w:anchor="{}">{run}</w:hyperlink>"#,
+                            esc(&url[1..])
+                        )
+                    }
+                    Some(url) => {
+                        let id = format!("link{start}");
+                        *links += &rel(&id, "hyperlink", &esc(url))
+                            .replace("/>", r#" TargetMode="External"/>"#);
+                        s += &format!(r#"<w:hyperlink r:id="{id}">{run}</w:hyperlink>"#);
+                    }
+                    None => s += &run,
+                }
+            }
+            if let Some(im) = im {
+                s += &drawing(at + 1, im);
+                start = at + 3;
+            }
+        }
     }
     s + "</w:p>"
 }
@@ -111,12 +137,12 @@ pub fn encode(d: &Doc) -> Result<Vec<u8>> {
     let mut links = String::new();
     let mut body = format!("<w:document {NS}><w:body>");
     let mut pos = 0;
+    for (&i, im) in &d.images {
+        let file = format!("media/{}.png", i + 1);
+        put(&mut z, &format!("word/{file}"), &*im.png)?;
+        links += &rel(&format!("img{}", i + 1), "image", &file);
+    }
     for (i, (p, t)) in d.paras.iter().zip(d.text.split('\n')).enumerate() {
-        if let Some(im) = &p.image {
-            let file = format!("media/{}.png", i + 1);
-            put(&mut z, &format!("word/{file}"), &*im.png)?;
-            links += &rel(&format!("img{}", i + 1), "image", &file)
-        }
         if p.table {
             let cells: Vec<_> = t.split('\t').collect();
             let width =
@@ -139,7 +165,7 @@ pub fn encode(d: &Doc) -> Result<Vec<u8>> {
                     body += r#"<w:shd w:fill="E6F0FF"/>"#
                 }
                 body += "</w:tcPr>";
-                body += &paragraph(d, i, k..k + cell.len());
+                body += &paragraph(&mut links, d, i, k..k + cell.len());
                 body += "</w:tc>";
                 k += cell.len() + 1
             }
@@ -148,7 +174,7 @@ pub fn encode(d: &Doc) -> Result<Vec<u8>> {
                 body += "</w:tbl>"
             }
         } else {
-            body += &paragraph(d, i, pos..pos + t.len())
+            body += &paragraph(&mut links, d, i, pos..pos + t.len())
         }
         pos += t.len() + 1;
     }
@@ -207,7 +233,8 @@ pub fn encode(d: &Doc) -> Result<Vec<u8>> {
     );
     put(&mut z, "word/document.xml", body)?;
     let mut styles = format!(
-        r#"<w:styles {NS}><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>"#
+        r#"<w:styles {NS}><w:docDefaults><w:rPrDefault><w:rPr><w:lang w:val="{}"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>"#,
+        esc(&d.language)
     );
     for n in 1..=9 {
         styles += &format!(
@@ -355,6 +382,7 @@ pub fn open(path: &Path) -> Result<Doc> {
     let xml = String::from_utf8(part(&mut z, "word/document.xml")?).map_err(msg)?;
     let doc = Document::parse(&xml).map_err(msg)?;
     let body = child(doc.root_element(), "body").ok_or("Falta el cuerpo del documento")?;
+    d.warnings = limitations(body);
     if let Some(sec) = body.descendants().find(|n| n.has_tag_name("sectPr")) {
         if let Some(sz) = child(sec, "pgSz") {
             d.paper.w = num(att(sz, "w"), d.paper.w);
@@ -374,14 +402,18 @@ pub fn open(path: &Path) -> Result<Doc> {
             .unwrap_or_default()
     };
     let relxml = optional(&mut z, "word/_rels/document.xml.rels");
+    let mut urls = HashMap::new();
     let mut rel = HashMap::new();
     if let Ok(links) = Document::parse(&relxml) {
-        for n in links
-            .root_element()
-            .children()
-            .filter(|n| n.is_element() && att(*n, "TargetMode") != "External")
-        {
+        for n in links.root_element().children().filter(Node::is_element) {
             let path = att(n, "Target");
+            if att(n, "Type").ends_with("/hyperlink") {
+                urls.insert(att(n, "Id").to_owned(), path.to_owned());
+                continue;
+            }
+            if att(n, "TargetMode") == "External" {
+                continue;
+            }
             let path = if let Some(relative) = path.strip_prefix('/') {
                 relative.into()
             } else {
@@ -424,6 +456,9 @@ pub fn open(path: &Path) -> Result<Doc> {
     let mut styles = HashMap::new();
     let mut base = Para::default();
     if let Ok(st) = Document::parse(&stylesxml) {
+        if let Some(l) = st.descendants().find(|n| n.has_tag_name("lang")) {
+            d.language = att(l, "val").to_owned();
+        }
         if let Some(v) = st
             .descendants()
             .find(|v| v.has_tag_name("rPrDefault"))
@@ -513,6 +548,11 @@ pub fn open(path: &Path) -> Result<Doc> {
             if let Some(v) = child(run, "rPr") {
                 readfont(&mut f, v)
             }
+            if let Some(h) = run.ancestors().find(|n| n.has_tag_name("hyperlink")) {
+                f.link = urls.get(att(h, "id")).cloned().or_else(|| {
+                    (!att(h, "anchor").is_empty()).then(|| format!("#{}", att(h, "anchor")))
+                });
+            }
             for x in run.children().filter(Node::is_element) {
                 match x.tag_name().name() {
                     "t" => d.append(&x.text().unwrap_or("").replace(['\r', '\n', '\0'], " "), &f),
@@ -521,7 +561,7 @@ pub fn open(path: &Path) -> Result<Doc> {
                         d.append("\n", &f);
                         let mut next = p.clone();
                         next.page = true;
-                        next.image = None;
+
                         d.paras.push(next)
                     }
                     "br" | "cr" => d.append("\u{2028}", &f),
@@ -538,7 +578,7 @@ pub fn open(path: &Path) -> Result<Doc> {
                                 im.w = (num(att(ex, "cx"), im.w * 635.) / 635.).clamp(1., 4000.);
                                 im.h = (num(att(ex, "cy"), im.h * 635.) / 635.).clamp(1., 4000.);
                             }
-                            d.paras.last_mut().unwrap().image = Some(im);
+                            d.images.insert(d.text.len(), im);
                             d.append("\u{fffc}", &f)
                         }
                     }
@@ -554,4 +594,45 @@ pub fn open(path: &Path) -> Result<Doc> {
         return Err("Documento demasiado grande para esta versión".into());
     }
     Ok(d)
+}
+
+fn limitations(body: Node) -> Vec<String> {
+    let mut items = std::collections::BTreeSet::new();
+    let mut sections = 0;
+    for n in body.descendants().filter(Node::is_element) {
+        let item = match n.tag_name().name() {
+            "sectPr" => {
+                sections += 1;
+                if sections < 2 {
+                    continue;
+                }
+                "Varias secciones o tamaños de papel"
+            }
+            "anchor" => "Objetos flotantes",
+            "fldSimple" | "fldChar" | "instrText" => "Campos automáticos",
+            "del" | "ins" | "moveFrom" | "moveTo" | "rPrChange" | "pPrChange" => {
+                "Control de cambios"
+            }
+            "commentReference" | "commentRangeStart" => "Comentarios",
+            "footnoteReference" | "endnoteReference" => "Notas al pie o al final",
+            "sdt" | "altChunk" | "object" | "pict" | "txbxContent" | "oMath" | "chart"
+            | "AlternateContent" => "Contenido incrustado, fórmulas o cuadros de texto",
+            "gridSpan" | "vMerge" | "hMerge" => "Celdas combinadas",
+            "bookmarkStart" => "Marcadores",
+            "blip" if !att(n, "link").is_empty() => "Imágenes externas",
+            "drawing" if !n.descendants().any(|x| x.has_tag_name("blip")) => "Dibujos sin imagen",
+            _ => continue,
+        };
+        items.insert(item.to_owned());
+    }
+    items.into_iter().collect()
+}
+
+#[test]
+fn warn_about_loss() {
+    let xml = Document::parse(
+        "<body><p><sectPr/><commentReference/><anchor/><ins/><fldSimple/></p><sectPr/></body>",
+    )
+    .unwrap();
+    assert_eq!(limitations(xml.root_element()).len(), 5);
 }

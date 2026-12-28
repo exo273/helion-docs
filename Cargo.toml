@@ -1,7 +1,7 @@
 [package]
 name="meridian-docs"
 edition="2024"
-version="0.1.0"
+version="0.2.0"
 
 [dependencies]
 gtk={package="gtk4",version="0.10",features=["v4_12"]}
@@ -11,6 +11,9 @@ cairo-rs={version="0.21",features=["pdf","png","v1_16"]}
 zip={version="4",default-features=false,features=["deflate"]}
 roxmltree="0.21"
 unicode-segmentation="1.12"
+regex="1"
+scraper={version="0.24",default-features=false}
+ego-tree="0.10"
 
 [profile.dev]
 debug=0

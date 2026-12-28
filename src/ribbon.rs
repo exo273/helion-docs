@@ -8,7 +8,12 @@ pub fn theme(k: &str) {
 }
 impl Ui {
     pub fn action(self: &Rc<Self>, key: &'static str, icon: &str) -> Button {
-        button(self, key, icon, move |u| u.command(key))
+        let b = button(self, key, icon, move |u| u.command(key));
+        b.set_widget_name(key);
+        if let Some((_, shortcut)) = crate::review::KEYS.iter().find(|(cmd, _)| *cmd == key) {
+            b.set_tooltip_text(Some(&format!("{key}  ·  {shortcut}")));
+        }
+        b
     }
     pub fn update_format(&self, e: &Editor) {
         let f = e.now.font();
@@ -19,7 +24,7 @@ impl Ui {
             let Ok(b) = w.downcast::<Button>() else {
                 continue;
             };
-            let active = match b.tooltip_text().as_deref().unwrap_or("") {
+            let active = match b.widget_name().as_str() {
                 "Negrita" => f.bold,
                 "Cursiva" => f.italic,
                 "Subrayado" => f.underline,
@@ -92,6 +97,7 @@ impl Ui {
                     "Salto de página",
                     "Tabla",
                     "Imagen",
+                    "Enlace",
                     "|",
                     "Encabezado y pie",
                     "Número de página",
@@ -144,6 +150,8 @@ impl Ui {
                 "Revisar",
                 &[
                     "Buscar",
+                    "Ortografía",
+                    "Pegar sin formato",
                     "Recuento",
                     "Seleccionar todo",
                     "|",
@@ -242,7 +250,7 @@ impl Ui {
             }
         }
     }
-    fn dialog(&self, title: &str) -> (gtk::Window, Row) {
+    pub fn dialog(&self, title: &str) -> (gtk::Window, Row) {
         let w = gtk::Window::builder()
             .title(title)
             .transient_for(&self.win)
@@ -267,7 +275,7 @@ impl Ui {
         w.add_controller(k);
         (w, body)
     }
-    fn apply(
+    pub fn apply(
         self: &Rc<Self>,
         w: &gtk::Window,
         body: &Row,
@@ -411,70 +419,6 @@ impl Ui {
             true
         })
     }
-    fn search(self: &Rc<Self>) {
-        let (w, b) = self.dialog("Buscar y reemplazar");
-        let q = gtk::Entry::builder()
-            .placeholder_text("Buscar")
-            .activates_default(true)
-            .build();
-        let v = gtk::Entry::builder()
-            .placeholder_text("Reemplazar por")
-            .build();
-        b.append(&q);
-        b.append(&v);
-        let info = label("Se distinguen mayúsculas y minúsculas", "dim-label");
-        b.append(&info);
-        for name in ["Buscar siguiente", "Reemplazar", "Reemplazar todo"] {
-            let (q, v, info) = (q.clone(), v.clone(), info.clone());
-            let button = button(self, name, "", move |u| {
-                let q = q.text().to_string();
-                if q.is_empty() {
-                    return;
-                }
-                let v = v.text().to_string();
-                let e = u.e.borrow();
-                let text = &e.now.doc.text;
-                let r = e.now.selection();
-                if name == "Reemplazar todo" {
-                    let ids = text.match_indices(&q).map(|(i, _)| i).collect::<Vec<_>>();
-                    drop(e);
-                    info.set_text(&format!("{} coincidencias", ids.len()));
-                    u.change(false, |s| {
-                        for i in ids.into_iter().rev() {
-                            s.go(i, false);
-                            s.go(i + q.len(), true);
-                            s.replace(&v)
-                        }
-                    });
-                    return;
-                }
-                if name == "Reemplazar" && text[r.clone()] == q {
-                    drop(e);
-                    u.change(false, |s| s.replace(&v));
-                    return;
-                }
-                let hit = text[r.end..]
-                    .find(&q)
-                    .map(|i| r.end + i)
-                    .or_else(|| text.find(&q));
-                drop(e);
-                if let Some(i) = hit {
-                    u.go(i, false);
-                    u.go(i + q.len(), true);
-                    info.set_text("Coincidencia seleccionada")
-                } else {
-                    info.set_text("Sin resultados")
-                }
-            });
-            if name == "Buscar siguiente" {
-                button.add_css_class("suggested-action");
-                button.remove_css_class("flat");
-                w.set_default_widget(Some(&button))
-            }
-            b.append(&button)
-        }
-        w.present()
-    }
     fn color(self: &Rc<Self>, highlight: bool) {
         let u = self.clone();
         glib::spawn_future_local(async move {
@@ -544,7 +488,7 @@ impl Ui {
                 self.rev.set(self.rev.get() + 1);
                 self.sync(true)
             }
-            "Pegar" | "Copiar" | "Cortar" => self.clipboard(key),
+            "Pegar sin formato" | "Pegar" | "Copiar" | "Cortar" => self.clipboard(key),
             "Seleccionar todo" => {
                 let n = self.e.borrow().now.doc.text.len();
                 self.go(0, false);
@@ -790,7 +734,9 @@ impl Ui {
                 let _ = fs::create_dir_all(data());
                 let _ = fs::write(data().join("theme"), key);
             }
-            "Ayuda" => self.error(HELP),
+            "Ayuda" => self.shortcuts(),
+            "Enlace" => self.link(),
+            "Ortografía" => self.spell(),
             "Recuento" => {
                 let e = self.e.borrow();
                 let d = &e.now.doc;
@@ -847,5 +793,3 @@ fn arrows(scroll: &ScrolledWindow) -> Row {
     adj.connect_value_changed(update);
     row
 }
-
-const HELP: &str = "Ctrl+N   Nuevo documento\nCtrl+O   Abrir DOCX\nCtrl+S   Guardar\nCtrl+Mayús+S   Guardar como\nCtrl+P   Imprimir\nCtrl+Intro   Salto de página\nMayús+Intro   Salto de línea\nCtrl+B / I / U   Negrita, cursiva, subrayado\nCtrl+L / E / R / J   Alineación\nCtrl+1 / 5 / 2   Interlineado\nCtrl+F   Buscar y reemplazar\nCtrl+Z / Y   Deshacer y rehacer\nCtrl+rueda   Zoom\nTab   Siguiente celda de tabla";

@@ -2,7 +2,7 @@
 
 Partimos de la [versión 0.1.0](https://github.com/exo273/meridian-docs/commit/a7bdb81bf2ecfd038700931f73f5d90540917d73). Las versiones siguientes son propuestas. Cada casilla describe un resultado que se pueda verificar. Al completarla, enlazar la prueba o el documento de ejemplo correspondiente.
 
-**Prioridad inmediata.** Antes de ampliar el editor, avisar cuando un DOCX contiene elementos que Docs todavía no puede conservar. Mantener la protección del original durante todo el proceso.
+**Versión actual · 0.2.0.** Incluye las tareas de 0.1.1 y 0.2 en una sola entrega. El siguiente bloque previsto es 0.3.
 
 ## 0.1.0 · Base disponible
 
@@ -13,20 +13,24 @@ Partimos de la [versión 0.1.0](https://github.com/exo273/meridian-docs/commit/a
 
 ## 0.1.1 · Evitar pérdidas al guardar
 
-- [ ] Detectar secciones múltiples, dibujos flotantes, campos, revisiones, comentarios y otros elementos que se simplifican u omiten. Mostrar el resultado al abrir y antes de exportar una copia. [Lector DOCX](src/word.rs)
-- [ ] Conservar las imágenes de un párrafo al dividirlo, unirlo o pegarlo. Hoy el modelo admite una sola imagen por párrafo. [Modelo](src/model.rs)
-- [ ] Impedir que dos ventanas guarden sobre el mismo destino sin aviso. Detectar cambios externos y ofrecer recargar o guardar otra copia.
-- [ ] Mostrar los borradores pendientes al iniciar, con nombre, hora y vista previa. Conservarlos si se cancela el guardado o falla la escritura.
+- [x] Detectar secciones múltiples, dibujos flotantes, campos, revisiones, comentarios y otros elementos que se simplifican u omiten. Mostrar el resultado al abrir y antes de exportar una copia. [Lector DOCX](src/word.rs)
+- [x] Conservar las imágenes de un párrafo al dividirlo, unirlo o pegarlo. Cada imagen tiene su propia posición. [Modelo](src/model.rs)
+- [x] Impedir que dos ventanas guarden sobre el mismo destino sin aviso. Detectar cambios externos y ofrecer recargar o guardar otra copia.
+- [x] Mostrar los borradores pendientes al iniciar, con nombre, hora y vista previa. Conservarlos si se cancela el guardado o falla la escritura.
+
+[Pruebas de guardado y recuperación](src/files.rs) · [Imágenes y DOCX](src/tests.rs) · [Avisos](src/word.rs)
 
 **Prueba de salida.** Abrir un documento con dos imágenes juntas y un comentario, editarlo y simular una interrupción. Recuperar el borrador, comprobar los avisos y verificar que el original conserva exactamente sus bytes.
 
 ## 0.2 · Escritura cotidiana y revisión
 
-- [ ] Mantener la columna visual del cursor con ↑ y ↓. Extender la selección con Mayús o arrastrando más allá del borde entre páginas.
-- [ ] Añadir corrector ortográfico local con idioma por documento, sugerencias, ignorar y diccionario personal, siguiendo el flujo de Notes.
-- [ ] Buscar sin distinguir mayúsculas, filtrar por palabra completa y mostrar coincidencias. Permitir reemplazar dentro de la selección y deshacerlo en un paso.
-- [ ] Pegar texto enriquecido desde otras aplicaciones y ofrecer pegar sin formato. Conservar enlaces y añadir Ctrl+K para editarlos.
-- [ ] Mostrar los atajos en la cinta y permitir buscarlos con F1, como en Slides. [Teclado](src/input.rs)
+- [x] Mantener la columna visual del cursor con ↑ y ↓. Extender la selección con Mayús o arrastrando más allá del borde entre páginas.
+- [x] Añadir corrector ortográfico local con idioma por documento, sugerencias, ignorar y diccionario personal, siguiendo el flujo de Notes.
+- [x] Buscar sin distinguir mayúsculas, filtrar por palabra completa y mostrar coincidencias. Permitir reemplazar dentro de la selección y deshacerlo en un paso.
+- [x] Pegar texto enriquecido desde otras aplicaciones y ofrecer pegar sin formato. Conservar enlaces y añadir Ctrl+K para editarlos.
+- [x] Mostrar los atajos en la cinta y permitir buscarlos con F1, como en Slides. [Teclado](src/input.rs)
+
+[Pegado HTML](src/paste.rs) · [Revisión y búsqueda](src/review.rs) · [Ortografía](src/spell.rs) · [Navegación](src/input.rs)
 
 **Prueba de salida.** Pegar texto con tildes, enlaces y negritas desde otra aplicación. Corregir una palabra, reemplazar solo en una selección y comprobar el resultado tras guardar y reabrir.
 

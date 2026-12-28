@@ -117,8 +117,17 @@ impl State {
             p.before = if level == 0 { 0. } else { 8. };
             p.after = 8.
         });
-        self.doc().format(start..end, |s| *s = f.clone());
+        self.doc().format(start..end, |s| {
+            let link = s.link.take();
+            *s = f.clone();
+            s.link = link
+        });
         self.pending = Some(f)
+    }
+    pub fn insert_image(&mut self, im: Image) {
+        self.block("\u{fffc}", |p| p.align = 1);
+        let at = self.pos;
+        self.doc().images.insert(at, im);
     }
     pub fn block(&mut self, text: &str, edit: impl Fn(&mut Para)) {
         let r = self.selection();
