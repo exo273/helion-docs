@@ -148,8 +148,16 @@ impl Ui {
                 "Tabla",
                 &[
                     "Tabla",
-                    "Añadir fila",
-                    "Añadir columna",
+                    "Estilos de tabla",
+                    "Opciones de fila",
+                    "|",
+                    "Filas",
+                    "Columnas de tabla",
+                    "|",
+                    "Combinar",
+                    "Dividir",
+                    "Distribuir",
+                    "|",
                     "Convertir en texto",
                 ],
             ),
@@ -680,52 +688,13 @@ impl Ui {
                     let text =
                         vec!["\t".repeat(c.value_as_int() as usize - 1); r.value_as_int() as usize]
                             .join("\n");
-                    u.change(false, |s| s.block(&text, |p| p.table = true));
+                    u.change(false, |s| s.insert_table(&text));
                     true
                 })
             }
-            "Añadir fila" | "Añadir columna" | "Convertir en texto" => {
-                let e = self.e.borrow();
-                let d = &e.now.doc;
-                let idx = d.index(e.now.pos);
-                if !d.paras[idx].table {
-                    drop(e);
-                    self.hint.set_text("Coloca el cursor dentro de una tabla.");
-                    return;
-                }
-                let a = d.paras[..idx]
-                    .iter()
-                    .rposition(|p| !p.table)
-                    .map_or(0, |v| v + 1);
-                let z = idx + d.paras[idx..].iter().take_while(|p| p.table).count();
-                let ends: Vec<_> = d
-                    .text
-                    .split('\n')
-                    .scan(0, |k, t| {
-                        *k += t.len() + 1;
-                        Some((*k - 1, t.matches('\t').count()))
-                    })
-                    .collect();
-                drop(e);
-                self.change(false, |s| match key {
-                    "Añadir fila" => {
-                        let (at, n) = ends[idx];
-                        s.go(at, false);
-                        s.replace(&format!("\n{}", "\t".repeat(n)));
-                        s.go(at + 1, false)
-                    }
-                    "Añadir columna" => {
-                        for &(at, _) in ends[a..z].iter().rev() {
-                            s.go(at, false);
-                            s.replace("\t")
-                        }
-                    }
-                    _ => {
-                        for p in &mut s.doc().paras[a..z] {
-                            p.table = false
-                        }
-                    }
-                })
+            "Estilos de tabla" | "Opciones de fila" | "Filas" | "Columnas de tabla"
+            | "Combinar" | "Dividir" | "Distribuir" | "Convertir en texto" => {
+                self.table_command(key)
             }
             "Papel" | "Márgenes" | "Orientación" | "Personalizar" => self.paper(key),
             "Páginas" => self.side.set_visible(!self.side.is_visible()),

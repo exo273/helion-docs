@@ -1,7 +1,7 @@
 use super::*;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
-fn atomic(path: &Path, b: &[u8]) -> Result<()> {
+pub(crate) fn atomic(path: &Path, b: &[u8]) -> Result<()> {
     let parent = path.parent().ok_or("Ruta inválida")?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let tmp = parent.join(format!(".meridian-{}", glib::uuid_string_random()));
@@ -625,6 +625,19 @@ fn gtk_recovery() {
     );
     fs::remove_file(saved).unwrap();
     for _ in 0..40 {
+        ctx.iteration(false);
+    }
+    u.change(false, |s| s.insert_table("Uno\tDos\nTres\tCuatro"));
+    for cmd in [
+        "Estilos de tabla",
+        "Opciones de fila",
+        "Filas",
+        "Columnas de tabla",
+        "Distribuir",
+    ] {
+        u.table_command(cmd);
+    }
+    for _ in 0..50 {
         ctx.iteration(false);
     }
     u.clear_draft();

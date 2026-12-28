@@ -83,7 +83,13 @@ fn drawing(i: usize, im: &Image) -> String {
         r#"<w:r><w:drawing><wp:inline><wp:extent cx="{w}" cy="{h}"/><wp:docPr id="{i}" name="Imagen {i}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="{i}" name="Imagen {i}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img{i}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#
     )
 }
-fn paragraph(links: &mut String, d: &Doc, i: usize, r: std::ops::Range<usize>) -> String {
+fn paragraph(
+    links: &mut String,
+    d: &Doc,
+    i: usize,
+    r: std::ops::Range<usize>,
+    ink: Option<u32>,
+) -> String {
     let p = &d.paras[i];
     let mut s = String::from("<w:p><w:pPr>");
     s += &format!(r#"<w:pStyle w:val="{}"/>"#, esc(&p.style_id));
@@ -123,7 +129,7 @@ fn paragraph(links: &mut String, d: &Doc, i: usize, r: std::ops::Range<usize>) -
     s += &format!(
         r#"<w:spacing w:before="{}" w:after="{}" w:line="{}" w:lineRule="auto"/><w:ind w:left="{}" w:{}="{}"/><w:jc w:val="{}"/>{}</w:pPr>"#,
         tw(p.before),
-        tw(p.after),
+        if p.table.is_some() { 0 } else { tw(p.after) },
         (p.line * 240.).round(),
         tw(indent),
         if first < 0. { "hanging" } else { "firstLine" },
@@ -143,11 +149,25 @@ fn paragraph(links: &mut String, d: &Doc, i: usize, r: std::ops::Range<usize>) -
                 let text = esc(&d.text[start..at])
                     .replace('\t', "</w:t><w:tab/><w:t xml:space=\"preserve\">")
                     .replace('\u{2028}', "</w:t><w:br/><w:t xml:space=\"preserve\">");
-                let run = format!(r#"<w:r>{}<w:t xml:space="preserve">{text}</w:t></w:r>"#, {
-                    let mut base = inherited.clone();
-                    resolve(&d.styles, &f.character).apply(&mut base);
-                    font(f, &base)
-                });
+                let source = if ink.is_some() {
+                    format!(r#" md:originalInk="{:06X}""#, f.ink)
+                } else {
+                    String::new()
+                };
+                let run = format!(
+                    r#"<w:r{source}>{}<w:t xml:space="preserve">{text}</w:t></w:r>"#,
+                    {
+                        let mut base = inherited.clone();
+                        resolve(&d.styles, &f.character).apply(&mut base);
+                        if let Some(ink) = ink {
+                            let mut styled = f.clone();
+                            styled.ink = ink;
+                            font(&styled, &base)
+                        } else {
+                            font(f, &base)
+                        }
+                    }
+                );
                 match f.link.as_deref() {
                     Some(url) if url.starts_with('#') => {
                         s += &format!(
@@ -282,38 +302,83 @@ pub fn encode(d: &Doc) -> Result<Vec<u8>> {
         }
         sections.push(xml + "</w:sectPr>");
     }
+    let mut table_first = 0;
     for (i, (p, t)) in d.paras.iter().zip(d.text.split('\n')).enumerate() {
         let ends = d
             .paras
             .get(i + 1)
             .is_some_and(|next| next.section.is_some());
-        if p.table {
+        if let Some(meta) = &p.table {
             let cells: Vec<_> = t.split('\t').collect();
-            let width = tw(configs[section_id].geometry().0) / cells.len() as i32;
-            let first = i == 0 || p.section.is_some() || !d.paras[i - 1].table;
-            if first {
-                body += r#"<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>"#;
+            let row = meta.normalized(cells.len());
+            let width = configs[section_id].geometry().0;
+            if d.table_start(i) {
+                table_first = i;
+                let look = esc(&serde_json::to_string(&row.look).map_err(msg)?);
+                body += &format!(
+                    r#"<w:tbl xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:md="urn:meridian:docs:table" mc:Ignorable="md" md:look="{look}"><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>"#
+                );
                 for border in ["top", "left", "bottom", "right", "insideH", "insideV"] {
-                    body += &format!(r#"<w:{border} w:val="single" w:sz="4" w:color="9AAEC8"/>"#)
+                    let kind = if row.look.border.is_some() {
+                        "single"
+                    } else {
+                        "nil"
+                    };
+                    body += &format!(
+                        r#"<w:{border} w:val="{kind}" w:sz="4" w:color="{:06X}"/>"#,
+                        row.look.border.unwrap_or_default()
+                    );
                 }
-                body += "</w:tblBorders></w:tblPr><w:tblGrid>";
-                body += &format!(r#"<w:gridCol w:w="{width}"/>"#).repeat(cells.len());
+                body += r#"</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>"#;
+                for w in row.sizes(width) {
+                    body += &format!(r#"<w:gridCol w:w="{}"/>"#, tw(w))
+                }
                 body += "</w:tblGrid>"
             }
-            body += "<w:tr>";
+            body += "<w:tr><w:trPr>";
+            if row.keep {
+                body += "<w:cantSplit/>"
+            }
+            if row.height > 0. {
+                body += &format!(
+                    r#"<w:trHeight w:val="{}" w:hRule="atLeast"/>"#,
+                    tw(row.height)
+                )
+            }
+            if row.repeat {
+                body += "<w:tblHeader/>"
+            }
+            body += "</w:trPr>";
             let mut k = pos;
-            for cell in cells {
-                body += &format!(r#"<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>"#);
-                if first {
-                    body += r#"<w:shd w:fill="E6F0FF"/>"#
+            for (j, (cell, (_, cw))) in cells.into_iter().zip(row.geometry(width)).enumerate() {
+                let (fill, ink) = row.look.paint(i - table_first, j, d.table_end(i));
+                let meta = &row.cells[j];
+                let local = if meta.fill.is_some() {
+                    r#" md:local="1""#
+                } else {
+                    ""
+                };
+                body += &format!(
+                    r#"<w:tc{local}><w:tcPr><w:tcW w:w="{}" w:type="dxa"/>"#,
+                    tw(cw)
+                );
+                if meta.span > 1 {
+                    body += &format!(r#"<w:gridSpan w:val="{}"/>"#, meta.span)
                 }
-                body += "</w:tcPr>";
-                body += &paragraph(&mut links, d, i, k..k + cell.len());
+                body += &format!(
+                    r#"<w:shd w:fill="{:06X}"/></w:tcPr>"#,
+                    meta.fill.unwrap_or(fill)
+                );
+                let mut at = k;
+                for part in cell.split(crate::table::PARA) {
+                    body += &paragraph(&mut links, d, i, at..at + part.len(), ink);
+                    at += part.len() + 3;
+                }
                 body += "</w:tc>";
-                k += cell.len() + 1
+                k += cell.len() + 1;
             }
             body += "</w:tr>";
-            if ends || !d.paras.get(i + 1).is_some_and(|p| p.table) {
+            if d.table_end(i) {
                 body += "</w:tbl>";
                 if ends {
                     body += &format!(
@@ -323,7 +388,7 @@ pub fn encode(d: &Doc) -> Result<Vec<u8>> {
                 }
             }
         } else {
-            let mut xml = paragraph(&mut links, d, i, pos..pos + t.len());
+            let mut xml = paragraph(&mut links, d, i, pos..pos + t.len(), None);
             if ends {
                 xml.insert_str(xml.find("</w:pPr>").unwrap(), &sections[section_id]);
             }
@@ -836,7 +901,59 @@ pub fn open(path: &Path) -> Result<Doc> {
             .and_then(|v| styles.get(val(v, "pStyle")))
             .cloned()
             .unwrap_or_else(|| base.clone());
-        p.table = table;
+        if table {
+            let tbl = node.parent().unwrap();
+            let tr = child(node, "trPr").unwrap_or(node);
+            let flag = |tag| child(tr, tag).is_some_and(|v| on(att(v, "val")));
+            let style = serde_json::from_str::<crate::table_style::Look>(att(tbl, "look")).ok();
+            let widths = child(tbl, "tblGrid")
+                .into_iter()
+                .flat_map(|v| v.children())
+                .filter(|v| v.has_tag_name("gridCol"))
+                .map(|v| num(att(v, "w"), 1.).max(0.1))
+                .collect();
+            let cells = node
+                .children()
+                .filter(|v| v.has_tag_name("tc"))
+                .map(|tc| {
+                    let pr = child(tc, "tcPr").unwrap_or(tc);
+                    crate::table::GridCell {
+                        span: val(pr, "gridSpan")
+                            .parse::<usize>()
+                            .unwrap_or(1)
+                            .clamp(1, 256),
+                        fill: if style.is_some() && att(tc, "local") != "1" {
+                            None
+                        } else {
+                            child(pr, "shd").and_then(|v| color(att(v, "fill")))
+                        },
+                    }
+                })
+                .collect();
+            let look = style.unwrap_or_else(|| {
+                let mut look = crate::table_style::Look::default();
+                if let Some(border) = child(tbl, "tblPr")
+                    .and_then(|v| child(v, "tblBorders"))
+                    .and_then(|v| child(v, "top"))
+                {
+                    look.border = if matches!(att(border, "val"), "nil" | "none") {
+                        None
+                    } else {
+                        color(att(border, "color")).or(look.border)
+                    };
+                }
+                look
+            });
+            p.table = Some(crate::table::GridRow {
+                cells,
+                widths,
+                height: num(val(tr, "trHeight"), 0.).max(0.),
+                keep: flag("cantSplit"),
+                repeat: flag("tblHeader"),
+                start: !node.prev_siblings().skip(1).any(|v| v.has_tag_name("tr")),
+                look,
+            });
+        }
         if let Some(s) = pr {
             props(&mut p, s);
             if let Some(n) = child(s, "numPr") {
@@ -861,11 +978,20 @@ pub fn open(path: &Path) -> Result<Doc> {
         new_section = pr.is_some_and(|v| child(v, "sectPr").is_some());
         d.paras.push(current);
         let mut nc = 0;
+        let mut has_p = false;
         for run in node
             .descendants()
-            .filter(|n| n.has_tag_name("r") || n.has_tag_name("tc"))
+            .filter(|n| n.has_tag_name("r") || n.has_tag_name("tc") || table && n.has_tag_name("p"))
         {
+            if run.has_tag_name("p") {
+                if has_p {
+                    d.append("\u{2029}", &p.font)
+                }
+                has_p = true;
+                continue;
+            }
             if run.has_tag_name("tc") {
+                has_p = false;
                 if nc > 0 {
                     d.append("\t", &p.font)
                 }
@@ -877,6 +1003,9 @@ pub fn open(path: &Path) -> Result<Doc> {
                 f.character = val(v, "rStyle").to_string();
                 resolve(&d.styles, &f.character).apply(&mut f);
                 readfont(&mut f, v)
+            }
+            if table && let Some(n) = color(att(run, "originalInk")) {
+                f.ink = n
             }
             if let Some(h) = run.ancestors().find(|n| n.has_tag_name("hyperlink")) {
                 f.link = urls.get(att(h, "id")).cloned().or_else(|| {
@@ -943,7 +1072,7 @@ fn limitations(body: Node) -> Vec<String> {
             "footnoteReference" | "endnoteReference" => "Notas al pie o al final",
             "sdt" | "altChunk" | "object" | "pict" | "txbxContent" | "oMath" | "chart"
             | "AlternateContent" => "Contenido incrustado, fórmulas o cuadros de texto",
-            "gridSpan" | "vMerge" | "hMerge" => "Celdas combinadas",
+            "vMerge" | "hMerge" => "Celdas combinadas",
             "bookmarkStart" => "Marcadores",
             "blip" if !att(n, "link").is_empty() => "Imágenes externas",
             "drawing" if !n.descendants().any(|x| x.has_tag_name("blip")) => "Dibujos sin imagen",

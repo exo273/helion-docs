@@ -16,7 +16,7 @@ fn page_break_roundtrip() {
     assert_eq!(v.initial.normal.footer, d.initial.normal.footer);
     assert!(v.initial.normal.number);
     assert_eq!(Book::new(&v).len(), 2);
-    assert_eq!(v.paras.iter().filter(|p| p.table).count(), 5);
+    assert_eq!(v.paras.iter().filter(|p| p.table.is_some()).count(), 5);
     assert_eq!(v.paras.iter().filter(|p| p.list == 2).count(), 3);
     assert!(v.font(1).bold);
     assert_eq!(v.font(1).size, 25.);
@@ -133,7 +133,7 @@ fn oversized_row_continues() {
     let mut s = State::default();
     s.block(
         &format!("{}\t{}", "Palabra ".repeat(500), "Celda ".repeat(650)),
-        |p| p.table = true,
+        |p| p.table = Some(Default::default()),
     );
     let b = Book::new(&s.doc);
     assert!(b.len() > 1);
@@ -387,7 +387,7 @@ fn heading_returns_to_body() {
 fn section_after_table() {
     let mut s = State::default();
     s.replace("Uno\tDos");
-    s.paras(|p| p.table = true);
+    s.paras(|p| p.table = Some(Default::default()));
     s.split_section(false);
     s.replace("Anexo");
     let d = roundtrip(&s.doc);
@@ -539,4 +539,137 @@ fn restart_continue() {
     s.go(2, false);
     s.list_depth(false);
     assert_eq!(s.doc.markers(), ["1", "2", "3", "4"]);
+}
+
+#[test]
+fn edit_cells() {
+    let mut s = State::default();
+    s.insert_table("á\tB\tC\n1\t2\t3");
+    s.table_edit("Combinar").unwrap();
+    assert_eq!(s.doc.paras[0].table.as_ref().unwrap().cells[0].span, 2);
+    s.table_edit("Dividir").unwrap();
+    assert_eq!(s.doc.text, "á\tB\tC\n1\t2\t3\n");
+    s.table_edit("Añadir columna").unwrap();
+    assert_eq!(s.doc.text, "á\t\tB\tC\n1\t\t2\t3\n");
+    s.table_edit("Eliminar columna").unwrap();
+    s.table_edit("Insertar encima").unwrap();
+    s.table_edit("Eliminar fila").unwrap();
+    assert_eq!(s.doc.text, "á\tB\tC\n1\t2\t3\n");
+    s.go(s.doc.text.len() - 1, false);
+    s.table_tab(false);
+    assert!(s.doc.text.ends_with("3\n\t\t\n"));
+    s.replace("Anexo");
+    s.enter(false);
+    s.replace("Segunda línea");
+    assert_eq!(roundtrip(&s.doc).text, s.doc.text);
+    s.table_edit("Convertir en texto").unwrap();
+    assert!(s.doc.text.contains("Anexo\nSegunda línea"));
+    assert!(s.doc.paras.iter().all(|p| p.table.is_none()));
+}
+#[test]
+fn table_drag() {
+    let mut s = State::default();
+    s.insert_table("A\tB\nC\tD");
+    let b = Book::new(&s.doc);
+    let x = b.paper(0).w / 2.;
+    let edge = b.edge(0, x, 80.).unwrap();
+    s.resize_table(edge, 32., 0.);
+    let b = Book::new(&s.doc);
+    assert!(b.edge(0, x + 32., 80.).is_some());
+    let edge = b.edge(0, 80., 72. + edge.height).unwrap();
+    s.resize_table(edge, 0., 18.);
+    assert_eq!(
+        s.doc.paras[0].table.as_ref().unwrap().height,
+        edge.height + 18.
+    );
+    assert_eq!(
+        s.doc.paras[0].table.as_ref().unwrap().widths,
+        s.doc.paras[1].table.as_ref().unwrap().widths
+    );
+}
+#[test]
+fn report_table() {
+    let mut s = State::default();
+    let mut rows = vec![
+        "Código\tProyecto\tAvance".to_owned(),
+        "Fase inicial\tSeguimiento trimestral\t2026".into(),
+    ];
+    for i in 1usize..=52 {
+        rows.push(format!(
+            "P-{i:02}\t{} · etapa {}\t{} %",
+            ["Editorial", "Diseño", "Investigación", "Desarrollo"][i % 4],
+            i.div_ceil(4),
+            30 + i
+        ));
+    }
+    s.insert_table(&rows.join("\n"));
+    s.go(rows[0].len() + 1, false);
+    s.table_edit("Combinar").unwrap();
+    for p in &mut s.doc().paras {
+        if let Some(r) = &mut p.table {
+            r.look = table_style::Look::preset(1);
+            r.keep = true;
+            r.height = 32.;
+            r.widths = vec![1., 3., 1.];
+        }
+    }
+    let d = roundtrip(&s.doc);
+    assert_eq!(d.text, s.doc.text);
+    let g = table::Grid::at(&d, 0).unwrap();
+    assert_eq!(g.rows.len(), rows.len());
+    assert!(g.rows[0].row.repeat);
+    assert!(g.rows[1].row.keep);
+    assert_eq!(g.rows[1].row.cells[0].span, 2);
+    assert_eq!(g.rows[1].row.look, table_style::Look::preset(1));
+    let b = Book::new(&d);
+    let original = Book::new(&s.doc);
+    assert_eq!(b.len(), 3);
+    assert_eq!(original.len(), 3);
+    for n in 0..3 {
+        assert_eq!(b.start(n), original.start(n));
+    }
+    if let Ok(dir) = std::env::var("DOCS_FIXTURES") {
+        let path = Path::new(&dir).join("Tablas.docx");
+        fs::write(&path, word::encode(&s.doc).unwrap()).unwrap();
+        fs::write(path.with_extension("pdf"), b.pdf(&d).unwrap()).unwrap();
+    }
+}
+
+#[test]
+#[ignore = "set WRITER_TABLE to the Writer round trip of Tablas.docx"]
+fn writer_table() {
+    let d = word::open(Path::new(&std::env::var("WRITER_TABLE").unwrap())).unwrap();
+    let g = table::Grid::at(&d, d.text.find("Código").unwrap()).unwrap();
+    assert_eq!(g.rows.len(), 54);
+    assert!(g.rows[0].row.repeat);
+    assert!(g.rows[1].row.keep);
+    assert_eq!(g.rows[1].row.cells[0].span, 2);
+    assert!(g.rows[1].row.widths[1] > 2. * g.rows[1].row.widths[0]);
+    assert!(
+        d.text
+            .contains("Fase inicial\u{2029}Seguimiento trimestral")
+    );
+    assert!(d.text.contains("P-52"));
+    assert_eq!(Book::new(&d).len(), 3);
+}
+
+#[test]
+fn split_row_policy() {
+    let mut s = State::default();
+    s.insert_table("Referencia\tEstado\nParte 1\tDatos\nParte 2\tFin");
+    s.doc().paras[1].table.as_mut().unwrap().height = 590.;
+    let at = s.doc.text.find("Fin").unwrap();
+    s.go(at, false);
+    s.paste_text("Uno\nDos\nTres\nCuatro\nCinco\nSeis\n");
+    assert_eq!(s.doc.paras.len(), 4);
+    let b = Book::new(&s.doc);
+    assert_eq!(b.lines[b.index(at)].page, 0);
+    assert_eq!(b.len(), 2);
+    s.doc().paras[2].table.as_mut().unwrap().keep = true;
+    let b = Book::new(&s.doc);
+    assert_eq!(b.lines[b.index(at)].page, 1);
+    assert!(b.lines[b.index(at)].y > 95.);
+    s.doc().paras[0].table.as_mut().unwrap().repeat = false;
+    let b = Book::new(&s.doc);
+    assert!(b.lines[b.index(at)].y < 90.);
 }

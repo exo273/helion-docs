@@ -4,6 +4,17 @@ use glib::Propagation::{Proceed, Stop};
 use unicode_segmentation::UnicodeSegmentation;
 thread_local! {static CLIP: RefCell<Option<(gdk::ContentProvider,State)>>=const{RefCell::new(None)};}
 impl Ui {
+    fn table_edge(&self, x: f64, y: f64) -> Option<layout::Edge> {
+        let e = self.e.borrow();
+        let b = &e.book;
+        let k = self.scale();
+        let n = b.at_y(y, k);
+        b.edge(
+            n,
+            (x - self.left(b.paper(n).w)) / k,
+            (y - b.origin(n, k)) / k,
+        )
+    }
     fn hit(&self, x: f64, y: f64) -> usize {
         let e = self.e.borrow();
         let b = &e.book;
@@ -51,7 +62,7 @@ impl Ui {
                         return;
                     }
                     if current() {
-                        u.change(false, |st| st.replace(&s))
+                        u.change(false, |st| st.paste_text(&s))
                     }
                 } else if rich && let Ok(Some(t)) = cb.read_texture_future().await {
                     let im = word::image(t.save_to_png_bytes().as_ref(), 380.);
@@ -180,6 +191,9 @@ impl Ui {
                 } else {
                     i..d.next(i)
                 };
+                if sel_is_boundary(d, i, &r) {
+                    return true;
+                }
                 if r.is_empty() {
                     return true;
                 }
@@ -203,17 +217,10 @@ impl Ui {
                 });
                 return true;
             }
-            K::Tab | K::ISO_Left_Tab if d.paras[d.index(i)].table => {
-                if shift {
-                    d.text[..i]
-                        .rmatch_indices(['\t', '\n'])
-                        .nth(1)
-                        .map_or(0, |v| v.0 + 1)
-                } else {
-                    d.text[i..]
-                        .find(['\t', '\n'])
-                        .map_or(d.text.len(), |j| i + j + 1)
-                }
+            K::Tab | K::ISO_Left_Tab if d.paras[d.index(i)].table.is_some() => {
+                drop(e);
+                self.change(false, |s| s.table_tab(shift));
+                return true;
             }
             K::Tab | K::ISO_Left_Tab if d.paras[d.index(i)].list != 0 => {
                 drop(e);
@@ -317,6 +324,18 @@ impl Ui {
             }
         });
         self.area.add_controller(click);
+        let hover = gtk::EventControllerMotion::new();
+        let weak = Rc::downgrade(self);
+        hover.connect_motion(move |_, x, y| {
+            if let Some(u) = weak.upgrade() {
+                u.area.set_cursor_from_name(Some(match u.table_edge(x, y) {
+                    Some(e) if e.col == 0 => "row-resize",
+                    Some(_) => "col-resize",
+                    None => "text",
+                }))
+            }
+        });
+        self.area.add_controller(hover);
         let drag = gtk::GestureDrag::new();
         let pointer = Rc::new(Cell::new(None::<(f64, f64)>));
         let pos = pointer.clone();
@@ -325,15 +344,43 @@ impl Ui {
             if let Some(u) = weak.upgrade()
                 && let Some((x, y)) = g.start_point()
             {
+                if let Some(edge) = u.table_edge(x, y) {
+                    u.table_guide.set(Some((
+                        edge.col > 0,
+                        if edge.col > 0 { x + dx } else { y + dy },
+                    )));
+                    u.area.queue_draw();
+                    return;
+                }
                 let adj = u.scroll.vadjustment();
                 pos.set(Some((x + dx, y + dy - adj.value())));
                 u.go(u.hit(x + dx, y + dy), true);
             }
         });
         let pos = pointer.clone();
-        drag.connect_drag_end(move |_, _, _| pos.set(None));
+        let weak = Rc::downgrade(self);
+        drag.connect_drag_end(move |gesture, dx, dy| {
+            pos.set(None);
+            let Some(u) = weak.upgrade() else { return };
+            u.table_guide.set(None);
+            u.area.queue_draw();
+            if let Some((x, y)) = gesture.start_point()
+                && let Some(edge) = u.table_edge(x, y)
+                && dx.abs() + dy.abs() > 1.
+            {
+                let k = u.scale();
+                u.change(false, |s| s.resize_table(edge, dx / k, dy / k))
+            }
+        });
         let pos = pointer.clone();
-        drag.connect_cancel(move |_, _| pos.set(None));
+        let weak = Rc::downgrade(self);
+        drag.connect_cancel(move |_, _| {
+            pos.set(None);
+            if let Some(u) = weak.upgrade() {
+                u.table_guide.set(None);
+                u.area.queue_draw()
+            }
+        });
         self.area.add_controller(drag);
         let weak = Rc::downgrade(self);
         glib::timeout_add_local(Duration::from_millis(35), move || {
@@ -375,4 +422,12 @@ impl Ui {
             glib::ControlFlow::Continue
         });
     }
+}
+
+fn sel_is_boundary(d: &Doc, i: usize, r: &std::ops::Range<usize>) -> bool {
+    r.len() == 1
+        && (d.paras[d.index(i)].table.is_some()
+            || d.paras[d.index(r.end)].table.is_some()
+            || d.paras[d.index(r.start)].table.is_some())
+        && matches!(&d.text[r.clone()], "\t" | "\n")
 }
