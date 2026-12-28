@@ -199,6 +199,7 @@ fn context_smoke() {
     adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
     settle();
 
+    assert!(u.title.text().ends_with("·   Helion Docs"));
     eprintln!("HEIGHT {}", u.tools.height());
     assert!(u.tools.height() <= 34);
     let shot = gtk::WidgetPaintable::new(Some(&u.win));
