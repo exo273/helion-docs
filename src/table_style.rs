@@ -173,11 +173,12 @@ impl Ui {
             "Distribuir" => &["Distribuir columnas", "Distribuir filas"],
             "Opciones de fila" => {
                 let (w, b) = self.dialog(key);
-                let repeat = gtk::CheckButton::with_label("Repetir la primera fila en cada página");
+                let repeat =
+                    gtk::CheckButton::with_label(tr("Repetir la primera fila en cada página"));
                 repeat.set_active(g.rows[0].row.repeat);
                 b.append(&repeat);
                 let split =
-                    gtk::CheckButton::with_label("Permitir dividir esta fila entre páginas");
+                    gtk::CheckButton::with_label(tr("Permitir dividir esta fila entre páginas"));
                 split.set_active(!g.rows[g.i].row.keep);
                 b.append(&split);
                 let height = gtk::SpinButton::with_range(0., 1500., 1.);
@@ -270,7 +271,7 @@ impl Ui {
             if i == 1 {
                 colors.attach(&Label::new(Some(title)), 0, y, 1, 1)
             } else {
-                let check = gtk::CheckButton::with_label(title);
+                let check = gtk::CheckButton::with_label(tr(title));
                 let idx = flags.len();
                 let l = look.clone();
                 let p = preview.clone();

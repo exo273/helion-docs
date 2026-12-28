@@ -445,6 +445,8 @@ impl Ui {
             text.set_ellipsize(gtk::pango::EllipsizeMode::End);
             text.set_max_width_chars(17);
             b.set_child(Some(&text));
+            b.set_tooltip_text(Some(name));
+            b.update_property(&[gtk::accessible::Property::Label(name)]);
             b.set_hexpand(true);
             row.append(&b);
             if t.level > 0 {

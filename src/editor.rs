@@ -232,6 +232,8 @@ impl Editor {
             self.last = None;
             return;
         }
+        self.book
+            .reflow(&old.doc, &self.now.doc, old.selection().start);
         if !typing || self.last.is_none_or(|t| t.elapsed().as_millis() > 800) {
             if self.undo.len() >= 80 {
                 self.undo.remove(0);
@@ -240,7 +242,6 @@ impl Editor {
         }
         self.redo.clear();
         self.last = typing.then(Instant::now);
-        self.book = Book::new(&self.now.doc);
     }
     pub fn history(&mut self, redo: bool) {
         let (a, b) = if redo {

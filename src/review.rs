@@ -12,6 +12,11 @@ pub const KEYS: &[(&str, &str)] = &[
     ("Ortografía", "F7"),
     ("Enlace", "Ctrl+K"),
     ("Ayuda", "F1"),
+    ("Ir a la cinta", "F6"),
+    ("Volver al documento", "Esc / F6"),
+    ("Idioma de la interfaz", "Ctrl+Mayús+L"),
+    ("Control de cambios", "Ctrl+Mayús+E"),
+    ("Comentar", "Ctrl+Mayús+M"),
     ("Deshacer", "Ctrl+Z"),
     ("Rehacer", "Ctrl+Y / Ctrl+Mayús+Z"),
     ("Seleccionar todo", "Ctrl+A"),
@@ -117,17 +122,17 @@ impl Ui {
     pub fn search(self: &Rc<Self>) {
         let (w, b) = self.dialog("Buscar y reemplazar");
         let q = gtk::Entry::builder()
-            .placeholder_text("Buscar")
+            .placeholder_text(tr("Buscar"))
             .activates_default(true)
             .build();
         let v = gtk::Entry::builder()
-            .placeholder_text("Reemplazar por")
+            .placeholder_text(tr("Reemplazar por"))
             .build();
         b.append(&q);
         b.append(&v);
-        let case = gtk::CheckButton::with_label("Distinguir mayúsculas");
-        let whole = gtk::CheckButton::with_label("Palabra completa");
-        let only = gtk::CheckButton::with_label("Solo en la selección inicial");
+        let case = gtk::CheckButton::with_label(tr("Distinguir mayúsculas"));
+        let whole = gtk::CheckButton::with_label(tr("Palabra completa"));
+        let only = gtk::CheckButton::with_label(tr("Solo en la selección inicial"));
         let scope = Rc::new(RefCell::new(self.e.borrow().now.selection()));
         only.set_sensitive(!scope.borrow().is_empty());
         for c in [&case, &whole, &only] {
@@ -248,18 +253,19 @@ impl Ui {
     pub fn shortcuts(self: &Rc<Self>) {
         let (w, b) = self.dialog("Atajos de teclado");
         let q = gtk::SearchEntry::new();
-        q.set_placeholder_text(Some("Buscar acción o tecla"));
+        q.set_placeholder_text(Some(tr("Buscar acción o tecla")));
         b.append(&q);
         let list = Row::new(Vertical, 8);
         let mut rows = vec![];
         for &(key, shortcut) in KEYS {
             let row = Row::new(Horizontal, 22);
+            let shortcut = i18n::shortcut(shortcut);
             let name = label(key, "body");
             name.set_hexpand(true);
             row.append(&name);
-            row.append(&label(shortcut, "dim-label"));
+            row.append(&label(&shortcut, "dim-label"));
             list.append(&row);
-            rows.push((format!("{key} {shortcut}").to_lowercase(), row));
+            rows.push((format!("{} {shortcut}", tr(key)).to_lowercase(), row));
         }
         q.connect_search_changed(move |q| {
             let t = q.text().to_lowercase();

@@ -1211,3 +1211,197 @@ fn overlapping_review_deletions() {
     d.decide_all(false, false);
     assert_eq!(d.text, "árbol");
 }
+
+#[test]
+#[ignore = "DOCS_PAGES=10, 100 or 300, run individually"]
+fn benchmark_pages() {
+    use std::time::Instant;
+    let n: usize = std::env::var("DOCS_PAGES").unwrap().parse().unwrap();
+    let mut d = Doc::default();
+    let text =
+        "El informe reúne las propuestas de cada equipo y detalla la evolución del trimestre. ";
+    d.replace(
+        0..0,
+        &(0..n * 8)
+            .map(|j| format!("{} · {}", j + 1, text.repeat(3)))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        &Font::default(),
+    );
+    for j in (8..n * 8).step_by(8) {
+        d.paras[j].page = true;
+    }
+    let tmp = std::env::temp_dir().join(format!("{}.docx", glib::uuid_string_random()));
+    fs::write(&tmp, word::encode(&d).unwrap()).unwrap();
+    drop(d);
+    let t = Instant::now();
+    let mut e = Editor::new(word::open(&tmp).unwrap());
+    let open = t.elapsed();
+    fs::remove_file(tmp).unwrap();
+    assert_eq!(e.book.len(), n);
+    e.go(e.now.doc.text.len(), false);
+    let t = Instant::now();
+    for _ in 0..10 {
+        e.change(true, |s| s.replace("x"))
+    }
+    let edit = t.elapsed() / 10;
+    assert_eq!(e.book.recomposed, 1);
+    let surface = gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, 900, 1200).unwrap();
+    let c = gtk::cairo::Context::new(&surface).unwrap();
+    let t = Instant::now();
+    for j in 0..n {
+        let page = e.book.at_y(e.book.origin(j, 1.) + 1., 1.);
+        e.book.paint(&c, &e.now.doc, page, 0..0, None);
+    }
+    let paint = t.elapsed() / n as u32;
+    let t = Instant::now();
+    let pdf = e.book.pdf(&e.now.doc).unwrap();
+    let export = t.elapsed();
+    assert!(pdf.len() > 100);
+    let mem = fs::read_to_string("/proc/self/status").unwrap();
+    println!(
+        "BENCH {n} {open:?} {edit:?} {paint:?} {export:?} {}",
+        mem.lines().find(|l| l.starts_with("VmHWM")).unwrap()
+    );
+}
+
+#[test]
+fn incremental_pages_match_full() {
+    let mut d = Doc::default();
+    d.replace(
+        0..0,
+        &(0..90)
+            .map(|j| format!("{j} · {}", "Edición rápida. ".repeat(14)))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        &Font::default(),
+    );
+    d.initial.columns = 2;
+    d.paras[30].page = true;
+    d.paras[44].keep_next = true;
+    let mut e = Editor::new(d);
+    for (paragraph, txt) in [
+        (89, "ñ"),
+        (12, "ó"),
+        (45, "un cambio que ocupa varias líneas ".repeat(24).as_str()),
+        (5, ""),
+        (87, "final"),
+    ] {
+        let r = e.now.doc.ranges()[paragraph].clone();
+        e.go(r.end, false);
+        if txt.is_empty() {
+            e.go(r.start, true)
+        }
+        e.change(true, |s| s.replace(txt));
+        if paragraph == 89 {
+            assert_eq!(e.book.recomposed, 1)
+        }
+        if paragraph == 12 {
+            assert!(e.book.recomposed < 78)
+        }
+        let full = Book::new(&e.now.doc);
+        assert_eq!(full.len(), e.book.len());
+        assert_eq!(full.lines.len(), e.book.lines.len());
+        for (a, b) in full.lines.iter().zip(&e.book.lines) {
+            assert_eq!(
+                (a.start, a.end, a.x, a.y, a.page, a.cx(a.end)),
+                (b.start, b.end, b.x, b.y, b.page, b.cx(b.end))
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "isolated GTK display"]
+fn keyboard_and_accessibility() {
+    use gdk::{Key as K, ModifierType as M};
+    use gtk::subclass::prelude::*;
+    adw::init().unwrap();
+    let app = adw::Application::builder()
+        .application_id("io.github.exo273.DocsAccessTest")
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.register(gio::Cancellable::NONE).unwrap();
+    let u = build(&app, Doc::default(), None);
+    u.im.emit_by_name::<()>("commit", &[&"Árbol 🌿"]);
+    let imp = u.area.imp();
+    assert_eq!(imp.caret_position(), 7);
+    assert!(u.key(K::Left, M::SHIFT_MASK));
+    assert_eq!(imp.selection()[0].start(), 6);
+    assert_eq!(imp.selection()[0].length(), 1);
+    assert_eq!(imp.contents(6, 7).unwrap().as_ref(), "🌿\0".as_bytes());
+    assert_eq!(
+        imp.contents_at(1, gtk::AccessibleTextGranularity::Word)
+            .unwrap()
+            .2
+            .as_ref(),
+        "Árbol".as_bytes()
+    );
+    u.key(K::BackSpace, M::empty());
+    u.key(K::Return, M::empty());
+    u.change(false, |s| s.insert_table("A\tB\nC\tD"));
+    assert!(u.key(K::Tab, M::empty()));
+    assert!(imp.cell.borrow().ends_with("2 · B"));
+    u.im.emit_by_name::<()>("commit", &[&"Ú"]);
+    assert!(u.e.borrow().now.doc.text.contains("ÚB"));
+    u.key(K::ISO_Left_Tab, M::SHIFT_MASK);
+    assert!(imp.cell.borrow().ends_with("1 · A"));
+    u.key(K::F6, M::empty());
+    assert!(!u.area.is_focus());
+    u.key(K::F6, M::empty());
+    assert!(u.area.is_focus());
+    u.command("Idioma de la interfaz");
+}
+
+#[test]
+#[ignore = "isolated GTK display and DOCS_SHOTS"]
+fn visual_matrix() {
+    adw::init().unwrap();
+    let css = gtk::CssProvider::new();
+    css.load_from_string(include_str!("style.css"));
+    gtk::style_context_add_provider_for_display(
+        &gdk::Display::default().unwrap(),
+        &css,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+    let app = adw::Application::builder()
+        .application_id("io.github.exo273.DocsVisualTest")
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.register(gio::Cancellable::NONE).unwrap();
+    let u = build(&app, sample::example(), None);
+    let folder = PathBuf::from(std::env::var("DOCS_SHOTS").unwrap());
+    let ctx = glib::MainContext::default();
+    let settle = || {
+        for _ in 0..35 {
+            while ctx.pending() {
+                ctx.iteration(false);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let snap = |win: &gtk::Window, name: &str| {
+        let widget = gtk::WidgetPaintable::new(Some(win));
+        let snapshot = gtk::Snapshot::new();
+        widget.snapshot(&snapshot, win.width() as f64, win.height() as f64);
+        let node = snapshot.to_node().unwrap();
+        let tex = win.renderer().unwrap().render_texture(&node, None);
+        tex.save_to_png(folder.join(format!("{name}.png"))).unwrap();
+    };
+    for theme in ["Claro", "Oscuro"] {
+        ribbon::theme(theme);
+        settle();
+        assert!(u.tabs.height() >= u.tabs.first_child().unwrap().height());
+        assert!(u.rail.width() >= 132);
+        snap(u.win.upcast_ref(), theme);
+        u.command("Idioma de la interfaz");
+        settle();
+        let dialog = gtk::Window::list_toplevels()
+            .into_iter()
+            .filter_map(|v| v.downcast::<gtk::Window>().ok())
+            .find(|w| w.is_visible() && w.is_modal())
+            .unwrap();
+        snap(&dialog, &format!("{theme}-dialog"));
+        dialog.close();
+    }
+}

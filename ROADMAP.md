@@ -2,7 +2,7 @@
 
 Partimos de la [versión 0.1.0](https://github.com/exo273/meridian-docs/commit/a7bdb81bf2ecfd038700931f73f5d90540917d73). Las versiones siguientes son propuestas. Cada casilla describe un resultado que se pueda verificar. Al completarla, enlazar la prueba o el documento de ejemplo correspondiente.
 
-**Versión actual · 0.8.0.** El siguiente bloque previsto es 0.9, rendimiento, accesibilidad e idiomas.
+**Versión actual · 0.9.0.** El siguiente bloque previsto es 1.0, validación de compatibilidad y distribución.
 
 ## 0.1.0 · Base disponible
 
@@ -107,12 +107,14 @@ La prueba parte de 50 páginas. Al insertar un capítulo, el destino final pasa 
 
 ## 0.9 · Rendimiento, accesibilidad e idiomas
 
-- [ ] Medir apertura, escritura, desplazamiento, memoria y exportación en documentos de 10, 100 y 300 páginas. Recalcular desde el párrafo editado hasta que se estabilice la paginación.
-- [ ] Exponer al lector de pantalla el texto, el cursor, la selección y las celdas. Completar una sesión de edición sin ratón.
-- [ ] Incorporar el selector de idiomas de la suite, con español predeterminado y traducciones de la interfaz y la ayuda.
-- [ ] Revisar la cinta, los diálogos y las miniaturas en claro y oscuro, con escalas de 100 %, 150 % y 200 %.
+- [x] Medir apertura, escritura, desplazamiento, memoria y exportación en documentos de 10, 100 y 300 páginas. Recalcular desde el párrafo editado hasta que se estabilice la paginación.
+- [x] Exponer al lector de pantalla el texto, el cursor, la selección y las celdas. Completar una sesión de edición sin ratón.
+- [x] Incorporar el selector de idiomas de la suite, con español predeterminado y traducciones de la interfaz y la ayuda.
+- [x] Revisar la cinta, los diálogos y las miniaturas en claro y oscuro, con escalas de 100 %, 150 % y 200 %.
 
 **Prueba de salida.** Publicar las mediciones antes y después en el mismo equipo. Comprobar que escribir en la última página no recompone innecesariamente las anteriores.
+
+**Alcance verificado.** [Mediciones y condiciones](RENDIMIENTO.md). Se comprobó la interfaz de accesibilidad de GTK, la edición con teclado y la navegación entre celdas. La prueba al 150 % amplía la tipografía. Quedan por probar Orca y el escalado fraccional del compositor. Los idiomas cubren la cinta y la ayuda de atajos, con traducción parcial en diálogos especializados.
 
 ## 1.0 · Validación de compatibilidad y distribución
 

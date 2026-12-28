@@ -336,7 +336,8 @@ impl Ui {
                 });
                 let tile = Row::new(Vertical, 8);
                 tile.append(&preview);
-                let text = label(&name, "heading");
+                let text = Label::new(Some(&name));
+                text.add_css_class("heading");
                 text.set_max_width_chars(16);
                 text.set_ellipsize(gtk::pango::EllipsizeMode::End);
                 tile.append(&text);
@@ -349,6 +350,8 @@ impl Ui {
                 });
                 btn.add_css_class("tile");
                 btn.set_child(Some(&tile));
+                btn.set_tooltip_text(Some(&name));
+                btn.update_property(&[gtk::accessible::Property::Label(&name)]);
                 grid.attach(&btn, (i % 4) as i32, (i / 4) as i32, 1, 1);
             }
         }

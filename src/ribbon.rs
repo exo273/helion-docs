@@ -11,7 +11,11 @@ impl Ui {
         let b = button(self, key, icon, move |u| u.command(key));
         b.set_widget_name(key);
         if let Some((_, shortcut)) = crate::review::KEYS.iter().find(|(cmd, _)| *cmd == key) {
-            b.set_tooltip_text(Some(&format!("{key}  ·  {shortcut}")));
+            b.set_tooltip_text(Some(&format!(
+                "{}  ·  {}",
+                tr(key),
+                i18n::shortcut(shortcut)
+            )));
         }
         b
     }
@@ -43,6 +47,7 @@ impl Ui {
                     b.set_label(&format!("{}  ▾", f.family));
                     if let Some(l) = b.child().and_then(|c| c.downcast::<Label>().ok()) {
                         l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                        l.set_width_chars(12);
                         l.set_max_width_chars(17)
                     }
                     false
@@ -220,6 +225,7 @@ impl Ui {
                     "Acercar",
                     "Alejar",
                     "|",
+                    "Idioma de la interfaz",
                     "Claro",
                     "Oscuro",
                     "Sistema",
@@ -244,7 +250,7 @@ impl Ui {
                 ],
             ),
         ];
-        let tabs = Row::new(Horizontal, 2);
+        let tabs = self.tabs.clone();
         tabs.add_css_class("tabs");
         root.append(&arrows(&bar_scroll(&tabs)));
         self.tools.add_css_class("ribbon");
@@ -253,7 +259,7 @@ impl Ui {
         root.append(&arrows(&strip));
         let mut first = None;
         for &(name, actions) in TABS {
-            let t = gtk::ToggleButton::with_label(name);
+            let t = gtk::ToggleButton::with_label(tr(name));
             t.add_css_class("flat");
             t.set_focus_on_click(false);
             t.set_group(first.as_ref());
@@ -305,7 +311,7 @@ impl Ui {
     }
     pub fn dialog(&self, title: &str) -> (gtk::Window, Row) {
         let w = gtk::Window::builder()
-            .title(title)
+            .title(tr(title))
             .transient_for(&self.win)
             .modal(true)
             .default_width(365)
@@ -758,6 +764,7 @@ impl Ui {
                 let _ = fs::create_dir_all(data());
                 let _ = fs::write(data().join("theme"), key);
             }
+            "Idioma de la interfaz" => self.language_dialog(),
             "Ayuda" => self.shortcuts(),
             "Enlace" => self.link(),
             "Comentar" | "Comentarios" | "Control de cambios" | "Cambios" | "Comparar vistas"
@@ -960,7 +967,7 @@ impl Ui {
             ("Mantener con el párrafo siguiente", p.keep_next),
         ]
         .map(|(name, v)| {
-            let c = gtk::CheckButton::with_label(name);
+            let c = gtk::CheckButton::with_label(tr(name));
             c.set_active(v);
             b.append(&c);
             c
@@ -1007,7 +1014,7 @@ impl Ui {
         .into_iter()
         .enumerate()
         {
-            let check = gtk::CheckButton::with_label(name);
+            let check = gtk::CheckButton::with_label(tr(name));
             check.set_active(band.is_some());
             if idx == 0 {
                 b.append(&label(name, "heading"))
@@ -1018,13 +1025,13 @@ impl Ui {
             let row = Row::new(Horizontal, 6);
             let header = gtk::Entry::builder()
                 .text(band.header)
-                .placeholder_text("Encabezado")
+                .placeholder_text(tr("Encabezado"))
                 .build();
             let footer = gtk::Entry::builder()
                 .text(band.footer)
-                .placeholder_text("Pie de página")
+                .placeholder_text(tr("Pie de página"))
                 .build();
-            let num = gtk::CheckButton::with_label("Número");
+            let num = gtk::CheckButton::with_label(tr("Número"));
             num.set_active(band.number);
             row.append(&header);
             row.append(&footer);

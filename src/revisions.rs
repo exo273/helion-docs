@@ -379,7 +379,9 @@ impl Ui {
         if identity {
             buf.set_text(&author())
         } else {
-            b.append(&label(&author(), "heading"));
+            let who = Label::new(Some(&author()));
+            who.add_css_class("heading");
+            b.append(&who);
             if let (Some(i), Some(j)) = (thread, post) {
                 buf.set_text(&self.e.borrow().now.doc.review.comments[i].posts[j].text)
             }

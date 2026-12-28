@@ -1,0 +1,104 @@
+use super::*;
+use std::{collections::HashMap, sync::OnceLock};
+pub const LANGUAGES: [(&str, &str); 14] = [
+    ("es", "Español"),
+    ("en", "English"),
+    ("fr", "Français"),
+    ("de", "Deutsch"),
+    ("it", "Italiano"),
+    ("pt", "Português"),
+    ("nl", "Nederlands"),
+    ("pl", "Polski"),
+    ("sv", "Svenska"),
+    ("cs", "Čeština"),
+    ("ro", "Română"),
+    ("el", "Ελληνικά"),
+    ("uk", "Українська"),
+    ("ru", "Русский"),
+];
+
+fn path() -> PathBuf {
+    glib::user_config_dir().join("meridian-docs/language")
+}
+type Catalog = HashMap<String, String>;
+fn catalog(code: &str) -> Catalog {
+    let src = match code {
+        "en" => include_str!("../locales/en.json"),
+        "fr" => include_str!("../locales/fr.json"),
+        "de" => include_str!("../locales/de.json"),
+        "it" => include_str!("../locales/it.json"),
+        "pt" => include_str!("../locales/pt.json"),
+        "nl" => include_str!("../locales/nl.json"),
+        "pl" => include_str!("../locales/pl.json"),
+        "sv" => include_str!("../locales/sv.json"),
+        "cs" => include_str!("../locales/cs.json"),
+        "ro" => include_str!("../locales/ro.json"),
+        "el" => include_str!("../locales/el.json"),
+        "uk" => include_str!("../locales/uk.json"),
+        "ru" => include_str!("../locales/ru.json"),
+
+        _ => return Catalog::new(),
+    };
+    serde_json::from_str(src).expect("embedded catalog")
+}
+pub fn tr(s: &str) -> &str {
+    static M: OnceLock<Catalog> = OnceLock::new();
+    M.get_or_init(|| catalog(fs::read_to_string(path()).unwrap_or_default().trim()))
+        .get(s)
+        .map_or(s, String::as_str)
+}
+pub fn shortcut(s: &str) -> String {
+    ["Mayús", "Intro", "flechas", "rueda"]
+        .iter()
+        .fold(s.into(), |s, k| s.replace(k, tr(k)))
+}
+impl Ui {
+    pub fn language_dialog(self: &Rc<Self>) {
+        let (w, body) = self.dialog("Idioma de la interfaz");
+        let current = fs::read_to_string(path()).unwrap_or_default();
+        let drop = gtk::DropDown::from_strings(&LANGUAGES.map(|(_, name)| name));
+        drop.set_selected(
+            LANGUAGES
+                .iter()
+                .position(|(k, _)| *k == current.trim())
+                .unwrap_or(0) as u32,
+        );
+        drop.update_property(&[gtk::accessible::Property::Label(tr("Idioma"))]);
+        body.append(&drop);
+        let note = label(
+            "Reinicia Meridian Docs para aplicar el idioma.",
+            "dim-label",
+        );
+        note.set_wrap(true);
+        note.set_max_width_chars(40);
+        body.append(&note);
+        self.apply(&w, &body, move |u| {
+            if let Err(e) = files::atomic(&path(), LANGUAGES[drop.selected() as usize].0.as_bytes())
+            {
+                u.error(&e);
+                return false;
+            }
+            true
+        })
+    }
+}
+#[test]
+fn all_languages() {
+    let en = catalog("en");
+    assert!(en.len() > 150);
+    assert!(catalog("es").is_empty());
+    for (k, _) in &LANGUAGES[1..] {
+        let c = catalog(k);
+        for key in en
+            .keys()
+            .map(String::as_str)
+            .chain(crate::review::KEYS.iter().map(|v| v.0))
+        {
+            assert!(
+                c.get(key)
+                    .is_some_and(|t| !t.trim().is_empty() && t.len() < 600),
+                "{k} {key}"
+            );
+        }
+    }
+}
