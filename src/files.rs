@@ -60,7 +60,7 @@ pub fn load(app: &adw::Application, p: PathBuf) {
         }
         Err(err) => {
             let u = build(app, Doc::default(), None);
-            u.error(&format!("No se pudo leer el DOCX. {err}"))
+            u.error(&format!("No se pudo leer el documento. {err}"))
         }
     }
 }
@@ -77,7 +77,7 @@ impl Ui {
                 } else if recovery {
                     "Recuperar borrador"
                 } else {
-                    "Abrir documento de Word"
+                    tr("Abrir")
                 })
                 .build();
             let filter = gtk::FileFilter::new();
@@ -87,7 +87,8 @@ impl Ui {
                 filter.set_name(Some("PNG y JPEG"))
             } else {
                 filter.add_suffix("docx");
-                filter.set_name(Some("Word · DOCX"))
+                filter.add_suffix("odt");
+                filter.set_name(Some("Word · DOCX / OpenDocument · ODT"))
             }
             let filters = gio::ListStore::new::<gtk::FileFilter>();
             filters.append(&filter);
@@ -130,21 +131,6 @@ impl Ui {
                     .set_text(&format!("Error al crear el borrador · {err}"));
             }
             let current = u.path.borrow().clone();
-            let warnings = u.e.borrow().now.doc.warnings.join("\n• ");
-            if !warnings.is_empty() && (pdf || ask || current.is_none()) {
-                let alert = gtk::AlertDialog::builder()
-                    .message("¿Continuar con la exportación?")
-                    .detail(format!(
-                        "Estos elementos pueden cambiar o perderse en la copia.\n\n• {warnings}"
-                    ))
-                    .buttons(["Cancelar", "Continuar"])
-                    .cancel_button(0)
-                    .default_button(0)
-                    .build();
-                if alert.choose_future(Some(&u.win)).await != Ok(1) {
-                    return;
-                }
-            }
             let path = if let Some(path) = current.as_ref().filter(|_| !ask && !pdf) {
                 path.clone()
             } else {
@@ -154,7 +140,20 @@ impl Ui {
                     .and_then(|p| p.file_stem())
                     .and_then(|n| n.to_str())
                     .unwrap_or("Documento");
-                let ext = if pdf { "pdf" } else { "docx" };
+                let ext = if pdf {
+                    "pdf"
+                } else {
+                    let Some(ext) = save_format::choose(
+                        &u.win,
+                        &[("docx", "Microsoft Word"), ("odt", "OpenDocument · Writer")],
+                        current.as_deref().or(u.original.as_deref()),
+                    )
+                    .await
+                    else {
+                        return;
+                    };
+                    ext
+                };
                 let suffix = if !pdf && u.original.is_some() && current.is_none() {
                     " - copia"
                 } else {
@@ -164,7 +163,7 @@ impl Ui {
                     .title(if pdf {
                         "Exportar PDF"
                     } else {
-                        "Guardar documento de Word"
+                        tr("Guardar como")
                     })
                     .initial_name(format!("{name}{suffix}.{ext}"))
                     .build();
@@ -172,7 +171,13 @@ impl Ui {
                     return;
                 };
                 let Some(mut p) = file.path() else { return };
-                if !p.extension().is_some_and(|s| s.eq_ignore_ascii_case(ext)) {
+                if (if pdf {
+                    save_format::extension(&p, &["pdf"])
+                } else {
+                    save_format::extension(&p, &["docx", "odt"])
+                })
+                .is_none()
+                {
                     p.as_mut_os_string().push(format!(".{ext}"));
                     if p.exists() {
                         u.error("Ese nombre ya existe. Elige otro archivo.");
@@ -193,7 +198,7 @@ impl Ui {
                     || p.canonicalize()
                         .is_ok_and(|s| Some(s) == path.canonicalize().ok())
             }) {
-                u.error("Elige un nombre distinto para proteger el original de Word. Algunos elementos avanzados pueden perderse al convertirlo.");
+                u.error("Elige un nombre distinto para proteger el original. Algunos elementos avanzados pueden perderse al convertirlo.");
                 return;
             }
             if OPEN.with_borrow(|v| {
@@ -233,12 +238,37 @@ impl Ui {
                 }
                 return;
             }
+            let odt = !pdf && save_format::extension(&path, &["odt"]).is_some();
+            let mut warnings = u.e.borrow().now.doc.warnings.clone();
+            if odt && !warnings.iter().any(|msg| msg == tr(odt::WARNING)) {
+                warnings.push(tr(odt::WARNING).to_string());
+            }
+            if !warnings.is_empty() && (pdf || ask || current.is_none() || !same) {
+                let alert = gtk::AlertDialog::builder()
+                    .message(if pdf {
+                        tr("Exportar PDF")
+                    } else {
+                        tr("Guardar como")
+                    })
+                    .detail(warnings.join("\n\n"))
+                    .buttons([tr("Cancelar"), tr("Guardar")])
+                    .cancel_button(0)
+                    .default_button(0)
+                    .build();
+                if alert.choose_future(Some(&u.win)).await != Ok(1) {
+                    return;
+                }
+            }
             let result = {
                 let e = u.e.borrow();
                 if pdf {
                     e.book.pdf(&e.now.doc)
                 } else {
-                    word::checked_docx(&e.now.doc)
+                    if odt {
+                        odt::encode(&e.now.doc)
+                    } else {
+                        word::checked_docx(&e.now.doc)
+                    }
                 }
             }
             .and_then(|b| {

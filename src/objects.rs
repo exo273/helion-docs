@@ -14,6 +14,10 @@ pub struct Source {
     pub kind: String,
     pub text: String,
     pub color: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<usize>,
+    #[serde(default)]
+    pub projection: volume::Projection,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Frame {
@@ -73,8 +77,9 @@ impl Image {
         self.h = self.w * ratio;
     }
 }
-const CHARTS: [(&str, &str); 4] = [
+const CHARTS: [(&str, &str); 5] = [
     ("bars", "Columnas"),
+    ("horizontalBars", "Barras"),
     ("lineChart", "Líneas"),
     ("pie", "Circular"),
     ("ring", "Anillo"),
@@ -100,13 +105,15 @@ impl Source {
             kind: kind.into(),
             text: text.into(),
             color: 0x3269cc,
+            material: None,
+            projection: Default::default(),
         }
     }
     fn ratio(&self) -> f64 {
         match self.kind.as_str() {
             "text" => 2.6,
             "ring" | "pie" => 1.,
-            "bars" | "lineChart" => 1.7,
+            "bars" | "horizontalBars" | "lineChart" => 1.7,
             k => shapes::ratio(k),
         }
     }
@@ -163,24 +170,93 @@ impl Source {
             }
             let max = values.iter().copied().fold(0., f64::max);
             let step = w / values.len() as f64;
+            let volume = self
+                .material
+                .map(|index| volume::Finish::preset(index, kind == "ring", self.projection));
+            let tone = |i: usize| [self.color, 0x42b5a4, 0xf7b354, 0xdd6c65, 0x8e74c5][i % 5];
+            if let Some(finish) = volume
+                && matches!(kind, "pie" | "ring")
+            {
+                finish.pie(
+                    c,
+                    w / 2.,
+                    h / 2.,
+                    h * 0.445,
+                    values
+                        .iter()
+                        .enumerate()
+                        .map(|(i, v)| (format!("#{:06x}", tone(i)), v / total)),
+                );
+                return Ok(());
+            }
+            if kind == "horizontalBars" {
+                let slot = h / values.len() as f64;
+                c.set_font_size((slot * 0.5).min(h * 0.08));
+                for (i, v) in values.iter().enumerate() {
+                    let y = slot * (i as f64 + 0.16);
+                    let length = w * 0.76 * (v / max);
+                    let x = w * 0.05;
+                    if let Some(finish) = volume {
+                        finish.column(
+                            c,
+                            &format!("#{:06x}", tone(i)),
+                            x,
+                            y,
+                            length,
+                            slot * 0.68,
+                            true,
+                        );
+                    } else {
+                        c.rectangle(x, y, length, slot * 0.68);
+                        let _ = c.fill();
+                    }
+                    let label = v.to_string();
+                    if c.text_extents(&label).is_ok_and(|e| e.width() < w * 0.15) {
+                        c.move_to(x + length + w * 0.025, y + slot * 0.46);
+                        let _ = c.show_text(&label);
+                    }
+                }
+                return Ok(());
+            }
             let mut angle = -TAU / 4.;
             for (i, v) in values.iter().enumerate() {
                 let x = step * (i as f64 + 0.5);
                 let y = h * (0.92 - 0.8 * v / max);
                 match kind {
                     "bars" => {
+                        if let Some(finish) = volume {
+                            finish.column(
+                                c,
+                                &format!("#{:06x}", tone(i)),
+                                x - step * 0.34,
+                                h * 0.92,
+                                step * 0.68,
+                                y - h * 0.92,
+                                false,
+                            );
+                            continue;
+                        }
                         c.rectangle(x - step * 0.34, y, step * 0.68, h * 0.92 - y);
                         let _ = c.fill();
                     }
                     "lineChart" => {
-                        c.line_to(x, y);
+                        if let Some(finish) = volume {
+                            if i > 0 {
+                                finish.ribbon(
+                                    c,
+                                    &format!("#{:06x}", self.color),
+                                    (x - step, h * (0.92 - 0.8 * values[i - 1] / max)),
+                                    (x, y),
+                                    h * 0.035,
+                                );
+                            }
+                        } else {
+                            c.line_to(x, y);
+                        }
                     }
                     _ => {
                         let end = angle + v / total * TAU;
-                        color(
-                            c,
-                            [self.color, 0x42b5a4, 0xf7b354, 0xdd6c65, 0x8e74c5][i % 5],
-                        );
+                        color(c, tone(i));
                         c.arc(w / 2., h / 2., h * 0.48, angle, end);
                         if kind == "ring" {
                             c.arc_negative(w / 2., h / 2., h * 0.27, end, angle)
@@ -193,7 +269,7 @@ impl Source {
                     }
                 }
             }
-            if kind == "lineChart" {
+            if kind == "lineChart" && volume.is_none() {
                 c.set_line_width(h * 0.035);
                 c.set_line_join(cairo::LineJoin::Round);
                 let _ = c.stroke();
@@ -296,12 +372,19 @@ impl Ui {
             let choices: Vec<_> = if key == "Forma" {
                 shapes::ITEMS.iter().map(|t| (t.0, t.1)).collect()
             } else {
-                CHARTS.to_vec()
+                CHARTS.repeat(2)
             };
             for (i, (kind, name)) in choices.into_iter().enumerate() {
-                let sample = Source::sample(kind);
+                let mut sample = Source::sample(kind);
+                let label = if key == "Gráfico" && i >= CHARTS.len() {
+                    sample.material = Some(3);
+                    format!("{} 3D", tr(name))
+                } else {
+                    tr(name).to_string()
+                };
+                let selected = sample.clone();
                 let preview = DrawingArea::builder()
-                    .content_width(76)
+                    .content_width(if key == "Gráfico" { 104 } else { 76 })
                     .content_height(58)
                     .build();
                 preview.set_draw_func(move |_, c, w, h| {
@@ -315,22 +398,32 @@ impl Ui {
                     if let Some(w) = weak.upgrade() {
                         w.close()
                     }
-                    u.object_options(None, Source::sample(kind).render().unwrap())
+                    u.object_options(None, selected.render().unwrap())
                 });
                 item.add_css_class("visual-card");
-                item.set_tooltip_text(Some(tr(name)));
+                item.set_tooltip_text(Some(&label));
                 let col = Row::new(Vertical, 2);
                 col.append(&preview);
-                let title = Label::new(Some(tr(name)));
-                title.set_max_width_chars(11);
+                let title = Label::new(Some(&label));
+                title.set_max_width_chars(14);
                 title.set_ellipsize(gtk::pango::EllipsizeMode::End);
                 title.add_css_class("caption");
                 col.append(&title);
                 item.set_child(Some(&col));
                 grid.attach(
                     &item,
-                    i as i32 % if key == "Forma" { 6 } else { 4 },
-                    i as i32 / if key == "Forma" { 6 } else { 4 },
+                    i as i32
+                        % if key == "Forma" {
+                            6
+                        } else {
+                            CHARTS.len() as i32
+                        },
+                    i as i32
+                        / if key == "Forma" {
+                            6
+                        } else {
+                            CHARTS.len() as i32
+                        },
                     1,
                     1,
                 );
@@ -533,6 +626,43 @@ impl Ui {
                 p.queue_draw()
             }
         });
+        let mut controls = None;
+        let materials = [
+            "Plano",
+            "Mate",
+            "Cristal",
+            "Esmerilado",
+            "Metal",
+            "Perla",
+            "Brillo",
+        ];
+        let material = gtk::DropDown::from_strings(&materials.map(tr));
+        if let Some(src) = &old.source
+            && CHARTS.iter().any(|t| t.0 == src.kind)
+        {
+            material.set_selected(src.material.unwrap_or(3).min(materials.len() - 1) as u32);
+            let panel = Rc::new(volume::Controls::new(
+                &preview,
+                src.material.is_some(),
+                src.projection,
+                material.selected() as usize,
+                false,
+            ));
+            preview.set_content_width(390);
+            body.append(&panel.grid);
+            let row = Row::new(Horizontal, 8);
+            row.append(&panel.modes);
+            row.append(&material);
+            right.append(&row);
+            controls = Some(panel.clone());
+            let weak = preview.downgrade();
+            material.connect_selected_notify(move |m| {
+                panel.update_material(m.selected() as usize);
+                if let Some(p) = weak.upgrade() {
+                    p.queue_draw()
+                }
+            });
+        }
         let edits = Rc::new(move || -> Result<Image> {
             let mut im = old.clone();
             if let Some(mut src) = im.source.clone() {
@@ -541,6 +671,11 @@ impl Ui {
                     .into_iter()
                     .fold(0, |a, x| a * 256 + (255. * x).round() as u32);
                 src.text = content.text().to_string();
+                if let Some(panel) = &controls {
+                    src.projection = panel.value();
+                    src.material = (src.projection.depth > 0 || src.projection.custom())
+                        .then(|| material.selected() as usize);
+                }
                 im = src.render()?;
             } else {
                 let [l, t, r, b] = old.crop.map(|n| n as f64);

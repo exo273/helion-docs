@@ -302,7 +302,11 @@ pub fn snapshot(path: &Path, bytes: &[u8]) -> Result<PathBuf> {
         .map_err(|e| e.to_string())?
         .format("%Y-%m-%d %H-%M-%S")
         .map_err(|e| e.to_string())?;
-    let dest = version_dir(path).join(format!("{time} {}.docx", glib::uuid_string_random()));
+    let dest = version_dir(path).join(format!(
+        "{time} {}.{}",
+        glib::uuid_string_random(),
+        save_format::extension(path, &["odt"]).unwrap_or("docx")
+    ));
     files::atomic(&dest, bytes)?;
     Ok(dest)
 }
@@ -663,7 +667,7 @@ impl Ui {
             .flatten()
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "docx"))
+            .filter(|p| save_format::extension(p, &["docx", "odt"]).is_some())
             .collect();
         versions.sort_by_key(|p| p.metadata().and_then(|v| v.modified()).ok());
         if versions.is_empty() {

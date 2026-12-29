@@ -1,4 +1,24 @@
 {
+  "Propuesta comercial": "Business proposal",
+  "Acta de reunión": "Meeting minutes",
+  "Perfil profesional": "Professional profile",
+  "Plan de proyecto": "Project plan",
+  "Ficha de inversión": "Investment brief",
+  "Transparencia": "Transparency",
+  "Redondeo": "Corner rounding",
+  "Rugosidad": "Roughness",
+  "Sombra": "Shadow",
+  "Profundidad": "Depth",
+  "Ángulo 3D": "3D angle",
+  "Iluminación": "Lighting",
+  "Barras": "Bars",
+  "Plano": "Flat",
+  "Mate": "Matte",
+  "Cristal": "Glass",
+  "Esmerilado": "Frosted",
+  "Metal": "Metal",
+  "Perla": "Pearl",
+  "Brillo": "Gloss",
   "Ir a página": "Go to page",
   "Copiar formato": "Copy formatting",
   "Pegar formato": "Paste formatting",
@@ -299,5 +319,6 @@
   "Trabajo universitario": "Academic paper",
   "Contrato": "Contract",
   "Carta formal": "Formal letter",
-  "Abre un archivo para configurar sus permisos y su sincronización.": "Open a file to set its permissions and sync options."
+  "Abre un archivo para configurar sus permisos y su sincronización.": "Open a file to set its permissions and sync options.",
+  "ODT conserva texto, formato básico, tablas e imágenes. Revisa listas, secciones, objetos y revisiones. Conserva una copia DOCX.": "ODT supports basic formatting, tables and images. Keep a DOCX copy for advanced features."
 }

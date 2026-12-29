@@ -1,4 +1,24 @@
 {
+  "Propuesta comercial": "Oferta handlowa",
+  "Acta de reunión": "Protokół spotkania",
+  "Perfil profesional": "Profil zawodowy",
+  "Plan de proyecto": "Plan projektu",
+  "Ficha de inversión": "Karta inwestycji",
+  "Transparencia": "Przezroczystość",
+  "Redondeo": "Zaokrąglenie rogów",
+  "Rugosidad": "Chropowatość",
+  "Sombra": "Cień",
+  "Profundidad": "Głębokość",
+  "Ángulo 3D": "Kąt 3D",
+  "Iluminación": "Oświetlenie",
+  "Barras": "Słupki",
+  "Plano": "Płaski",
+  "Mate": "Mat",
+  "Cristal": "Szkło",
+  "Esmerilado": "Matowe szkło",
+  "Metal": "Metal",
+  "Perla": "Perła",
+  "Brillo": "Połysk",
   "Ir a página": "Przejdź do strony",
   "Copiar formato": "Kopiuj formatowanie",
   "Pegar formato": "Wklej formatowanie",
@@ -299,5 +319,6 @@
   "Trabajo universitario": "Praca semestralna",
   "Contrato": "Umowa",
   "Carta formal": "Pismo formalne",
-  "Abre un archivo para configurar sus permisos y su sincronización.": "Otwórz plik, aby skonfigurować uprawnienia i synchronizację."
+  "Abre un archivo para configurar sus permisos y su sincronización.": "Otwórz plik, aby skonfigurować uprawnienia i synchronizację.",
+  "ODT conserva texto, formato básico, tablas e imágenes. Revisa listas, secciones, objetos y revisiones. Conserva una copia DOCX.": "ODT zachowuje podstawowe formatowanie, tabele i obrazy. Zachowaj kopię DOCX dla zaawansowanych funkcji."
 }

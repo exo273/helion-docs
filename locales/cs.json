@@ -1,4 +1,24 @@
 {
+  "Propuesta comercial": "Obchodní nabídka",
+  "Acta de reunión": "Zápis z porady",
+  "Perfil profesional": "Profesní profil",
+  "Plan de proyecto": "Plán projektu",
+  "Ficha de inversión": "Investiční přehled",
+  "Transparencia": "Průhlednost",
+  "Redondeo": "Zaoblení rohů",
+  "Rugosidad": "Drsnost",
+  "Sombra": "Stín",
+  "Profundidad": "Hloubka",
+  "Ángulo 3D": "Úhel 3D",
+  "Iluminación": "Osvětlení",
+  "Barras": "Pruhy",
+  "Plano": "Plochý",
+  "Mate": "Matný",
+  "Cristal": "Sklo",
+  "Esmerilado": "Matné sklo",
+  "Metal": "Kov",
+  "Perla": "Perleť",
+  "Brillo": "Lesk",
   "Ir a página": "Přejít na stránku",
   "Copiar formato": "Kopírovat formát",
   "Pegar formato": "Vložit formát",
@@ -299,5 +319,6 @@
   "Trabajo universitario": "Seminární práce",
   "Contrato": "Smlouva",
   "Carta formal": "Formální dopis",
-  "Abre un archivo para configurar sus permisos y su sincronización.": "Otevřete soubor a nastavte jeho oprávnění a synchronizaci."
+  "Abre un archivo para configurar sus permisos y su sincronización.": "Otevřete soubor a nastavte jeho oprávnění a synchronizaci.",
+  "ODT conserva texto, formato básico, tablas e imágenes. Revisa listas, secciones, objetos y revisiones. Conserva una copia DOCX.": "ODT zachová základní formátování, tabulky a obrázky. Pro pokročilé funkce uchovejte kopii DOCX."
 }

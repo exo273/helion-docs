@@ -46,7 +46,7 @@ El editor dibuja las páginas visibles y un margen de desplazamiento. La selecci
 
 Al guardar un DOCX desde el editor, Helion vuelve a abrir los bytes en memoria. Si la lectura falla o detecta diferencias en el texto, las notas, el número o descripción de las imágenes, los comentarios o el texto de las revisiones, cancela la escritura. Esta comprobación cubre el contenido ya importado. Las diferencias visuales y los elementos omitidos al leer el archivo original requieren revisión adicional.
 
-El formato editable es **DOCX**. DOC binario, ODT y archivos de Office cifrados quedan fuera de esta versión. Para editarlos, abre el original en una aplicación compatible y guarda una copia DOCX sin contraseña si corresponde.
+En **Guardar como** elige **DOCX** u **ODT**. ODT permite intercambiar texto, formato básico, tablas e imágenes con Writer. Conserva una copia DOCX para las revisiones, secciones y objetos avanzados. DOC binario y archivos de Office cifrados quedan fuera de esta versión. Para editarlos, abre el original en una aplicación compatible y guarda una copia DOCX sin contraseña si corresponde.
 
 ## Empezar
 
@@ -185,7 +185,7 @@ Abre el [ejemplo de cuatro páginas](Secciones.docx) y compáralo con su [PDF](S
 
 ## Compatibilidad con Word
 
-El formato editable es DOCX. Al abrir un archivo existente, el primer guardado solicita una copia con otro nombre para preservar el original. Los siguientes guardados de esa ventana actualizan la copia. Los formatos binarios DOC y los archivos cifrados quedan fuera de esta versión.
+Puedes editar DOCX y ODT. Al abrir un archivo existente, el primer guardado solicita una copia con otro nombre para preservar el original. Los siguientes guardados de esa ventana actualizan la copia. Los formatos binarios DOC y los archivos cifrados quedan fuera de esta versión.
 
 Si otra ventana tiene el destino abierto, Docs pide otro nombre. Si la copia cambia en disco, permite abrir la versión externa en otra ventana o guardar aparte. Al abrir y al exportar una copia, Docs avisa de los elementos detectados que podrían perderse. La detección es parcial.
 

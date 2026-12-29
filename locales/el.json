@@ -1,4 +1,24 @@
 {
+  "Propuesta comercial": "Προσφορά",
+  "Acta de reunión": "Πρακτικά",
+  "Perfil profesional": "Επαγγελματικό προφίλ",
+  "Plan de proyecto": "Σχέδιο έργου",
+  "Ficha de inversión": "Επενδυτικό δελτίο",
+  "Transparencia": "Διαφάνεια",
+  "Redondeo": "Στρογγύλευση γωνιών",
+  "Rugosidad": "Τραχύτητα",
+  "Sombra": "Σκιά",
+  "Profundidad": "Βάθος",
+  "Ángulo 3D": "Γωνία 3D",
+  "Iluminación": "Φωτισμός",
+  "Barras": "Μπάρες",
+  "Plano": "Επίπεδο",
+  "Mate": "Ματ",
+  "Cristal": "Γυαλί",
+  "Esmerilado": "Αμμοβολή",
+  "Metal": "Μέταλλο",
+  "Perla": "Πέρλα",
+  "Brillo": "Γυαλάδα",
   "Ir a página": "Μετάβαση σε σελίδα",
   "Copiar formato": "Αντιγραφή μορφοποίησης",
   "Pegar formato": "Επικόλληση μορφοποίησης",
@@ -299,5 +319,6 @@
   "Trabajo universitario": "Εργασία",
   "Contrato": "Σύμβαση",
   "Carta formal": "Επίσημη επιστολή",
-  "Abre un archivo para configurar sus permisos y su sincronización.": "Ανοίξτε ένα αρχείο για να ρυθμίσετε τα δικαιώματα και τον συγχρονισμό."
+  "Abre un archivo para configurar sus permisos y su sincronización.": "Ανοίξτε ένα αρχείο για να ρυθμίσετε τα δικαιώματα και τον συγχρονισμό.",
+  "ODT conserva texto, formato básico, tablas e imágenes. Revisa listas, secciones, objetos y revisiones. Conserva una copia DOCX.": "Το ODT διατηρεί βασική μορφοποίηση, πίνακες και εικόνες. Κρατήστε αντίγραφο DOCX για σύνθετες λειτουργίες."
 }

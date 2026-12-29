@@ -1,4 +1,24 @@
 {
+  "Propuesta comercial": "Affärsförslag",
+  "Acta de reunión": "Mötesprotokoll",
+  "Perfil profesional": "Yrkesprofil",
+  "Plan de proyecto": "Projektplan",
+  "Ficha de inversión": "Investeringsplan",
+  "Transparencia": "Genomskinlighet",
+  "Redondeo": "Hörnrundning",
+  "Rugosidad": "Grovhet",
+  "Sombra": "Skugga",
+  "Profundidad": "Djup",
+  "Ángulo 3D": "3D-vinkel",
+  "Iluminación": "Belysning",
+  "Barras": "Staplar",
+  "Plano": "Platt",
+  "Mate": "Matt",
+  "Cristal": "Glas",
+  "Esmerilado": "Frostat",
+  "Metal": "Metall",
+  "Perla": "Pärla",
+  "Brillo": "Glans",
   "Ir a página": "Gå till sida",
   "Copiar formato": "Kopiera formatering",
   "Pegar formato": "Klistra in formatering",
@@ -299,5 +319,6 @@
   "Trabajo universitario": "Uppsats",
   "Contrato": "Avtal",
   "Carta formal": "Formellt brev",
-  "Abre un archivo para configurar sus permisos y su sincronización.": "Öppna en fil för att ställa in behörigheter och synkronisering."
+  "Abre un archivo para configurar sus permisos y su sincronización.": "Öppna en fil för att ställa in behörigheter och synkronisering.",
+  "ODT conserva texto, formato básico, tablas e imágenes. Revisa listas, secciones, objetos y revisiones. Conserva una copia DOCX.": "ODT bevarar grundläggande formatering, tabeller och bilder. Behåll en DOCX-kopia för avancerade funktioner."
 }

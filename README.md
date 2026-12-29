@@ -4,6 +4,8 @@
   <p><strong>Documentos · Linux x86_64</strong><br>1.0.0-rc.6 · Rust · GTK 4 · libadwaita</p>
 </div>
 
+**[Descargar · 1.0.0-rc.6](https://github.com/exo273/helion-docs/releases/tag/v1.0.0-rc.6)** · [Changelog](CHANGELOG.md) · [Issues](https://github.com/exo273/helion-docs/issues) · DOCX · ODT · PDF
+
 <p align="center"><strong>Español</strong> · <a href="README.en.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.sv.md">Svenska</a> · <a href="README.cs.md">Čeština</a> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
 
 Escribe informes con estilos, tablas y saltos de página. Edita archivos DOCX y exporta el resultado a PDF. Puedes crear y guardar archivos sin conexión. La sincronización y los servicios externos necesitan acceso a la red.
@@ -21,7 +23,7 @@ Abre el informe y cambia el tamaño del papel entre A4, Carta y Legal. Comprueba
 
 ## Compatibilidad · Microsoft Word
 
-**DOCX · PDF** · Sin DOC binario, ODT ni documentos cifrados.
+**DOCX · ODT · PDF** · Sin DOC binario ni documentos cifrados.
 
 [DOCX](Tablas.docx) · [PDF](Tablas.pdf) · [Revision.docx](Revision.docx) · [Revision.pdf](Revision.pdf) (ES)
 
@@ -37,7 +39,7 @@ Elige una plantilla o abre un archivo reciente. Docs, Sheets y Slides comparten 
 
 ## Instalación
 
-Estas versiones candidatas se distribuyen en pruebas privadas. Trabaja con copias de tus archivos.
+Versión candidata. Trabaja con copias de tus archivos.
 
 **AppImage** · Activa el permiso de ejecución en las propiedades del archivo y ábrelo con doble clic.
 
@@ -53,7 +55,7 @@ GNOME 51 se instala por separado si hace falta. El aislamiento puede limitar los
 
 ## Compilar y probar
 
-Para compilar necesitas acceso al repositorio de la aplicación y a Helion Core.
+[Helion Core](vendor/helion-core/) · `vendor/helion-core`
 
 Git · Rust 2024 · Cargo · pkg-config · GTK ≥ 4.14 · libadwaita ≥ 1.5 · Cairo · Pango · Hunspell · libsoup 3
 
@@ -68,8 +70,16 @@ cargo test --locked
 
 ## Repositorios
 
-[Helion Suite](https://github.com/exo273/helion-suite/blob/main/README.md) · [Helion Docs](https://github.com/exo273/helion-docs/blob/main/README.md) · [Helion Sheets](https://github.com/exo273/helion-sheets/blob/main/README.md) · [Helion Slides](https://github.com/exo273/helion-slides/blob/main/README.md) · [Helion Notes](https://github.com/exo273/helion-notes/blob/main/README.md) · [Helion Core](https://github.com/exo273/helion-core)
+[Helion Suite](https://github.com/exo273/helion-suite/blob/main/README.md) · [Helion Docs](https://github.com/exo273/helion-docs/blob/main/README.md) · [Helion Sheets](https://github.com/exo273/helion-sheets/blob/main/README.md) · [Helion Slides](https://github.com/exo273/helion-slides/blob/main/README.md) · [Helion Notes](https://github.com/exo273/helion-notes/blob/main/README.md) · [Helion Core](vendor/helion-core/)
 
 ¿Qué tal funciona Helion con tus archivos? Prueba primero los ejemplos. Si encuentras una diferencia, indica la versión, tu distribución y los pasos para repetirla con datos ficticios.
 
 [GitHub Issues](https://github.com/exo273/helion-docs/issues/new?template=feedback.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SVG](helion-docs.svg) · [Sticker](helion-docs-sticker.svg)
+
+## Licencia
+
+Helion Suite se distribuye bajo la **AGPL-3.0** para mantener el proyecto libre y transparente, también en la nube. Al distribuir una versión modificada debes mantener la licencia y facilitar el código fuente correspondiente. Si la modificas para ofrecerla en red, debes ofrecer ese código gratuitamente a quienes interactúen con ella a distancia. Tus documentos (XLSX, DOCX, PDF, etc.) siguen siendo tuyos. El uso de las aplicaciones no los somete a la AGPL.
+
+*Los componentes de terceros conservan sus licencias originales.*
+
+[AGPL-3.0-only](LICENSE) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

@@ -1,0 +1,376 @@
+use super::*;
+use crate::odf::*;
+use roxmltree::{Document, Node};
+use std::collections::HashMap;
+pub const WARNING: &str = "ODT conserva texto, formato básico, tablas e imágenes. Revisa listas, secciones, objetos y revisiones. Conserva una copia DOCX.";
+
+fn paper_styles(p: &Paper) -> String {
+    let [l, t, r, b] = p.margins;
+    let (w, h) = (p.w, p.h);
+    format!(
+        r#"<office:document-styles office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles><style:style style:name="Standard" style:family="paragraph" style:master-page-name="Standard"/></office:styles><office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties fo:page-width="{w}pt" fo:page-height="{h}pt" fo:margin-left="{l}pt" fo:margin-right="{r}pt" fo:margin-top="{t}pt" fo:margin-bottom="{b}pt"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Layout"/></office:master-styles></office:document-styles>"#
+    )
+}
+fn font_style(f: &Font) -> String {
+    let mut s = format!(
+        r##"<style:text-properties fo:font-family="{}" fo:font-size="{}pt" fo:color="#{}""##,
+        esc(&f.family),
+        f.size,
+        format_args!("{:06x}", f.ink)
+    );
+    if f.bold {
+        s += r#" fo:font-weight="bold""#
+    }
+    if f.italic {
+        s += r#" fo:font-style="italic""#
+    }
+    if f.underline {
+        s += r#" style:text-underline-style="solid""#
+    }
+    if f.strike {
+        s += r#" style:text-line-through-style="solid""#
+    }
+    if let Some(color) = f.mark {
+        s += &format!(" fo:background-color=\"#{color:06x}\"")
+    }
+    s + "/>"
+}
+pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
+    let mut styles = String::new();
+    let mut body = String::new();
+    let mut pics = vec![];
+    let mut fonts = HashMap::new();
+    let mut start = 0;
+    for (i, line) in doc.text.split('\n').enumerate() {
+        let p = doc.paras.get(i).ok_or("ODT · paragraph")?;
+        let align = ["start", "center", "end", "justify"]
+            .get(p.align as usize)
+            .unwrap_or(&"start");
+        let br = if p.page {
+            r#" fo:break-before="page""#
+        } else {
+            ""
+        };
+        styles += &format!(
+            r#"<style:style style:name="P{i}" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="{align}" fo:margin-left="{}pt" fo:margin-top="{}pt" fo:margin-bottom="{}pt" fo:text-indent="{}pt"{br}/></style:style>"#,
+            p.indent, p.before, p.after, p.first
+        );
+        let table = p.table.is_some();
+        if table {
+            if doc.table_start(i) {
+                body += &format!(
+                    r#"<table:table table:name="Table{i}"><table:table-column table:number-columns-repeated="{}"/>"#,
+                    line.split('\t').count()
+                )
+            }
+            body += "<table:table-row>"
+        }
+        let mut pos = start;
+        for cell in line.split(if table { '\t' } else { '\0' }) {
+            if table {
+                body += r#"<table:table-cell office:value-type="string">"#
+            }
+            let tag = if p.level > 0 { "h" } else { "p" };
+            let level = if tag == "h" {
+                format!(" text:outline-level=\"{}\"", p.level)
+            } else {
+                String::new()
+            };
+            body += &format!("<text:{tag} text:style-name=\"P{i}\"{level}>");
+            for (range, f) in doc.runs(pos..pos + cell.len()) {
+                let style = font_style(f);
+                let next = fonts.len();
+                let num = fonts.entry(style).or_insert(next);
+                body += &format!("<text:span text:style-name=\"T{num}\">");
+                let mut at = range.start;
+                for (offset, pic) in doc.images.range(range.clone()) {
+                    body += &text(&doc.text[at..*offset]);
+                    let file = format!("Pictures/image{}.png", pics.len());
+                    body += &format!(
+                        r#"<draw:frame text:anchor-type="as-char" svg:width="{}pt" svg:height="{}pt"><draw:image xlink:href="{file}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
+                        pic.w, pic.h
+                    );
+                    pics.push((file, pic.png.as_slice()));
+                    at = offset + '\u{fffc}'.len_utf8();
+                }
+                body += &text(&doc.text[at..range.end]);
+                body += "</text:span>";
+            }
+            body += &format!("</text:{tag}>");
+            if table {
+                body += "</table:table-cell>"
+            }
+            pos += cell.len() + 1;
+        }
+        if table {
+            body += "</table:table-row>";
+            if doc.table_end(i) {
+                body += "</table:table>"
+            }
+        }
+        start += line.len() + 1;
+    }
+    for (style, n) in fonts {
+        styles +=
+            &format!(r#"<style:style style:name="T{n}" style:family="text">{style}</style:style>"#)
+    }
+    package(
+        "text",
+        content("text", &styles, &body),
+        &paper_styles(&doc.initial.paper),
+        &pics,
+    )
+}
+fn length(s: &str) -> Option<f64> {
+    for (unit, factor) in [
+        ("pt", 1.),
+        ("in", 72.),
+        ("cm", pt(10.)),
+        ("mm", pt(1.)),
+        ("pc", 12.),
+        ("px", 0.75),
+    ] {
+        if let Some(n) = s.strip_suffix(unit) {
+            return n
+                .parse::<f64>()
+                .ok()
+                .map(|v| v * factor)
+                .filter(|v| v.is_finite() && v.abs() < 10000.);
+        }
+    }
+    None
+}
+type Styles<'a> = HashMap<&'a str, Node<'a, 'a>>;
+fn apply(styles: &Styles, name: &str, p: &mut Para, depth: usize) {
+    if depth > 12 {
+        return;
+    }
+    let Some(n) = styles.get(name) else { return };
+    apply(styles, attr(*n, "parent-style-name"), p, depth + 1);
+    for prop in n.children().filter(Node::is_element) {
+        let f = &mut p.font;
+        for a in prop.attributes() {
+            let v = a.value();
+            match a.name() {
+                "font-weight" => f.bold = v == "bold",
+                "font-style" => f.italic = v == "italic",
+                "text-underline-style" => f.underline = v != "none",
+                "text-line-through-style" => f.strike = v != "none",
+                "font-family" | "font-name" => f.family = v.trim_matches('\'').to_owned(),
+                "font-size" => {
+                    if let Some(s) = length(v) {
+                        f.size = s.clamp(4., 300.)
+                    }
+                }
+                "color" => {
+                    if let Ok(c) = u32::from_str_radix(v.trim_start_matches('#'), 16) {
+                        f.ink = c
+                    }
+                }
+                "background-color" => {
+                    f.mark = u32::from_str_radix(v.trim_start_matches('#'), 16).ok()
+                }
+                "text-align" => {
+                    p.align = match v {
+                        "center" => 1,
+                        "end" | "right" => 2,
+                        "justify" => 3,
+                        _ => 0,
+                    }
+                }
+                "break-before" => p.page = v == "page",
+                "margin-left" => p.indent = length(v).unwrap_or_default(),
+                "text-indent" => p.first = length(v).unwrap_or_default(),
+                "margin-top" => p.before = length(v).unwrap_or_default(),
+                "margin-bottom" => p.after = length(v).unwrap_or_default(),
+                _ => (),
+            }
+        }
+    }
+}
+fn inline(
+    n: Node,
+    d: &mut Doc,
+    p: &Para,
+    z: &mut Archive,
+    styles: &Styles,
+    depth: usize,
+) -> Result<()> {
+    if depth > 64 {
+        return Err("ODT · nesting".into());
+    }
+    for x in n.children() {
+        if d.text.len() > 4_000_000 {
+            return Err("ODT · 4 MB".into());
+        }
+        let f = &p.font;
+        if x.is_text() {
+            d.append(&x.text().unwrap_or("").replace(['\n', '\r', '\t'], " "), f);
+            continue;
+        }
+        match x.tag_name().name() {
+            "s" => {
+                let count = attr(x, "c").parse::<usize>().unwrap_or(1);
+                if count > 100000 {
+                    return Err("ODT · text:c".into());
+                }
+                d.append(&" ".repeat(count), f)
+            }
+            "tab" => d.append(if p.table.is_some() { "\x0b" } else { "\t" }, f),
+            "line-break" => d.append("\u{2028}", f),
+            "frame" => {
+                if let Some(pic) = x.children().find(|c| c.has_tag_name("image")) {
+                    let path = attr(pic, "href").trim_start_matches("./");
+                    if z.index_for_name(path).is_some() {
+                        let mut im = word::image(&part(z, path)?, 500.)?;
+                        im.w = length(attr(x, "width")).unwrap_or(im.w).clamp(1., 2000.);
+                        im.h = length(attr(x, "height")).unwrap_or(im.h).clamp(1., 2000.);
+                        d.images.insert(d.text.len(), im);
+                        d.append("\u{fffc}", f)
+                    } else {
+                        d.append("[Image]", f)
+                    }
+                }
+            }
+            "annotation" | "note" | "bookmark" | "soft-page-break" => (),
+            _ => {
+                let mut span = p.clone();
+                apply(styles, attr(x, "style-name"), &mut span, 0);
+                inline(x, d, &span, z, styles, depth + 1)?
+            }
+        }
+    }
+    Ok(())
+}
+pub fn open(path: &Path) -> Result<Doc> {
+    let bytes = fs::read(path).map_err(err)?;
+    let (mut z, xml) = unpack(&bytes, "text")?;
+    let source = Document::parse(&xml).map_err(err)?;
+    let defs = if z.index_for_name("styles.xml").is_some() {
+        String::from_utf8(part(&mut z, "styles.xml")?).map_err(err)?
+    } else {
+        "<styles/>".into()
+    };
+    let shared = Document::parse(&defs).map_err(err)?;
+    let mut d = Doc::default();
+    d.paras.clear();
+    if let Some(n) = shared
+        .descendants()
+        .find(|x| x.has_tag_name("page-layout-properties"))
+    {
+        let mut p = Paper::default();
+        p.w = length(attr(n, "page-width")).unwrap_or(p.w);
+        p.h = length(attr(n, "page-height")).unwrap_or(p.h);
+        for (j, key) in ["margin-left", "margin-top", "margin-right", "margin-bottom"]
+            .iter()
+            .enumerate()
+        {
+            p.margins[j] = length(attr(n, key)).unwrap_or(72.);
+        }
+        if p.valid() {
+            d.initial.paper = p
+        }
+    }
+    let styles = shared
+        .descendants()
+        .chain(source.descendants())
+        .filter(|n| n.has_tag_name("style"))
+        .map(|n| (attr(n, "name"), n))
+        .collect::<Styles>();
+    let root = source
+        .descendants()
+        .find(|n| n.has_tag_name("body"))
+        .and_then(|n| n.children().find(|x| x.has_tag_name("text")))
+        .ok_or("ODT · office:text")?;
+    for n in root
+        .descendants()
+        .filter(|n| n.has_tag_name("p") || n.has_tag_name("h") || n.has_tag_name("table-row"))
+    {
+        if n.ancestors().skip(1).any(|a| {
+            matches!(
+                a.tag_name().name(),
+                "table-row" | "annotation" | "note" | "tracked-changes" | "frame"
+            )
+        }) {
+            continue;
+        }
+        let mut p = Para::default();
+        apply(&styles, attr(n, "style-name"), &mut p, 0);
+        p.level = attr(n, "outline-level").parse::<u8>().unwrap_or(0).min(9);
+        if !d.paras.is_empty() {
+            d.append("\n", &p.font)
+        }
+        if n.has_tag_name("table-row") {
+            let mut count = 0;
+            p.table = Some(Default::default());
+            for cell in n.children().filter(|v| v.has_tag_name("table-cell")) {
+                let copies = attr(cell, "number-columns-repeated")
+                    .parse::<usize>()
+                    .unwrap_or(1);
+                if copies > 512 - count {
+                    return Err("ODT · table".into());
+                }
+                for _ in 0..copies {
+                    if count > 0 {
+                        d.append("\t", &p.font)
+                    }
+                    for (j, para) in cell
+                        .children()
+                        .filter(|v| v.has_tag_name("p") || v.has_tag_name("h"))
+                        .enumerate()
+                    {
+                        if j > 0 {
+                            d.append("\u{2029}", &p.font)
+                        }
+                        inline(para, &mut d, &p, &mut z, &styles, 0)?;
+                    }
+                    count += 1;
+                }
+            }
+            p.table = Some(
+                table::GridRow {
+                    start: n
+                        .prev_sibling_element()
+                        .is_none_or(|x| !x.has_tag_name("table-row")),
+                    ..Default::default()
+                }
+                .normalized(count.max(1)),
+            )
+        } else {
+            inline(n, &mut d, &p, &mut z, &styles, 0)?
+        }
+        d.paras.push(p);
+        if d.paras.len() > 50000 {
+            return Err("ODT · 50000".into());
+        }
+    }
+    if d.paras.is_empty() {
+        d.paras.push(Para::default())
+    }
+    d.warnings.push(tr(WARNING).to_string());
+    Ok(d)
+}
+
+#[test]
+fn format_exchange() {
+    let mut doc = Doc::default();
+    doc.replace(0..0, "Área  & datos\nPágina 2", &Font::default());
+    doc.format(0..5, |f| f.bold = true);
+    doc.paras[1].page = true;
+    let bytes = encode(&doc).unwrap();
+    let path = std::env::temp_dir().join(format!("{}.odt", glib::uuid_string_random()));
+    std::fs::write(&path, &bytes).unwrap();
+    let imported = open(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(imported.text, doc.text);
+    assert!(imported.spans[0].style.bold);
+    assert!(imported.paras[1].page);
+    if let Some(dir) = std::env::var_os("HELION_INTEROP") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::write(dir.join("test.odt"), bytes).unwrap();
+        let external = dir.join("external/test.odt");
+        if external.exists() {
+            assert_eq!(open(&external).unwrap().text, doc.text)
+        }
+    }
+}

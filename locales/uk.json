@@ -1,4 +1,24 @@
 {
+  "Propuesta comercial": "Комерційна пропозиція",
+  "Acta de reunión": "Протокол наради",
+  "Perfil profesional": "Фаховий профіль",
+  "Plan de proyecto": "План проєкту",
+  "Ficha de inversión": "Огляд інвестицій",
+  "Transparencia": "Прозорість",
+  "Redondeo": "Заокруглення кутів",
+  "Rugosidad": "Шорсткість",
+  "Sombra": "Тінь",
+  "Profundidad": "Глибина",
+  "Ángulo 3D": "Кут 3D",
+  "Iluminación": "Освітлення",
+  "Barras": "Смуги",
+  "Plano": "Плоский",
+  "Mate": "Матовий",
+  "Cristal": "Скло",
+  "Esmerilado": "Матове скло",
+  "Metal": "Метал",
+  "Perla": "Перли",
+  "Brillo": "Глянець",
   "Ir a página": "Перейти до сторінки",
   "Copiar formato": "Копіювати формат",
   "Pegar formato": "Вставити формат",
@@ -299,5 +319,6 @@
   "Trabajo universitario": "Курсова робота",
   "Contrato": "Договір",
   "Carta formal": "Офіційний лист",
-  "Abre un archivo para configurar sus permisos y su sincronización.": "Відкрийте файл, щоб налаштувати дозволи й синхронізацію."
+  "Abre un archivo para configurar sus permisos y su sincronización.": "Відкрийте файл, щоб налаштувати дозволи й синхронізацію.",
+  "ODT conserva texto, formato básico, tablas e imágenes. Revisa listas, secciones, objetos y revisiones. Conserva una copia DOCX.": "ODT зберігає базове форматування, таблиці та зображення. Для розширених функцій збережіть копію DOCX."
 }

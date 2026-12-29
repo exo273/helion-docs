@@ -4,6 +4,8 @@
   <p><strong>Documents · Linux x86_64</strong><br>1.0.0-rc.6 · Rust · GTK 4 · libadwaita</p>
 </div>
 
+**[Download · 1.0.0-rc.6](https://github.com/exo273/helion-docs/releases/tag/v1.0.0-rc.6)** · [Changelog](CHANGELOG.md) · [Issues](https://github.com/exo273/helion-docs/issues) · DOCX · ODT · PDF
+
 <p align="center"><a href="README.md">Español</a> · <strong>English</strong> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.sv.md">Svenska</a> · <a href="README.cs.md">Čeština</a> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
 
 Write reports with styles, tables and page breaks. Edit DOCX files and export to PDF. You can create and save files offline. Synchronization and external services require network access.
@@ -21,7 +23,7 @@ Open the report and switch between A4, Letter and Legal. Check page breaks in th
 
 ## Compatibility · Microsoft Word
 
-**DOCX · PDF** · Binary DOC, ODT and encrypted documents are unsupported.
+**DOCX · ODT · PDF** · Binary DOC and encrypted documents are unsupported.
 
 [DOCX](Tablas.docx) · [PDF](Tablas.pdf) · [Revision.docx](Revision.docx) · [Revision.pdf](Revision.pdf) (ES)
 
@@ -37,7 +39,7 @@ Choose a template or open a recent file. The applications share startup and prin
 
 ## Installation
 
-These release candidates are in private testing. Work on copies of your files.
+Release candidate. Work on copies of your files.
 
 **AppImage** · Allow execution in file properties, then double-click the file.
 
@@ -53,7 +55,7 @@ GNOME 51 is installed separately if needed. Sandboxing may restrict local agents
 
 ## Build and test
 
-Building requires access to the app repository and Helion Core.
+[Helion Core](vendor/helion-core/) · `vendor/helion-core`
 
 Git · Rust 2024 · Cargo · pkg-config · GTK ≥ 4.14 · libadwaita ≥ 1.5 · Cairo · Pango · Hunspell · libsoup 3
 
@@ -68,8 +70,16 @@ cargo test --locked
 
 ## Repositories
 
-[Helion Suite](https://github.com/exo273/helion-suite/blob/main/README.en.md) · [Helion Docs](https://github.com/exo273/helion-docs/blob/main/README.en.md) · [Helion Sheets](https://github.com/exo273/helion-sheets/blob/main/README.en.md) · [Helion Slides](https://github.com/exo273/helion-slides/blob/main/README.en.md) · [Helion Notes](https://github.com/exo273/helion-notes/blob/main/README.en.md) · [Helion Core](https://github.com/exo273/helion-core)
+[Helion Suite](https://github.com/exo273/helion-suite/blob/main/README.en.md) · [Helion Docs](https://github.com/exo273/helion-docs/blob/main/README.en.md) · [Helion Sheets](https://github.com/exo273/helion-sheets/blob/main/README.en.md) · [Helion Slides](https://github.com/exo273/helion-slides/blob/main/README.en.md) · [Helion Notes](https://github.com/exo273/helion-notes/blob/main/README.en.md) · [Helion Core](vendor/helion-core/)
 
 How does Helion handle your files? Start with the samples. If something changes, share your version, distribution and steps to reproduce it with fictional data.
 
 [GitHub Issues](https://github.com/exo273/helion-docs/issues/new?template=feedback.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SVG](helion-docs.svg) · [Sticker](helion-docs-sticker.svg)
+
+## License
+
+Helion Suite is released under **AGPL-3.0** to keep it open over time, including in the cloud. If you distribute a modified version, retain the license and provide the corresponding source. If you run a modified version as a network service, offer that source free of charge to everyone who interacts with it remotely. Your documents (XLSX, DOCX, PDF, etc.) remain yours. Using the apps does not put them under the AGPL.
+
+*Third-party components retain their original licenses.*
+
+[AGPL-3.0-only](LICENSE) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

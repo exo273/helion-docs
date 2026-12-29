@@ -1,4 +1,24 @@
 {
+  "Propuesta comercial": "Ofertă comercială",
+  "Acta de reunión": "Proces-verbal",
+  "Perfil profesional": "Profil profesional",
+  "Plan de proyecto": "Plan de proiect",
+  "Ficha de inversión": "Fișă de investiții",
+  "Transparencia": "Transparență",
+  "Redondeo": "Rotunjirea colțurilor",
+  "Rugosidad": "Rugozitate",
+  "Sombra": "Umbră",
+  "Profundidad": "Adâncime",
+  "Ángulo 3D": "Unghi 3D",
+  "Iluminación": "Iluminare",
+  "Barras": "Bare",
+  "Plano": "Plat",
+  "Mate": "Mat",
+  "Cristal": "Sticlă",
+  "Esmerilado": "Sticlă mată",
+  "Metal": "Metal",
+  "Perla": "Perlă",
+  "Brillo": "Luciu",
   "Ir a página": "Salt la pagină",
   "Copiar formato": "Copiază formatarea",
   "Pegar formato": "Lipește formatarea",
@@ -299,5 +319,6 @@
   "Trabajo universitario": "Lucrare universitară",
   "Contrato": "Contract",
   "Carta formal": "Scrisoare formală",
-  "Abre un archivo para configurar sus permisos y su sincronización.": "Deschide un fișier pentru a configura permisiunile și sincronizarea."
+  "Abre un archivo para configurar sus permisos y su sincronización.": "Deschide un fișier pentru a configura permisiunile și sincronizarea.",
+  "ODT conserva texto, formato básico, tablas e imágenes. Revisa listas, secciones, objetos y revisiones. Conserva una copia DOCX.": "ODT păstrează formatarea de bază, tabelele și imaginile. Păstrează o copie DOCX pentru funcțiile avansate."
 }

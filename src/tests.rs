@@ -433,7 +433,7 @@ fn assert_contract(d: &Doc) {
 }
 #[test]
 fn template_contract() {
-    for i in 0..4 {
+    for i in 0..templates::NAMES.len() {
         let doc = templates::example(i);
         let restored = roundtrip(&doc);
         assert_eq!(restored.text, doc.text);
@@ -675,13 +675,51 @@ fn split_row_policy() {
 }
 
 #[test]
+fn chart_materials_roundtrip() {
+    let mut state = State::default();
+    for kind in ["bars", "horizontalBars", "lineChart", "pie", "ring"] {
+        let mut src = objects::Source::sample(kind);
+        let flat = src.render().unwrap();
+        src.material = Some(3);
+        src.projection = crate::volume::Projection {
+            depth: 41,
+            angle: -127,
+            light: 83,
+            transparency: Some(34),
+            rounding: Some(58),
+            roughness: 77,
+            shade: Some(false),
+        };
+        let solid = src.render().unwrap();
+        assert!(flat.png != solid.png);
+        state.insert_image(solid);
+        state.enter(false);
+    }
+    let doc = roundtrip(&state.doc);
+    assert_eq!(doc.images.len(), 5);
+    for (at, image) in &doc.images {
+        assert_eq!(image.source, state.doc.images[at].source);
+        assert_eq!(image.source.as_ref().unwrap().material, Some(3));
+    }
+    if let Ok(dir) = std::env::var("DOCS_FIXTURES") {
+        fs::write(
+            Path::new(&dir).join("Graficos3D.docx"),
+            word::encode(&doc).unwrap(),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
 fn object_gallery() {
-    for kind in
-        shapes::ITEMS
-            .iter()
-            .map(|t| t.0)
-            .chain(["text", "bars", "lineChart", "pie", "ring"])
-    {
+    for kind in shapes::ITEMS.iter().map(|t| t.0).chain([
+        "text",
+        "bars",
+        "horizontalBars",
+        "lineChart",
+        "pie",
+        "ring",
+    ]) {
         let src = objects::Source::sample(kind);
         let im = src.render().unwrap();
         let mut state = State::default();

@@ -1,13 +1,21 @@
 use super::*;
 use crate::styles::Style;
 
-pub const NAMES: [&str; 4] = [
+pub const NAMES: [&str; 9] = [
     "Informe ejecutivo",
     "Carta formal",
     "Contrato",
     "Trabajo universitario",
+    studio::NAMES[0],
+    studio::NAMES[1],
+    studio::NAMES[2],
+    studio::NAMES[3],
+    studio::NAMES[4],
 ];
 pub fn example(index: usize) -> Doc {
+    if index >= 4 {
+        return studio::document(index - 4);
+    }
     let mut s = State::default();
     let accent = [0x145e68, 0x88492c, 0x233861, 0x61428a][index];
     s.doc().initial.normal.header = [
@@ -294,7 +302,7 @@ impl Ui {
                         .to_string_lossy()
                         .into_owned()
                 } else {
-                    NAMES[i].to_string()
+                    tr(NAMES[i]).to_string()
                 };
                 let doc = if own {
                     match word::open(&saved[i]) {

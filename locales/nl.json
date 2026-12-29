@@ -1,4 +1,24 @@
 {
+  "Propuesta comercial": "Offerte",
+  "Acta de reunión": "Notulen",
+  "Perfil profesional": "Beroepsprofiel",
+  "Plan de proyecto": "Projectplan",
+  "Ficha de inversión": "Beleggingsfiche",
+  "Transparencia": "Transparantie",
+  "Redondeo": "Hoekafronding",
+  "Rugosidad": "Ruwheid",
+  "Sombra": "Schaduw",
+  "Profundidad": "Diepte",
+  "Ángulo 3D": "3D-hoek",
+  "Iluminación": "Belichting",
+  "Barras": "Balken",
+  "Plano": "Plat",
+  "Mate": "Mat",
+  "Cristal": "Glas",
+  "Esmerilado": "Matglas",
+  "Metal": "Metaal",
+  "Perla": "Parel",
+  "Brillo": "Glans",
   "Ir a página": "Ga naar pagina",
   "Copiar formato": "Opmaak kopiëren",
   "Pegar formato": "Opmaak plakken",
@@ -299,5 +319,6 @@
   "Trabajo universitario": "Werkstuk",
   "Contrato": "Contract",
   "Carta formal": "Formele brief",
-  "Abre un archivo para configurar sus permisos y su sincronización.": "Open een bestand om machtigingen en synchronisatie in te stellen."
+  "Abre un archivo para configurar sus permisos y su sincronización.": "Open een bestand om machtigingen en synchronisatie in te stellen.",
+  "ODT conserva texto, formato básico, tablas e imágenes. Revisa listas, secciones, objetos y revisiones. Conserva una copia DOCX.": "ODT behoudt basisopmaak, tabellen en afbeeldingen. Bewaar een DOCX-kopie voor geavanceerde functies."
 }

@@ -5,9 +5,12 @@ mod i18n;
 mod legacy;
 mod picker;
 mod shortcuts;
+mod volume;
 use i18n::tr;
 mod editor;
 mod files;
+mod save_format;
+mod odf;
 mod input;
 mod install;
 mod layout;
@@ -25,7 +28,9 @@ mod styles;
 mod table;
 mod table_style;
 mod templates;
+mod studio;
 mod word;
+mod odt;
 use editor::{Editor, State};
 use gtk::{
     self, ApplicationWindow, Box as Row, Button, DrawingArea, Label, Orientation::*,
@@ -508,22 +513,22 @@ fn build_with_backup(
     ] {
         bar.pack_start(&u.action(key, ic))
     }
-    let pdf = u.action("Exportar PDF", "");
-    pdf.remove_css_class("flat");
-    pdf.add_css_class("suggested-action");
-    bar.pack_end(&pdf);
+    let save_as = u.action("Guardar como", "");
+    save_as.remove_css_class("flat");
+    save_as.add_css_class("suggested-action");
+    bar.pack_end(&save_as);
     let compact = Cell::new(false);
     let weak = u.win.downgrade();
     u.area.connect_resize(move |_, _, _| {
         let Some(window) = weak.upgrade() else { return };
         let small = window.width() < 860;
         if compact.replace(small) != small {
-            let pdf = pdf.clone();
+            let save_as = save_as.clone();
             glib::idle_add_local_once(move || {
                 if small {
-                    pdf.set_icon_name("document-save-as-symbolic");
+                    save_as.set_icon_name("document-save-as-symbolic");
                 } else {
-                    pdf.set_label(tr("Exportar PDF"));
+                    save_as.set_label(tr("Guardar como"));
                 }
             });
         }
