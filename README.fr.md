@@ -1,0 +1,75 @@
+<div align="center">
+  <img src="helion-docs.svg" width="80" alt="">
+  <h1>Helion Docs</h1>
+  <p><strong>Documents · Linux x86_64</strong><br>1.0.0-rc.6 · Rust · GTK 4 · libadwaita</p>
+</div>
+
+<p align="center"><a href="README.md">Español</a> · <a href="README.en.md">English</a> · <strong>Français</strong> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.sv.md">Svenska</a> · <a href="README.cs.md">Čeština</a> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
+
+Rédigez des rapports avec des styles, des tableaux et des sauts de page. Modifiez vos fichiers DOCX et exportez-les en PDF. Vous pouvez créer et enregistrer des fichiers hors ligne. La synchronisation et les services externes nécessitent un accès réseau.
+
+[Exemple modifiable · DOCX](showcase/fr/report.docx) · [Helion Suite](https://github.com/exo273/helion-suite/blob/main/README.fr.md) · [Guide détaillé (ES)](MANUAL.md) · [Installation](#install) · [Compilation et tests](#build)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="showcase/fr/dark/docs.webp">
+  <img src="showcase/fr/light/docs.webp" width="100%" alt="Rapport annuel avec tableau des ventes régionales et graphique en colonnes">
+</picture>
+
+## Exemple modifiable
+
+Ouvrez le rapport et passez du format A4 aux formats Lettre et Légal. Vérifiez les sauts de page dans les vignettes avant d’enregistrer le PDF.
+
+## Compatibilité · Microsoft Word
+
+**DOCX · PDF** · DOC binaire, ODT et documents chiffrés non pris en charge.
+
+[DOCX](Tablas.docx) · [PDF](Tablas.pdf) · [Revision.docx](Revision.docx) · [Revision.pdf](Revision.pdf) (ES)
+
+## Helion Core
+
+Choisissez un modèle ou ouvrez un fichier récent. Les applications partagent les paramètres de démarrage et d'impression.
+
+**Nextcloud** · WebDAV / HTTPS
+
+**MCP** · Choisissez les données accessibles à l’assistant et vérifiez ses propositions avant de les appliquer. Le fournisseur distant peut recevoir les textes et fichiers partagés. Vérifiez les autorisations avant la connexion.
+
+<a name="install"></a>
+
+## Installation
+
+Ces versions candidates sont en phase de test privé. Travaillez sur des copies de vos fichiers.
+
+**AppImage** · Autorisez l’exécution dans les propriétés du fichier, puis ouvrez-le par un double clic.
+
+**Flatpak** · Helion Docs · GNOME 51
+
+```sh
+flatpak install --user ./Helion-Docs-1.0.0-rc.6-x86_64.flatpak
+```
+
+GNOME 51 est installé séparément si nécessaire. Le bac à sable peut limiter les agents locaux et les dossiers partagés. Si vous avez reçu une archive TAR, décompressez-la d’abord. Les paquets locaux ne sont pas signés.
+
+<a name="build"></a>
+
+## Compilation et tests
+
+La compilation nécessite un accès au dépôt de l’application et à Helion Core.
+
+Git · Rust 2024 · Cargo · pkg-config · GTK ≥ 4.14 · libadwaita ≥ 1.5 · Cairo · Pango · Hunspell · libsoup 3
+
+```sh
+git clone https://github.com/exo273/helion-docs.git
+cd helion-docs
+cargo build --release --locked
+cargo test --locked
+```
+
+[Guide détaillé (ES)](MANUAL.md) · [ATAJOS.md](ATAJOS.md) · [VALIDACION.md](VALIDACION.md) · [RENDIMIENTO.md](RENDIMIENTO.md) · [ROADMAP.md](ROADMAP.md)
+
+## Dépôts
+
+[Helion Suite](https://github.com/exo273/helion-suite/blob/main/README.fr.md) · [Helion Docs](https://github.com/exo273/helion-docs/blob/main/README.fr.md) · [Helion Sheets](https://github.com/exo273/helion-sheets/blob/main/README.fr.md) · [Helion Slides](https://github.com/exo273/helion-slides/blob/main/README.fr.md) · [Helion Notes](https://github.com/exo273/helion-notes/blob/main/README.fr.md) · [Helion Core](https://github.com/exo273/helion-core)
+
+Comment Helion traite-t-il vos fichiers ? Essayez les exemples. En cas de différence, indiquez la version, votre distribution et les étapes à suivre pour la reproduire avec des données fictives.
+
+[GitHub Issues](https://github.com/exo273/helion-docs/issues/new?template=feedback.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SVG](helion-docs.svg) · [Sticker](helion-docs-sticker.svg)

@@ -1,0 +1,75 @@
+<div align="center">
+  <img src="helion-docs.svg" width="80" alt="">
+  <h1>Helion Docs</h1>
+  <p><strong>Documente · Linux x86_64</strong><br>1.0.0-rc.6 · Rust · GTK 4 · libadwaita</p>
+</div>
+
+<p align="center"><a href="README.md">Español</a> · <a href="README.en.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.sv.md">Svenska</a> · <a href="README.cs.md">Čeština</a> · <strong>Română</strong> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
+
+Scrie rapoarte cu stiluri, tabele și sfârșituri de pagină. Editează fișiere DOCX și exportă-le în PDF. Puteți crea și salva fișiere offline. Sincronizarea și serviciile externe necesită acces la rețea.
+
+[Exemplu editabil · DOCX](showcase/ro/report.docx) · [Helion Suite](https://github.com/exo273/helion-suite/blob/main/README.ro.md) · [Ghid detaliat (ES)](MANUAL.md) · [Instalare](#install) · [Compilare și testare](#build)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="showcase/ro/dark/docs.webp">
+  <img src="showcase/ro/light/docs.webp" width="100%" alt="Raport anual cu vânzări regionale și grafic cu coloane">
+</picture>
+
+## Exemplu editabil
+
+Deschide raportul și comută între A4, Letter și Legal. Verifică sfârșiturile de pagină în miniaturi înainte de a salva PDF-ul.
+
+## Compatibilitate · Microsoft Word
+
+**DOCX · PDF** · Fără DOC binar, ODT sau documente criptate.
+
+[DOCX](Tablas.docx) · [PDF](Tablas.pdf) · [Revision.docx](Revision.docx) · [Revision.pdf](Revision.pdf) (ES)
+
+## Helion Core
+
+Alegeți un șablon sau deschideți un fișier recent. Aplicațiile partajează pornirea și printează setările.
+
+**Nextcloud** · WebDAV / HTTPS
+
+**MCP** · Alege ce poate citi asistentul și verifică sugestiile înainte de a le aplica. Furnizorul extern poate primi textele și fișierele partajate. Verifică permisiunile înainte de conectare.
+
+<a name="install"></a>
+
+## Instalare
+
+Aceste versiuni candidate sunt în testare privată. Lucrează pe copii ale fișierelor.
+
+**AppImage** · Permite executarea din proprietățile fișierului și deschide-l cu dublu clic.
+
+**Flatpak** · Helion Docs · GNOME 51
+
+```sh
+flatpak install --user ./Helion-Docs-1.0.0-rc.6-x86_64.flatpak
+```
+
+GNOME 51 se instalează separat dacă este necesar. Izolarea poate limita agenții locali și folderele partajate. Dacă ai primit o arhivă TAR, extrage mai întâi conținutul. Pachetele locale nu sunt semnate.
+
+<a name="build"></a>
+
+## Compilare și testare
+
+Pentru compilare ai nevoie de acces la depozitul aplicației și la Helion Core.
+
+Git · Rust 2024 · Cargo · pkg-config · GTK ≥ 4.14 · libadwaita ≥ 1.5 · Cairo · Pango · Hunspell · libsoup 3
+
+```sh
+git clone https://github.com/exo273/helion-docs.git
+cd helion-docs
+cargo build --release --locked
+cargo test --locked
+```
+
+[Ghid detaliat (ES)](MANUAL.md) · [ATAJOS.md](ATAJOS.md) · [VALIDACION.md](VALIDACION.md) · [RENDIMIENTO.md](RENDIMIENTO.md) · [ROADMAP.md](ROADMAP.md)
+
+## Depozite de cod
+
+[Helion Suite](https://github.com/exo273/helion-suite/blob/main/README.ro.md) · [Helion Docs](https://github.com/exo273/helion-docs/blob/main/README.ro.md) · [Helion Sheets](https://github.com/exo273/helion-sheets/blob/main/README.ro.md) · [Helion Slides](https://github.com/exo273/helion-slides/blob/main/README.ro.md) · [Helion Notes](https://github.com/exo273/helion-notes/blob/main/README.ro.md) · [Helion Core](https://github.com/exo273/helion-core)
+
+Cum se descurcă Helion cu fișierele tale? Începe cu exemplele. Dacă observi diferențe, indică versiunea, distribuția și pașii de reproducere cu date fictive.
+
+[GitHub Issues](https://github.com/exo273/helion-docs/issues/new?template=feedback.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SVG](helion-docs.svg) · [Sticker](helion-docs-sticker.svg)

@@ -1,0 +1,75 @@
+<div align="center">
+  <img src="helion-docs.svg" width="80" alt="">
+  <h1>Helion Docs</h1>
+  <p><strong>Dokumenty · Linux x86_64</strong><br>1.0.0-rc.6 · Rust · GTK 4 · libadwaita</p>
+</div>
+
+<p align="center"><a href="README.md">Español</a> · <a href="README.en.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.sv.md">Svenska</a> · <strong>Čeština</strong> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
+
+Pište zprávy se styly, tabulkami a konci stránek. Upravujte soubory DOCX a exportujte je do PDF. Můžete vytvářet a ukládat soubory offline. Synchronizace a externí služby vyžadují přístup do sítě.
+
+[Upravitelný příklad · DOCX](showcase/cs/report.docx) · [Helion Suite](https://github.com/exo273/helion-suite/blob/main/README.cs.md) · [Příručka (ES)](MANUAL.md) · [Instalace](#install) · [Sestavení a testy](#build)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="showcase/cs/dark/docs.webp">
+  <img src="showcase/cs/light/docs.webp" width="100%" alt="Výroční zpráva s regionálním prodejem a sloupcovým grafem">
+</picture>
+
+## Upravitelný příklad
+
+Otevřete zprávu a přepínejte mezi formáty A4, Letter a Legal. Před uložením PDF zkontrolujte konce stránek v náhledech.
+
+## Kompatibilita · Microsoft Word
+
+**DOCX · PDF** · Bez podpory binárního DOC, ODT a šifrovaných dokumentů.
+
+[DOCX](Tablas.docx) · [PDF](Tablas.pdf) · [Revision.docx](Revision.docx) · [Revision.pdf](Revision.pdf) (ES)
+
+## Helion Core
+
+Vyberte šablonu nebo otevřete nedávný soubor. Aplikace sdílejí nastavení spuštění a tisku.
+
+**Nextcloud** · WebDAV / HTTPS
+
+**MCP** · Určete, co smí asistent číst, a před použitím zkontrolujte jeho návrhy. Externí poskytovatel může přijímat sdílené texty a soubory. Nejprve zkontrolujte oprávnění.
+
+<a name="install"></a>
+
+## Instalace
+
+Tyto kandidátní verze procházejí uzavřeným testováním. Pracujte s kopiemi souborů.
+
+**AppImage** · Ve vlastnostech souboru povolte spuštění a otevřete jej dvojitým kliknutím.
+
+**Flatpak** · Helion Docs · GNOME 51
+
+```sh
+flatpak install --user ./Helion-Docs-1.0.0-rc.6-x86_64.flatpak
+```
+
+GNOME 51 se v případě potřeby nainstaluje samostatně. Izolace může omezit místní agenty a sdílené složky. Pokud máte archiv TAR, nejprve jej rozbalte. Místní balíčky nejsou podepsané.
+
+<a name="build"></a>
+
+## Sestavení a testy
+
+K sestavení potřebujete přístup k repozitáři aplikace a k Helion Core.
+
+Git · Rust 2024 · Cargo · pkg-config · GTK ≥ 4.14 · libadwaita ≥ 1.5 · Cairo · Pango · Hunspell · libsoup 3
+
+```sh
+git clone https://github.com/exo273/helion-docs.git
+cd helion-docs
+cargo build --release --locked
+cargo test --locked
+```
+
+[Příručka (ES)](MANUAL.md) · [ATAJOS.md](ATAJOS.md) · [VALIDACION.md](VALIDACION.md) · [RENDIMIENTO.md](RENDIMIENTO.md) · [ROADMAP.md](ROADMAP.md)
+
+## Repozitáře
+
+[Helion Suite](https://github.com/exo273/helion-suite/blob/main/README.cs.md) · [Helion Docs](https://github.com/exo273/helion-docs/blob/main/README.cs.md) · [Helion Sheets](https://github.com/exo273/helion-sheets/blob/main/README.cs.md) · [Helion Slides](https://github.com/exo273/helion-slides/blob/main/README.cs.md) · [Helion Notes](https://github.com/exo273/helion-notes/blob/main/README.cs.md) · [Helion Core](https://github.com/exo273/helion-core)
+
+Jak Helion pracuje s vašimi soubory? Začněte ukázkami. Při nesrovnalostech uveďte verzi, distribuci a postup, jak problém zopakovat se smyšlenými daty.
+
+[GitHub Issues](https://github.com/exo273/helion-docs/issues/new?template=feedback.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SVG](helion-docs.svg) · [Sticker](helion-docs-sticker.svg)
