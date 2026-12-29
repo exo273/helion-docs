@@ -27,6 +27,15 @@ fn is_draft(p: &Path) -> bool {
             .and_then(|v| v.to_str())
             .is_some_and(glib::uuid_string_is_valid)
 }
+pub fn pending_drafts() -> bool {
+    fs::read_dir(data().join("recovery"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|f| {
+            is_draft(&f.path()) && !OPEN.with_borrow(|v| v.iter().any(|u| u.backup == f.path()))
+        })
+}
 pub fn load(app: &adw::Application, p: PathBuf) {
     if OPEN.with_borrow(|v| {
         v.iter().any(|u| {
@@ -46,6 +55,7 @@ pub fn load(app: &adw::Application, p: PathBuf) {
     }
     match word::open(&p) {
         Ok(d) => {
+            helion_core::home::remember("Helion Docs", &p);
             build(app, d, Some(p));
         }
         Err(err) => {
@@ -249,6 +259,7 @@ impl Ui {
                 e.saved = e.now.doc.clone();
                 drop(e);
                 u.stamp.replace(result.unwrap());
+                helion_core::home::remember("Helion Docs", &path);
                 u.path.replace(Some(path));
                 u.recovered.set(false);
                 u.clear_draft();
@@ -268,6 +279,7 @@ impl Ui {
             gtk::PaperSize::new_custom("helion", paper.name(), paper.w, paper.h, gtk::Unit::Points);
         setup.set_paper_size(&size);
         let op = gtk::PrintOperation::new();
+        helion_core::home::prepare_print(&op);
         op.set_use_full_page(true);
         op.set_default_page_setup(Some(&setup));
         op.set_current_page(e.page() as i32);

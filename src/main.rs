@@ -491,6 +491,8 @@ fn build_with_backup(
         )))
     };
     logo.set_pixel_size(30);
+    let launch_app = app.clone();
+    let logo = helion_core::home::logo(&logo, move || welcome(&launch_app));
     bar.pack_start(&logo);
     u.title.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
     u.title.set_max_width_chars(40);
@@ -604,6 +606,8 @@ fn build_with_backup(
     }
     u
 }
+mod welcome;
+use welcome::welcome;
 fn main() {
     if std::env::args_os().nth(1).is_some_and(|a| a == "--mcp") {
         helion_core::mcp::desktop(
@@ -643,6 +647,10 @@ fn main() {
         }
     });
     app.connect_activate(|app| {
+        if helion_core::home::enabled() && !files::pending_drafts() {
+            welcome(app);
+            return;
+        }
         build(app, Doc::default(), None);
     });
     app.connect_open(|app, files, _| {

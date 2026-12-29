@@ -7,6 +7,12 @@
 
 Procesador de textos local para Linux. La candidata 1.0.0-rc.6 incorpora verificación del DOCX antes de guardar y pruebas de intercambio reproducibles. Usa la cinta compacta, las miniaturas y los temas de Helion Slides. El editor, la composición de páginas, los archivos DOCX y el instalador están escritos en Rust. La interfaz usa GTK4 y libadwaita. Pango mide las líneas y Cairo dibuja las páginas y el PDF.
 
+## Inicio y preferencias
+
+Crea un documento en blanco o elige un informe ejecutivo, una carta formal, un contrato o un trabajo universitario. En Inicio, **Ctrl+N** crea un archivo en blanco y **Ctrl+O** abre el selector de archivos. También puedes volver a los documentos recientes. Al abrir un archivo desde el escritorio entras directamente al editor.
+
+Pulsa el logotipo de Helion para volver a **Inicio → Configuración** sin cerrar el trabajo actual. Docs, Slides y Sheets comparten la opción de mostrar Inicio, el destino predeterminado de Nextcloud y los ajustes de impresora, escala de grises y doble cara. Guarda la carpeta sincronizada o URL WebDAV y activa la sincronización en cada archivo desde el panel de Helion Core.
+
 ## Helion Core
 
 Abre el botón de servidor en la cabecera para usar Chat, Nextcloud y MCP. La biblioteca [Helion Core](https://github.com/exo273/helion-core) es privada. Para compilar necesitas acceso a los dos repositorios y libsoup 3. Puedes usar `CARGO_NET_GIT_FETCH_WITH_CLI=true cargo build --locked` con Git autenticado.
