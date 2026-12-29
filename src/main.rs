@@ -519,9 +519,7 @@ fn build_with_backup(
         let small = window.width() < 860;
         if compact.replace(small) != small {
             let pdf = pdf.clone();
-            let logo = logo.clone();
             glib::idle_add_local_once(move || {
-                logo.set_visible(!small);
                 if small {
                     pdf.set_icon_name("document-save-as-symbolic");
                 } else {
