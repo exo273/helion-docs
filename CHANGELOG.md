@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC5
+
+ODT saves now show compatibility warnings on subsequent saves. Imports identify notes, bookmarks, comments and tracked changes at risk.
+
 ODT import respects inherited page breaks after paragraphs. Writer no longer starts a new page for every exported paragraph.
 
 New installations start in English. Existing language preferences are preserved. Settings offers 14 interface languages and previews for built in and custom PNG or SVG icons. The restart notice uses the current interface language.
