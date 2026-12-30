@@ -215,7 +215,7 @@ impl Default for Doc {
             review: Default::default(),
             styles: crate::styles::defaults(),
             images: Default::default(),
-            language: "es-ES".into(),
+            language: crate::i18n::document_language().into(),
             warnings: vec![],
             text: String::new(),
             paras: vec![Para::default()],

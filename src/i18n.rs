@@ -22,7 +22,29 @@ fn path() -> PathBuf {
 }
 fn current_language() -> &'static str {
     let saved = fs::read_to_string(path()).unwrap_or_default();
-    LANGUAGES.iter().find(|(code, _)| *code == saved.trim()).map_or("en", |(code, _)| *code)
+    LANGUAGES
+        .iter()
+        .find(|(code, _)| *code == saved.trim())
+        .map_or("en", |(code, _)| *code)
+}
+
+pub fn document_language() -> &'static str {
+    match current_language() {
+        "es" => "es-ES",
+        "fr" => "fr-FR",
+        "de" => "de-DE",
+        "it" => "it-IT",
+        "pt" => "pt-PT",
+        "nl" => "nl-NL",
+        "pl" => "pl-PL",
+        "sv" => "sv-SE",
+        "cs" => "cs-CZ",
+        "ro" => "ro-RO",
+        "el" => "el-GR",
+        "uk" => "uk-UA",
+        "ru" => "ru-RU",
+        _ => "en-US",
+    }
 }
 
 type Catalog = HashMap<String, String>;
@@ -70,7 +92,10 @@ impl Ui {
         );
         drop.update_property(&[gtk::accessible::Property::Label(tr("Idioma"))]);
         body.append(&picker::languages(&drop));
-        let note = label("Cierra y vuelve a abrir la aplicación para usar el nuevo idioma.", "dim-label");
+        let note = label(
+            "Cierra y vuelve a abrir la aplicación para usar el nuevo idioma.",
+            "dim-label",
+        );
         note.set_wrap(true);
         note.set_max_width_chars(40);
         body.append(&note);

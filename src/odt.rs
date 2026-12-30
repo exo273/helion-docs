@@ -4,7 +4,10 @@ use roxmltree::{Document, Node};
 use std::collections::HashMap;
 pub const WARNING: &str = "ODT conserva texto, formato básico, tablas e imágenes. Revisa listas, secciones, objetos y revisiones. Conserva una copia DOCX.";
 
-fn paper_styles(section: &Section) -> String {
+fn paper_styles(section: &Section, language: &str) -> String {
+    let (lang, region) = language.split_once('-').unwrap_or((language, "none"));
+    let lang = esc(lang);
+    let region = esc(region);
     let p = &section.paper;
     let mut bands = String::new();
     for (name, value) in [
@@ -27,7 +30,7 @@ fn paper_styles(section: &Section) -> String {
     let [l, t, r, b] = p.margins;
     let (w, h) = (p.w, p.h);
     format!(
-        r#"<office:document-styles xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles><style:style style:name="Standard" style:family="paragraph" style:master-page-name="Standard"/></office:styles><office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties fo:page-width="{w}pt" fo:page-height="{h}pt" fo:margin-left="{l}pt" fo:margin-right="{r}pt" fo:margin-top="{t}pt" fo:margin-bottom="{b}pt"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Layout">{bands}</style:master-page></office:master-styles></office:document-styles>"#
+        r#"<office:document-styles xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:language="{lang}" fo:country="{region}"/></style:default-style><style:style style:name="Standard" style:family="paragraph" style:master-page-name="Standard"/></office:styles><office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties fo:page-width="{w}pt" fo:page-height="{h}pt" fo:margin-left="{l}pt" fo:margin-right="{r}pt" fo:margin-top="{t}pt" fo:margin-bottom="{b}pt"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Layout">{bands}</style:master-page></office:master-styles></office:document-styles>"#
     )
 }
 fn font_style(f: &Font) -> String {
@@ -203,7 +206,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
     package(
         "text",
         content("text", &styles, &body),
-        &paper_styles(&doc.initial),
+        &paper_styles(&doc.initial, &doc.language),
         &pics,
     )
 }
@@ -343,6 +346,21 @@ pub fn open(path: &Path) -> Result<Doc> {
     let shared = Document::parse(&defs).map_err(err)?;
     let mut d = Doc::default();
     d.paras.clear();
+    if let Some(props) = shared
+        .descendants()
+        .find(|n| n.has_tag_name("default-style") && attr(*n, "family") == "paragraph")
+        .and_then(|n| n.children().find(|n| n.has_tag_name("text-properties")))
+    {
+        let lang = attr(props, "language");
+        let region = attr(props, "country");
+        if (2..=3).contains(&lang.len()) && lang.bytes().all(|b| b.is_ascii_alphabetic()) {
+            d.language = if region.len() == 2 && region.bytes().all(|b| b.is_ascii_alphabetic()) {
+                format!("{lang}-{region}")
+            } else {
+                lang.to_owned()
+            };
+        }
+    }
     if let Some(n) = shared
         .descendants()
         .find(|x| x.has_tag_name("page-layout-properties"))
@@ -556,6 +574,7 @@ fn format_exchange() {
         f.bold = true;
         f.link = Some("https://gethelion.app/?a=1&b=2".into());
     });
+    doc.language = "it-IT".into();
     doc.initial.normal.header = "A & B".into();
     doc.initial.normal.footer = "Helion".into();
     doc.initial.normal.number = true;
@@ -570,6 +589,7 @@ fn format_exchange() {
     assert_eq!(imported.spans[0].style.link, doc.spans[0].style.link);
     assert!(imported.paras[1].page);
     assert_eq!(imported.initial.normal, doc.initial.normal);
+    assert_eq!(imported.language, doc.language);
     if let Some(dir) = std::env::var_os("HELION_INTEROP") {
         let dir = std::path::PathBuf::from(dir);
         std::fs::write(dir.join("test.odt"), bytes).unwrap();
@@ -599,7 +619,7 @@ fn repeated_rows_and_covered_cells() {
                 "",
                 &xml.replace("repeated=\"2", &format!("repeated=\"{count}")),
             ),
-            &paper_styles(&Section::default()),
+            &paper_styles(&Section::default(), "en-US"),
             &[],
         )
         .unwrap();
