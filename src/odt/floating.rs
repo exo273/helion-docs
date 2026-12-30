@@ -233,16 +233,15 @@ pub(super) fn write_pages<'a>(
         let file = format!("Pictures/page{i}.png");
         let mut size = String::new();
         let mut props = String::new();
-        if image.relative.iter().flatten().any(|v| !v.1) {
+        if image.relative.iter().any(Option::is_some) {
             props += r#" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#;
         }
         let vertical = if image.top { "top" } else { "from-top" };
         for (axis, val) in ["width", "height"].into_iter().zip(image.relative) {
             if let Some((percent, page)) = val {
                 size += &format!(r#" style:rel-{axis}="{percent}%""#);
-                if !page {
-                    props += &format!(r#" loext:rel-{axis}-rel="paragraph""#);
-                }
+                let origin = if page { "page" } else { "paragraph" };
+                props += &format!(r#" loext:rel-{axis}-rel="{origin}""#);
             }
         }
         for (key, n) in ADJUST.into_iter().zip(image.adjustments) {
@@ -256,7 +255,7 @@ pub(super) fn write_pages<'a>(
             "from-left"
         };
         *styles += &format!(
-            r#"<style:style style:name="PageFrame{i}" style:family="graphic"><style:graphic-properties style:wrap="dynamic" style:horizontal-pos="{pos}" style:horizontal-rel="page" style:vertical-pos="{vertical}" style:vertical-rel="page"{props}/></style:style>"#
+            r#"<style:style style:name="PageFrame{i}" style:family="graphic" style:parent-style-name="Graphics"><style:graphic-properties style:wrap="dynamic" style:horizontal-pos="{pos}" style:horizontal-rel="page" style:vertical-pos="{vertical}" style:vertical-rel="page"{props}/></style:style>"#
         );
         let mut primary = String::new();
         if let Some(bytes) = &image.vector {
@@ -278,6 +277,12 @@ pub(super) fn write_pages<'a>(
 fn relative_page_frame() {
     let mut doc = Doc::default();
     doc.page_images.push(PageImage{vector:basic_svg(br#"<svg width="80" height="80"><circle r="20"/></svg>"#),page:1,rect:[0.,0.,200.,150.],centered:true,top:true,relative:[Some((100,true)),Some((80,false))],adjustments:[25,-10,90,0,0],png:Arc::from(glib::base64_decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))});
+    let mut body = String::new();
+    let mut styles = String::new();
+    write_pages(&doc.page_images, &mut body, &mut styles, &mut Vec::new());
+    assert!(styles.contains(r#"loext:rel-width-rel="page""#));
+    assert!(styles.contains(r#"loext:rel-height-rel="paragraph""#));
+    assert!(styles.contains(r#"style:parent-style-name="Graphics""#));
     assert_eq!(
         exchange(&doc, "relative-frame").page_images,
         doc.page_images

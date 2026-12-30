@@ -40,6 +40,10 @@ fn document_styles<'a>(
         ""
     };
     let mut outline = String::new();
+    if !doc.page_images.is_empty() {
+        // Writer otherwise applies its implicit graphic style and frame spacing.
+        outline += r#"<style:style style:name="Graphics" style:family="graphic"><style:graphic-properties text:anchor-type="paragraph" style:wrap="dynamic" style:number-wrapped-paragraphs="no-limit" style:wrap-contour="false" style:vertical-pos="top" style:vertical-rel="paragraph" style:horizontal-pos="center" style:horizontal-rel="paragraph"/></style:style>"#;
+    }
     if !levels.is_empty() {
         outline.push_str(r#"<text:outline-style style:name="Outline">"#);
         for l in levels {
