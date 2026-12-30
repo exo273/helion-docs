@@ -135,6 +135,7 @@ pub(crate) struct PageImage {
     page: u32,
     rect: [f64; 4],
     png: Arc<[u8]>,
+    vector: Option<Arc<[u8]>>,
     relative: [Option<(u16, bool)>; 2],
     adjustments: [i16; 5],
     top: bool,
@@ -166,11 +167,17 @@ pub(super) fn page_images(
         {
             continue;
         }
+        let mut vector = None;
         for img in frame.children().filter(|n| n.has_tag_name("image")) {
             let path = attr(img, "href").trim_start_matches("./");
             if !path.starts_with("Pictures/")
                 || path.contains("..")
-                || !path.to_ascii_lowercase().ends_with(".png")
+                || !matches!(
+                    path.rsplit_once('.')
+                        .map(|(_, ext)| ext.to_ascii_lowercase())
+                        .as_deref(),
+                    Some("png" | "svg")
+                )
                 || z.index_for_name(path).is_none()
             {
                 continue;
@@ -178,6 +185,10 @@ pub(super) fn page_images(
             let size = z.by_name(path).map_err(err)?.size() as usize;
             *budget = budget.checked_sub(size).ok_or("ODT · page images")?;
             let data = part(z, path)?;
+            if path.to_ascii_lowercase().ends_with(".svg") {
+                vector = basic_svg(&data);
+                continue;
+            }
             if !data.starts_with(b"\x89PNG\r\n\x1a\n") {
                 continue;
             }
@@ -185,6 +196,7 @@ pub(super) fn page_images(
                 page,
                 rect,
                 png: data.into(),
+                vector,
                 top: graphic(styles, frame, "vertical-pos") == "top",
                 relative: ["width", "height"].map(|axis| {
                     let percent = attr(frame, &format!("rel-{axis}"))
@@ -245,8 +257,16 @@ pub(super) fn write_pages<'a>(
         *styles += &format!(
             r#"<style:style style:name="PageFrame{i}" style:family="graphic"><style:graphic-properties style:wrap="dynamic" style:horizontal-pos="{pos}" style:horizontal-rel="page" style:vertical-pos="{vertical}" style:vertical-rel="page"{props}/></style:style>"#
         );
+        let mut primary = String::new();
+        if let Some(bytes) = &image.vector {
+            let svg = format!("Pictures/page{i}.svg");
+            primary = format!(
+                r#"<draw:image xlink:href="{svg}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#
+            );
+            pics.push((svg, bytes));
+        }
         *body += &format!(
-            r#"<draw:frame draw:style-name="PageFrame{i}"{size} text:anchor-type="page" text:anchor-page-number="{}" svg:x="{x}pt" svg:y="{y}pt" svg:width="{w}pt" svg:height="{h}pt"><draw:image xlink:href="{file}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
+            r#"<draw:frame draw:style-name="PageFrame{i}"{size} text:anchor-type="page" text:anchor-page-number="{}" svg:x="{x}pt" svg:y="{y}pt" svg:width="{w}pt" svg:height="{h}pt">{primary}<draw:image xlink:href="{file}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
             image.page
         );
         pics.push((file, &image.png));
@@ -256,9 +276,87 @@ pub(super) fn write_pages<'a>(
 #[test]
 fn relative_page_frame() {
     let mut doc = Doc::default();
-    doc.page_images.push(PageImage{page:1,rect:[0.,0.,200.,150.],centered:true,top:true,relative:[Some((100,true)),Some((80,false))],adjustments:[25,-10,90,0,0],png:Arc::from(glib::base64_decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))});
+    doc.page_images.push(PageImage{vector:basic_svg(br#"<svg width="80" height="80"><circle r="20"/></svg>"#),page:1,rect:[0.,0.,200.,150.],centered:true,top:true,relative:[Some((100,true)),Some((80,false))],adjustments:[25,-10,90,0,0],png:Arc::from(glib::base64_decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))});
     assert_eq!(
         exchange(&doc, "relative-frame").page_images,
         doc.page_images
     );
+}
+
+// Rebuild standalone primitive drawings. Unsupported artwork keeps the PNG fallback.
+fn basic_svg(bytes: &[u8]) -> Option<Arc<[u8]>> {
+    if bytes.len() > 1024 * 1024 {
+        return None;
+    }
+    let doc = Document::parse(std::str::from_utf8(bytes).ok()?).ok()?;
+    let root = doc.root_element();
+    if !root.has_tag_name("svg") {
+        return None;
+    }
+    let mut out = String::new();
+    for node in root.descendants().filter(Node::is_element) {
+        let tag = node.tag_name().name();
+        if node != root
+            && (node.parent() != Some(root)
+                || !matches!(
+                    tag,
+                    "rect" | "circle" | "ellipse" | "path" | "line" | "polygon" | "polyline"
+                ))
+        {
+            return None;
+        }
+        out += &format!("<{tag}");
+        for a in node.attributes() {
+            let key = a.name();
+            let value = a.value();
+            if a.namespace().is_some()
+                || !matches!(
+                    key,
+                    "width"
+                        | "height"
+                        | "viewBox"
+                        | "x"
+                        | "y"
+                        | "cx"
+                        | "cy"
+                        | "rx"
+                        | "ry"
+                        | "r"
+                        | "x1"
+                        | "y1"
+                        | "x2"
+                        | "y2"
+                        | "points"
+                        | "d"
+                        | "stroke"
+                        | "stroke-width"
+                        | "opacity"
+                        | "fill"
+                        | "style"
+                        | "transform"
+                )
+                || value.to_ascii_lowercase().contains("url")
+                || !value
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b" .,+-#%():;".contains(&b))
+            {
+                return None;
+            }
+            out += &format!(r#" {key}="{value}""#);
+        }
+        out += if node == root {
+            r#" xmlns="http://www.w3.org/2000/svg">"#
+        } else {
+            "/>"
+        };
+    }
+    out += "</svg>";
+    Some(out.into_bytes().into())
+}
+
+#[test]
+fn basic_vector_fallback() {
+    assert!(basic_svg(br#"<svg><rect style="fill:none;stroke:rgb(0,0,0)"/></svg>"#).is_some());
+    assert!(basic_svg(br#"<svg><image href="photo.png"/></svg>"#).is_none());
+    assert!(basic_svg(br#"<svg><path fill="url(#pattern)"/></svg>"#).is_none());
 }

@@ -46,6 +46,8 @@ pub fn package(kind: &str, xml: String, styles: &str, pics: &[(String, &[u8])]) 
     {
         let ty = if name.ends_with(".png") {
             "image/png"
+        } else if name.ends_with(".svg") {
+            "image/svg+xml"
         } else if name.ends_with(".wmf") {
             "image/x-wmf"
         } else if name.ends_with(".jpg") {
