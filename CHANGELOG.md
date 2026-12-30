@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC22
+
+Keep relative page image dimensions, color adjustments and simple vector shapes with a PNG fallback in ODT. Four pages across two documents still differ, with 37,802 differing pixels instead of 471,445 at 640 px. Both documents retain LibreOffice extensions for relative sizing.
+
 ### Helion Suite RC21
 
 Keep horizontal merges, covered cells, border styles and per-side padding in ODT tables. All 38 documents kept their page counts and word order. The visual comparison stayed at 34 of 59 identical pages.
