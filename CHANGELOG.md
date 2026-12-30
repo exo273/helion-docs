@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC23
+
+Preserve page colors, tiled and stretched PNG backgrounds, and basic nested footer tables with shared borders. Editing the footer as plain text replaces its table structure. Page-relative images now use standard sizing by default. Four more pages match the reference, bringing the total to 38 of 59.
+
 ### Helion Suite RC22
 
 Keep relative page image dimensions, color adjustments and simple vector shapes with a PNG fallback in ODT. Four pages across two documents still differ, with 37,802 differing pixels instead of 471,445 at 640 px. Both documents retain LibreOffice extensions for relative sizing.
