@@ -7,6 +7,8 @@ pub(crate) struct Label {
     bullet: Option<char>,
     font: String,
     tab: Option<f64>,
+    number: [String; 3],
+    levels: u8,
     follow: &'static str,
 }
 
@@ -43,6 +45,12 @@ pub(super) fn read(rule: Node, direct: Option<Node>, p: &mut Para) -> Option<Lab
         bullet: attr(rule, "bullet-char").chars().next(),
         font: font.chars().take(128).collect(),
         tab: length(attr(props, "list-tab-stop-position")),
+        number: ["num-format", "num-prefix", "num-suffix"]
+            .map(|key| attr(rule, key).chars().take(128).collect()),
+        levels: attr(rule, "display-levels")
+            .parse::<u8>()
+            .unwrap_or(1)
+            .clamp(1, 9),
         follow,
     })
 }
@@ -73,7 +81,13 @@ pub(super) fn styles(doc: &Doc, styles: &mut String) {
             } else {
                 (
                     "number",
-                    r#"style:num-format="1" style:num-suffix=".""#.into(),
+                    format!(
+                        r#"style:num-format="{}" style:num-prefix="{}" style:num-suffix="{}" text:display-levels="{}""#,
+                        esc(&label.number[0]),
+                        esc(&label.number[1]),
+                        esc(&label.number[2]),
+                        usize::from(label.levels).min(level)
+                    ),
                 )
             };
             let tab = label
@@ -104,6 +118,8 @@ fn alignment_and_bullet_survive() {
     p.first = -10.;
     p.indent = 32.;
     p.odt_label = Some(Label {
+        levels: 1,
+        number: Default::default(),
         margin: 25.,
         indent: -10.,
         bullet: Some('▪'),
