@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC12
+
+ODT exchange resolves font aliases, document defaults and relative sizes. It retains a legacy Writer spacing mode, first-row table headers, uniform cell padding and solid borders. Floating frames can still move.
+
 ### Helion Suite RC11
 
 ODT imports use single spacing, zero trailing margin and black ink for unstyled paragraphs. Explicit colors and spacing take precedence. A normal line height resets inherited spacing.
