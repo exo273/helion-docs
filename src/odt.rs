@@ -151,8 +151,27 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
     let mut pics = vec![];
     floating::write_pages(&doc.page_images, &mut body, &mut styles, &mut pics);
     let settings;
-    if doc.writer_legacy_spacing {
-        settings=LEGACY_SPACING.replace("</config:config-item-set>",&format!(r#"<config:config-item config:type="boolean" config:name="AddParaSpacingToTableCells">{}</config:config-item></config:config-item-set>"#,doc.writer_cell_spacing));
+    if doc.writer_legacy_spacing || doc.writer_hide_changes {
+        let mut items = String::new();
+        if doc.writer_legacy_spacing {
+            items += &format!(
+                r#"<config:config-item config:type="boolean" config:name="UseFormerLineSpacing">true</config:config-item><config:config-item config:type="boolean" config:name="AddExternalLeading">false</config:config-item><config:config-item config:type="boolean" config:name="AddParaSpacingToTableCells">{}</config:config-item>"#,
+                doc.writer_cell_spacing
+            );
+        }
+        let view = if doc.writer_hide_changes {
+            r#"<config:config-item-set config:name="ooo:view-settings"><config:config-item config:type="boolean" config:name="ShowRedlineChanges">false</config:config-item></config:config-item-set>"#
+        } else {
+            ""
+        };
+        let config = if items.is_empty() {
+            String::new()
+        } else {
+            format!(
+                r#"<config:config-item-set config:name="ooo:configuration-settings">{items}</config:config-item-set>"#
+            )
+        };
+        settings = SETTINGS.replace("{items}", &config).replace("{view}", view);
         pics.push(("settings.xml".to_owned(), settings.as_bytes()));
     }
     let mut fonts = HashMap::new();
@@ -498,6 +517,31 @@ fn inline(
                     } else {
                         d.append("[Image]", f)
                     }
+                } else if let Some(box_node) = x.children().find(|c| c.has_tag_name("text-box"))
+                    && !box_node.descendants().any(|v| v.has_tag_name("frame"))
+                {
+                    // Flatten standalone text boxes into editable text.
+                    let start = d.text.len();
+                    if !d.text.is_empty() && !d.text.ends_with(['\n', '\t', '\u{2028}']) {
+                        d.append("\u{2028}", f);
+                    }
+                    for (i, line) in box_node
+                        .children()
+                        .filter(|v| v.has_tag_name("p") || v.has_tag_name("h"))
+                        .enumerate()
+                    {
+                        if i > 0 {
+                            d.append("\u{2028}", f);
+                        }
+                        inline(line, d, p, z, styles, reader, depth + 1)?;
+                    }
+                    if d.text.len() > start
+                        && x.next_siblings()
+                            .skip(1)
+                            .any(|n| n.is_element() || n.is_text())
+                    {
+                        d.append("\u{2028}", f);
+                    }
                 }
             }
             "note" | "bookmark-ref" | "reference-ref" => fields::read(x, d, f)?,
@@ -540,10 +584,7 @@ fn import_risks_are_specific_and_unique() {
 }
 // Serialize only Writer line and table spacing settings. Other settings can contain
 // user-specific paths and printer data and must not be copied wholesale.
-const LEGACY_SPACING: &str = r#"<office:document-settings xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0" xmlns:ooo="http://openoffice.org/2004/office" office:version="1.3"><office:settings><config:config-item-set config:name="ooo:configuration-settings">
-<config:config-item config:type="boolean" config:name="UseFormerLineSpacing">true</config:config-item>
-<config:config-item config:type="boolean" config:name="AddExternalLeading">false</config:config-item>
-</config:config-item-set></office:settings></office:document-settings>"#;
+const SETTINGS: &str = r#"<office:document-settings xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0" xmlns:ooo="http://openoffice.org/2004/office" office:version="1.3"><office:settings>{view}{items}</office:settings></office:document-settings>"#;
 
 fn legacy_spacing(bytes: &[u8]) -> bool {
     let Some(settings) = std::str::from_utf8(bytes)
@@ -561,9 +602,10 @@ fn legacy_spacing(bytes: &[u8]) -> bool {
 }
 #[test]
 fn writer_metrics_only_when_requested() {
-    assert!(legacy_spacing(LEGACY_SPACING.as_bytes()));
+    let settings=SETTINGS.replace("{view}","").replace("{items}",r#"<config:config-item config:type="boolean" config:name="UseFormerLineSpacing">true</config:config-item><config:config-item config:type="boolean" config:name="AddExternalLeading">false</config:config-item>"#);
+    assert!(legacy_spacing(settings.as_bytes()));
     assert!(!legacy_spacing(
-        LEGACY_SPACING.replace(">false<", ">true<").as_bytes()
+        settings.replace(">false<", ">true<").as_bytes()
     ));
 }
 
@@ -582,6 +624,16 @@ pub fn open(path: &Path) -> Result<Doc> {
     if z.index_for_name("settings.xml").is_some() {
         let raw = part(&mut z, "settings.xml")?;
         d.writer_legacy_spacing = legacy_spacing(&raw);
+        d.writer_hide_changes = std::str::from_utf8(&raw)
+            .ok()
+            .and_then(|xml| Document::parse(xml).ok())
+            .is_some_and(|settings| {
+                settings.descendants().any(|n| {
+                    n.has_tag_name("config-item")
+                        && attr(n, "name") == "ShowRedlineChanges"
+                        && n.text() == Some("false")
+                })
+            });
         if d.writer_legacy_spacing {
             d.writer_cell_spacing = std::str::from_utf8(&raw)
                 .ok()
@@ -1285,4 +1337,15 @@ fn default_metrics_roundtrip() {
     let result = exchange(&doc, "default-metrics");
     assert_eq!(result.writer_tabs, Some(36.));
     assert_eq!(result.writer_kerning, Some(false));
+}
+
+#[test]
+fn hidden_redlines_do_not_enable_legacy_spacing() {
+    let doc = Doc {
+        writer_hide_changes: true,
+        ..Default::default()
+    };
+    let copy = exchange(&doc, "hidden.odt");
+    assert!(copy.writer_hide_changes);
+    assert!(!copy.writer_legacy_spacing);
 }
