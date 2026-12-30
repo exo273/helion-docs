@@ -257,7 +257,14 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                 };
                 body += &format!(
                     r#"<table:table table:name="Table{i}"{table_style}><table:table-column table:number-columns-repeated="{}"/>"#,
-                    line.split('\t').count()
+                    p.table
+                        .as_ref()
+                        .unwrap()
+                        .normalized(line.split('\t').count())
+                        .cells
+                        .iter()
+                        .map(|c| c.span)
+                        .sum::<usize>()
                 )
             }
             if doc.table_start(i) && p.table.as_ref().is_some_and(|r| r.repeat) {
@@ -279,6 +286,11 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
         }
         let mut pos = start;
         for (j, cell) in line.split(if table { '\t' } else { '\0' }).enumerate() {
+            let span = p
+                .table
+                .as_ref()
+                .and_then(|r| r.cells.get(j))
+                .map_or(1, |c| c.span);
             if table {
                 let style = p
                     .table
@@ -287,7 +299,12 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                     .and_then(|c| c.odt_box.as_ref())
                     .map(|v| cells::write(v, &mut styles, i, j))
                     .unwrap_or_default();
-                body += &format!(r#"<table:table-cell{style} office:value-type="string">"#)
+                let merge = if span > 1 {
+                    format!(r#" table:number-columns-spanned="{span}""#)
+                } else {
+                    String::new()
+                };
+                body += &format!(r#"<table:table-cell{style}{merge} office:value-type="string">"#)
             }
             let tag = if p.level > 0 { "h" } else { "p" };
             let level = if tag == "h" {
@@ -345,7 +362,10 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             }
             body += &format!("</text:{tag}>");
             if table {
-                body += "</table:table-cell>"
+                body += "</table:table-cell>";
+                for _ in 1..span {
+                    body += "<table:covered-table-cell/>";
+                }
             }
             pos += cell.len() + 1;
         }
@@ -937,6 +957,8 @@ pub fn open(path: &Path) -> Result<Doc> {
                 {
                     apply(&styles, attr(first, "style-name"), &mut p, 0);
                 }
+                let mut covered = 0;
+                let mut physical = 0;
                 for cell in n.children().filter(|v| {
                     v.has_tag_name("table-cell") || v.has_tag_name("covered-table-cell")
                 }) {
@@ -949,9 +971,28 @@ pub fn open(path: &Path) -> Result<Doc> {
                     if copies == 0 || copies > 512 - count {
                         return Err("ODT · table".into());
                     }
+                    let span = attr(cell, "number-columns-spanned")
+                        .parse::<usize>()
+                        .unwrap_or(1);
+                    if !(1..=512).contains(&span) {
+                        return Err("ODT · column span".into());
+                    }
                     let odt_box = cells::read(cell, &styles);
                     for _ in 0..copies {
+                        if covered > 0
+                            && cell.has_tag_name("covered-table-cell")
+                            && !cell.children().any(|v| v.is_element())
+                        {
+                            covered -= 1;
+                            continue;
+                        }
+                        physical += span;
+                        if physical > 512 {
+                            return Err("ODT · table width".into());
+                        }
+                        covered = span - 1;
                         cells.push(table::GridCell {
+                            span,
                             odt_box: odt_box.clone(),
                             ..Default::default()
                         });
@@ -1088,7 +1129,15 @@ fn repeated_rows_and_covered_cells() {
         let doc = open(&path);
         if count == 2 {
             let doc = doc.unwrap();
-            assert_eq!(doc.text, "A\t\tB\nA\t\tB");
+            assert_eq!(doc.text, "A\tB\nA\tB");
+            let copy = exchange(&doc, "horizontal-merge");
+            assert_eq!(copy.text, doc.text);
+            for row in &copy.paras[..2] {
+                let grid = row.table.as_ref().unwrap();
+                assert_eq!(grid.cells.len(), 2);
+                assert_eq!(grid.cells[0].span, 2);
+                assert_eq!(grid.widths.len(), 3);
+            }
             assert!(doc.table_start(0));
             assert!(!doc.table_start(1));
         } else {
