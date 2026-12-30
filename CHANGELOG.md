@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC20
+
+Preserve empty inline text boxes anchored within tracked ODT deletions. All 38 Writer fixtures now match in extracted word order.
+
 ### Helion Suite RC19
 
 Preserve minimum table row heights, vertical cell writing modes and common chapter numbering styles in ODT. Standalone shapes containing a table now import as editable document blocks. Their floating position can change.
