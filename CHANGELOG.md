@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC10
+
+ODT import preserves page breaks from master pages applied directly to a paragraph. Styles that only inherit paragraph formatting do not introduce an extra break. The Writer regression fixture retains all three pages.
+
 ### Helion Suite RC8
 
 Docs exchanges ODT insertions, deletions, anchored comments, footnotes, endnotes, paragraph bookmarks and text or page references. Heading-based tables of contents with a title can be updated in Docs. Column sections, tab positions, proportional line spacing and paragraph pagination settings now survive export.
