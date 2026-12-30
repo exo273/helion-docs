@@ -43,7 +43,13 @@ pub(super) fn write(v: &CellBox, styles: &mut String, i: usize, j: usize) -> Str
         r#"<style:style style:name="{key}" style:family="table-cell"><style:table-cell-properties"#
     );
     if let Some(mode) = v.writing_mode {
-        *styles += &format!(r#" style:writing-mode="{mode}""#);
+        if matches!(mode, "bt-lr" | "tb-rl90") {
+            *styles += &format!(
+                r#" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" loext:writing-mode="{mode}""#
+            );
+        } else {
+            *styles += &format!(r#" style:writing-mode="{mode}""#);
+        }
     }
     if let Some(p) = v.padding {
         *styles += &format!(r#" fo:padding="{p}pt""#);
@@ -83,7 +89,7 @@ fn header_and_body_stay_together() {
     }
     let copy = exchange(&doc, "header-box");
     assert!(copy.writer_cell_spacing);
-    assert_eq!(copy.paras[0].table.as_ref().unwrap().height,56.);
+    assert_eq!(copy.paras[0].table.as_ref().unwrap().height, 56.);
     assert!(!copy.table_start(1));
     assert!(copy.paras[0].table.as_ref().unwrap().repeat);
     assert_eq!(
