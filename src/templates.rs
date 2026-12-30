@@ -18,25 +18,25 @@ pub fn example(index: usize) -> Doc {
     }
     let mut s = State::default();
     let accent = [0x145e68, 0x88492c, 0x233861, 0x61428a][index];
-    s.doc().initial.normal.header = [
+    s.doc().initial.normal.header = tr([
         "ESTRATEGIA     /     INFORME",
         "[ORGANIZACIÓN]",
         "[ORGANIZACIÓN]     /     ACUERDOS",
         "[UNIVERSIDAD]     /     [FACULTAD]",
-    ][index]
-        .into();
-    s.doc().initial.normal.footer = [
+    ][index])
+    .into();
+    s.doc().initial.normal.footer = tr([
         "[Equipo]     ·     [Fecha]",
         "[Dirección]     ·     [Contacto]",
         "[Referencia]     ·     Borrador",
         "[Asignatura]     ·     [Semestre]",
-    ][index]
-        .into();
+    ][index])
+    .into();
     s.doc().initial.normal.number = index != 1;
     s.define(
         "HelionHeadings",
         Style {
-            name: "Títulos del documento".into(),
+            name: tr("Títulos del documento").into(),
             parent: "Normal".into(),
             family: Some(if index >= 2 {
                 "Liberation Serif".into()
@@ -59,7 +59,7 @@ pub fn example(index: usize) -> Doc {
     s.define(
         "HelionNote",
         Style {
-            name: "Detalle".into(),
+            name: tr("Detalle").into(),
             parent: "Normal".into(),
             italic: Some(true),
             ink: Some(accent),
@@ -81,7 +81,7 @@ pub fn example(index: usize) -> Doc {
             p.depth = depth.unwrap_or(0);
             p.after = 10.;
         });
-        s.replace(text);
+        s.replace(tr(text));
     };
     match index {
         0 => {
@@ -372,4 +372,11 @@ fn private_template() {
     let loaded = word::open(&folder.join("Mi carta.docx")).unwrap();
     assert_eq!(doc.text, loaded.text);
     fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn localized_template() {
+    let doc = example(0);
+    assert!(doc.text.contains(tr("Informe de resultados")));
+    assert!(doc.text.contains(tr("Resumen ejecutivo")));
 }

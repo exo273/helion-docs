@@ -143,8 +143,8 @@ pub fn document(index: usize) -> Doc {
     let b = &BRIEFS[index];
     let mut s = State::default();
     let normal = &mut s.doc().initial.normal;
-    normal.header = b.label.into();
-    normal.footer = b.footer.into();
+    normal.header = tr(b.label).into();
+    normal.footer = tr(b.footer).into();
     normal.number = false;
     let serif = matches!(index, 0 | 2 | 4);
     for (id, size, ink, bold, family) in [
@@ -191,7 +191,7 @@ pub fn document(index: usize) -> Doc {
                 0
             };
         });
-        s.replace(text);
+        s.replace(tr(text));
     };
     line("TitleStudio", b.title, 8., 4.);
     line("MetaStudio", b.meta, 0., 14.);
@@ -201,7 +201,13 @@ pub fn document(index: usize) -> Doc {
     }
     s.enter(false);
     s.apply_style("BodyStudio");
-    s.insert_table(b.table);
+    let table = b
+        .table
+        .lines()
+        .map(|row| row.split('\t').map(tr).collect::<Vec<_>>().join("\t"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    s.insert_table(&table);
     for row in s.doc().paras.iter_mut().filter_map(|p| p.table.as_mut()) {
         row.look = Look::preset(b.palette);
         row.look.flags[3] = matches!(index, 0 | 4);
