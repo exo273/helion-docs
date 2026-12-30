@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Helion Suite RC8
+
+Docs exchanges ODT insertions, deletions, anchored comments, footnotes, endnotes, paragraph bookmarks and text or page references. Heading-based tables of contents with a title can be updated in Docs. Column sections, tab positions, proportional line spacing and paragraph pagination settings now survive export.
+
+One bookmark per paragraph is retained. Replies become separate comments and resolution status is lost. Formatting revisions, rich note content, custom index templates and nested or unequal column layouts can change or flatten. Repeated table objects with embedded notes or comments are rejected to bound memory use.
+
+The interoperability test reopens Writer exports, accepts and rejects edits, checks note bodies and updates an index after renaming a heading.
+
 ### Helion Suite RC5
 
 ODT saves now show compatibility warnings on subsequent saves. Imports identify notes, bookmarks, comments and tracked changes at risk.
