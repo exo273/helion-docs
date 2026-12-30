@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC24
+
+Import paragraph-anchored rectangles and ellipses and resolve page-relative vertical offsets at import. Both page boundary samples now match the Writer reference. Identical pages increased to 40 of 59.
+
 ### Helion Suite RC23
 
 Preserve page colors, tiled and stretched PNG backgrounds, and basic nested footer tables with shared borders. Editing the footer as plain text replaces its table structure. Page-relative images now use standard sizing by default. Four more pages match the reference, bringing the total to 38 of 59.
