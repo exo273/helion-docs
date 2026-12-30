@@ -5,12 +5,14 @@ use std::ops::Range;
 pub const PARA: char = '\u{2029}';
 #[derive(Clone, Debug, PartialEq)]
 pub struct GridCell {
+    pub odt_box: Option<CellBox>,
     pub span: usize,
     pub fill: Option<u32>,
 }
 impl Default for GridCell {
     fn default() -> Self {
         Self {
+            odt_box: None,
             span: 1,
             fill: None,
         }
@@ -390,4 +392,10 @@ impl State {
             }
         }
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CellBox {
+    pub padding: Option<f64>,
+    pub borders: [Option<(f64, u32)>; 4],
 }

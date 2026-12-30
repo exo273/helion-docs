@@ -200,6 +200,7 @@ pub struct Span {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Doc {
     pub writer_legacy_spacing: bool,
+    pub writer_cell_spacing: bool,
     pub review: crate::revisions::Review,
     pub styles: crate::styles::Styles,
     pub images: std::collections::BTreeMap<usize, Image>,
@@ -214,6 +215,7 @@ impl Default for Doc {
     fn default() -> Self {
         Self {
             writer_legacy_spacing: false,
+            writer_cell_spacing: false,
             review: Default::default(),
             styles: crate::styles::defaults(),
             images: Default::default(),
