@@ -334,7 +334,9 @@ fn apply(styles: &Styles, name: &str, p: &mut Para, depth: usize) -> bool {
                     }
                 }
                 "line-height" => {
-                    if let Some(n) = v
+                    if v == "normal" {
+                        p.line = 1.;
+                    } else if let Some(n) = v
                         .strip_suffix('%')
                         .and_then(|x| x.parse::<f64>().ok())
                         .filter(|n| n.is_finite())
@@ -593,7 +595,16 @@ pub fn open(path: &Path) -> Result<Doc> {
             return Err("ODT · repeated objects".into());
         }
         for copy in 0..repeat {
-            let mut p = Para::default();
+            // Writer uses single spacing and automatic ink for unstyled text.
+            let mut p = Para {
+                line: 1.,
+                after: 0.,
+                font: Font {
+                    ink: 0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
             if let Some(mark) = n.descendants().find(|x| {
                 matches!(
                     x.tag_name().name(),
@@ -1000,4 +1011,31 @@ fn direct_master_break() {
         doc.paras.iter().map(|p| p.page).collect::<Vec<_>>(),
         [false, false, true]
     );
+}
+
+#[test]
+fn writer_defaults_and_normal_line_reset() {
+    let styles = r##"<style:style style:name="Double" style:family="paragraph"><style:paragraph-properties fo:line-height="200%"/><style:text-properties fo:color="#abcdef"/></style:style><style:style style:name="Single" style:family="paragraph" style:parent-style-name="Double"><style:paragraph-properties fo:line-height="normal"/></style:style>"##;
+    let body = r#"<text:p>A</text:p><text:p text:style-name="Double">B</text:p><text:p text:style-name="Single">C</text:p>"#;
+    let path = std::env::temp_dir().join(format!("{}.odt", glib::uuid_string_random()));
+    fs::write(
+        &path,
+        package(
+            "text",
+            content("text", styles, body),
+            &paper_styles(&Section::default(), "en-US"),
+            &[],
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let doc = open(&path).unwrap();
+    fs::remove_file(path).unwrap();
+    assert_eq!(
+        doc.paras.iter().map(|p| p.line).collect::<Vec<_>>(),
+        [1., 2., 1.]
+    );
+    assert_eq!(doc.paras[0].font.ink, 0);
+    assert_eq!(doc.paras[0].after, 0.);
+    assert_eq!(doc.paras[2].font.ink, 0xabcdef);
 }
