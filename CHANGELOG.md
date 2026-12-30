@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC13
+
+ODT round trips now preserve embedded PNG, JPEG and placeable WMF pictures inside paragraph-anchored text frames, including position, size and opacity. This covers file exchange only. The editor does not display these nested pictures yet.
+
 ### Helion Suite RC12
 
 ODT exchange resolves font aliases, document defaults and relative sizes. It retains a legacy Writer spacing mode, first-row table headers, uniform cell padding and solid borders. Floating frames can still move.
