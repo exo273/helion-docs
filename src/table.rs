@@ -396,6 +396,7 @@ impl State {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CellBox {
+    pub writing_mode: Option<&'static str>,
     pub padding: Option<f64>,
     pub borders: [Option<(f64, u32)>; 4],
 }

@@ -25,8 +25,16 @@ pub(super) fn read(cell: Node, styles: &Styles) -> Option<CellBox> {
         }
         Some((w, u32::from_str_radix(rgb, 16).ok()?))
     });
-    (padding.is_some() || borders.iter().any(Option::is_some))
-        .then_some(CellBox { padding, borders })
+    let writing_mode = ["bt-lr", "tb-rl", "tb-rl90", "lr-tb", "rl-tb"]
+        .into_iter()
+        .find(|m| *m == attr(props, "writing-mode"));
+    (writing_mode.is_some() || padding.is_some() || borders.iter().any(Option::is_some)).then_some(
+        CellBox {
+            padding,
+            borders,
+            writing_mode,
+        },
+    )
 }
 
 pub(super) fn write(v: &CellBox, styles: &mut String, i: usize, j: usize) -> String {
@@ -34,6 +42,9 @@ pub(super) fn write(v: &CellBox, styles: &mut String, i: usize, j: usize) -> Str
     *styles += &format!(
         r#"<style:style style:name="{key}" style:family="table-cell"><style:table-cell-properties"#
     );
+    if let Some(mode) = v.writing_mode {
+        *styles += &format!(r#" style:writing-mode="{mode}""#);
+    }
     if let Some(p) = v.padding {
         *styles += &format!(r#" fo:padding="{p}pt""#);
     }
@@ -64,6 +75,7 @@ fn header_and_body_stay_together() {
         .normalized(1);
         row.cells[0].odt_box = Some(CellBox {
             padding: Some(3.),
+            writing_mode: Some("bt-lr"),
             borders: [Some((1., 0x123456)); 4],
         });
         p.table = Some(row);
