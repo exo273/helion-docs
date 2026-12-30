@@ -56,7 +56,8 @@ pub fn load(app: &adw::Application, p: PathBuf) {
     match word::open(&p) {
         Ok(d) => {
             helion_core::home::remember("Helion Docs", &p);
-            build(app, d, Some(p));
+            let source = save_format::extension(&p, &["ott"]).is_none().then_some(p);
+            build(app, d, source);
         }
         Err(err) => {
             let u = build(app, Doc::default(), None);
@@ -88,7 +89,8 @@ impl Ui {
             } else {
                 filter.add_suffix("docx");
                 filter.add_suffix("odt");
-                filter.set_name(Some("Word · DOCX / OpenDocument · ODT"))
+                filter.add_suffix("ott");
+                filter.set_name(Some("Word · DOCX / OpenDocument · ODT, OTT"))
             }
             let filters = gio::ListStore::new::<gtk::FileFilter>();
             filters.append(&filter);

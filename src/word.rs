@@ -767,7 +767,7 @@ pub fn image(bytes: &[u8], limit: f64) -> Result<Image> {
 }
 pub fn open(path: &Path) -> Result<Doc> {
     use std::io::Seek;
-    if crate::save_format::extension(path, &["odt"]).is_some() {
+    if crate::save_format::extension(path, &["odt", "ott"]).is_some() {
         return crate::odt::open(path);
     }
     let mut file = std::fs::File::open(path).map_err(msg)?;
