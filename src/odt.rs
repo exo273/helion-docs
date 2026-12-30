@@ -286,7 +286,15 @@ fn length(s: &str) -> Option<f64> {
     }
     None
 }
-type Styles<'a> = HashMap<&'a str, Node<'a, 'a>>;
+struct Styles<'a> {
+    named: HashMap<&'a str, Node<'a, 'a>>,
+    faces: HashMap<&'a str, &'a str>,
+}
+impl<'a> Styles<'a> {
+    fn get(&self, name: &str) -> Option<&Node<'a, 'a>> {
+        self.named.get(name)
+    }
+}
 fn apply(styles: &Styles, name: &str, p: &mut Para, depth: usize) -> bool {
     if depth > 12 {
         return false;
@@ -294,7 +302,10 @@ fn apply(styles: &Styles, name: &str, p: &mut Para, depth: usize) -> bool {
     let Some(n) = styles.get(name) else {
         return false;
     };
-    let mut after = apply(styles, attr(*n, "parent-style-name"), p, depth + 1);
+    let after = apply(styles, attr(*n, "parent-style-name"), p, depth + 1);
+    properties(styles, *n, p, after)
+}
+fn properties(styles: &Styles, n: Node, p: &mut Para, mut after: bool) -> bool {
     for prop in n.children().filter(Node::is_element) {
         if let Some(stops) = prop.children().find(|x| x.has_tag_name("tab-stops")) {
             p.tabs = stops
@@ -311,9 +322,22 @@ fn apply(styles: &Styles, name: &str, p: &mut Para, depth: usize) -> bool {
                 "font-style" => f.italic = v == "italic",
                 "text-underline-style" => f.underline = v != "none",
                 "text-line-through-style" => f.strike = v != "none",
-                "font-family" | "font-name" => f.family = v.trim_matches('\'').to_owned(),
+                "font-family" | "font-name" => {
+                    let face = if a.name() == "font-name" {
+                        styles.faces.get(v).copied().unwrap_or(v)
+                    } else {
+                        v
+                    };
+                    f.family = face.trim_matches(['\'', '"']).to_owned()
+                }
                 "font-size" => {
-                    if let Some(s) = length(v) {
+                    if let Some(s) = length(v).or_else(|| {
+                        v.strip_suffix('%')?
+                            .parse::<f64>()
+                            .ok()
+                            .filter(|n| n.is_finite() && *n > 0.)
+                            .map(|n| f.size * n / 100.)
+                    }) {
                         f.size = s.clamp(4., 300.)
                     }
                 }
@@ -518,12 +542,36 @@ pub fn open(path: &Path) -> Result<Doc> {
             }
         }
     }
-    let styles = shared
+    let named = shared
         .descendants()
         .chain(source.descendants())
         .filter(|n| n.has_tag_name("style"))
         .map(|n| (attr(n, "name"), n))
-        .collect::<Styles>();
+        .collect();
+    let faces = shared
+        .descendants()
+        .chain(source.descendants())
+        .filter(|n| n.has_tag_name("font-face") && !attr(*n, "font-family").is_empty())
+        .map(|n| (attr(n, "name"), attr(n, "font-family")))
+        .collect();
+    let styles = Styles { named, faces };
+    let mut base = Para {
+        line: 1.,
+        after: 0.,
+        font: Font {
+            ink: 0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    // Apply the document default once, before named styles and inline spans.
+    for n in shared
+        .descendants()
+        .chain(source.descendants())
+        .filter(|n| n.has_tag_name("default-style") && attr(*n, "family") == "paragraph")
+    {
+        properties(&styles, n, &mut base, false);
+    }
     let list_styles: HashMap<_, _> = shared
         .descendants()
         .chain(source.descendants())
@@ -595,16 +643,7 @@ pub fn open(path: &Path) -> Result<Doc> {
             return Err("ODT · repeated objects".into());
         }
         for copy in 0..repeat {
-            // Writer uses single spacing and automatic ink for unstyled text.
-            let mut p = Para {
-                line: 1.,
-                after: 0.,
-                font: Font {
-                    ink: 0,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
+            let mut p = base.clone();
             if let Some(mark) = n.descendants().find(|x| {
                 matches!(
                     x.tag_name().name(),
@@ -1038,4 +1077,21 @@ fn writer_defaults_and_normal_line_reset() {
     assert_eq!(doc.paras[0].font.ink, 0);
     assert_eq!(doc.paras[0].after, 0.);
     assert_eq!(doc.paras[2].font.ink, 0xabcdef);
+}
+
+#[test]
+fn relative_size_and_face_alias() {
+    let xml=Document::parse(r#"<doc><style name="Base"><text-properties font-name="Sans1" font-size="14pt"/></style><style name="Child" parent-style-name="Base"><text-properties font-size="115%"/></style></doc>"#).unwrap();
+    let styles = Styles {
+        named: xml
+            .descendants()
+            .filter(|n| n.has_tag_name("style"))
+            .map(|n| (attr(n, "name"), n))
+            .collect(),
+        faces: HashMap::from([("Sans1", "'Liberation Sans'")]),
+    };
+    let mut p = Para::default();
+    apply(&styles, "Child", &mut p, 0);
+    assert_eq!(p.font.family, "Liberation Sans");
+    assert!((p.font.size - 16.1).abs() < 1e-6);
 }
