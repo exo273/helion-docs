@@ -204,8 +204,8 @@ pub(super) fn page_images(
                         .parse::<u16>()
                         .ok()?;
                     let base = graphic(styles, frame, &format!("rel-{axis}-rel"));
-                    ((1..=1000).contains(&percent) && matches!(base, "page" | "paragraph"))
-                        .then_some((percent, base == "page"))
+                    ((1..=1000).contains(&percent) && matches!(base, "" | "page" | "paragraph"))
+                        .then_some((percent, base != "paragraph"))
                 }),
                 adjustments: ADJUST.map(|key| {
                     graphic(styles, frame, key)
@@ -233,15 +233,16 @@ pub(super) fn write_pages<'a>(
         let file = format!("Pictures/page{i}.png");
         let mut size = String::new();
         let mut props = String::new();
-        if image.relative.iter().any(Option::is_some) {
+        if image.relative.iter().flatten().any(|v| !v.1) {
             props += r#" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#;
         }
         let vertical = if image.top { "top" } else { "from-top" };
         for (axis, val) in ["width", "height"].into_iter().zip(image.relative) {
             if let Some((percent, page)) = val {
-                let base = if page { "page" } else { "paragraph" };
                 size += &format!(r#" style:rel-{axis}="{percent}%""#);
-                props += &format!(r#" loext:rel-{axis}-rel="{base}""#);
+                if !page {
+                    props += &format!(r#" loext:rel-{axis}-rel="paragraph""#);
+                }
             }
         }
         for (key, n) in ADJUST.into_iter().zip(image.adjustments) {
