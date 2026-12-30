@@ -171,12 +171,18 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             ""
         };
         styles += &format!(
-            r#"<style:style style:name="P{i}" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="{align}" fo:margin-left="{}pt" fo:margin-top="{}pt" fo:margin-bottom="{}pt" fo:text-indent="{}pt"{br}{}</style:style>"#,
+            r#"<style:style style:name="P{i}" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="{align}" fo:margin-left="{}pt" fo:margin-top="{}pt" fo:margin-bottom="{}pt" fo:text-indent="{}pt"{br}{}{}</style:style>"#,
             p.indent,
             p.before,
             p.after,
             p.first,
-            structure::properties(p)
+            structure::properties(p),
+            // Empty paragraphs have no text run to carry their line metrics.
+            if line.is_empty() {
+                font_style(&p.font)
+            } else {
+                String::new()
+            }
         );
         let table = p.table.is_some();
         if table {
@@ -1186,4 +1192,14 @@ fn relative_size_and_face_alias() {
     apply(&styles, "Child", &mut p, 0);
     assert_eq!(p.font.family, "Liberation Sans");
     assert!((p.font.size - 16.1).abs() < 1e-6);
+}
+
+#[test]
+fn empty_line_metrics() {
+    let mut doc = Doc::default();
+    doc.paras[0].font.family = "Liberation Sans".into();
+    doc.paras[0].font.size = 17.;
+    let copy = exchange(&doc, "empty-line-metrics");
+    assert_eq!(copy.paras[0].font.family, "Liberation Sans");
+    assert_eq!(copy.paras[0].font.size, 17.);
 }
