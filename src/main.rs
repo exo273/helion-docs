@@ -622,6 +622,11 @@ fn main() {
     }
     legacy::connect();
     i18n::configure();
+    helion_core::appearance::register(
+        "io.github.exo273.HelionDocs",
+        include_bytes!("../helion-docs.svg"),
+        include_bytes!("../helion-docs-sticker.svg"),
+    );
     if std::env::args_os().nth(1).is_some_and(|a| a == "--install") {
         if let Err(e) = install::run() {
             eprintln!("{e}");
