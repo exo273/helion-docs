@@ -320,5 +320,6 @@
   "Contrato": "Contract",
   "Carta formal": "Formal letter",
   "Abre un archivo para configurar sus permisos y su sincronización.": "Open a file to set its permissions and sync options.",
-  "ODT conserva texto, formato básico, tablas e imágenes. Revisa listas, secciones, objetos y revisiones. Conserva una copia DOCX.": "ODT supports basic formatting, tables and images. Keep a DOCX copy for advanced features."
+  "ODT conserva texto, formato básico, tablas e imágenes. Revisa listas, secciones, objetos y revisiones. Conserva una copia DOCX.": "ODT supports basic formatting, tables and images. Keep a DOCX copy for advanced features.",
+  "Reinicia la aplicación para aplicar el idioma.": "Restart the application to apply the language."
 }

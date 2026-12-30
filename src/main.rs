@@ -621,7 +621,7 @@ fn main() {
         return;
     }
     legacy::connect();
-    helion_core::localize(i18n::tr);
+    i18n::configure();
     if std::env::args_os().nth(1).is_some_and(|a| a == "--install") {
         if let Err(e) = install::run() {
             eprintln!("{e}");
