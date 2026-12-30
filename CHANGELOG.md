@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC27
+
+Keep page-relative dimensions for floating Writer images on ODT export. Four additional pages matched in LibreOffice (47/59). Two files now use loext sizing attributes outside the strict ODF 1.3 schema.
+
 ### Helion Suite RC26
 
 Keep the default collapsing border model in Writer tables. Three additional rendered pages match the reference, bringing the total to 43 of 59.
