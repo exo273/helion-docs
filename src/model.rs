@@ -207,6 +207,7 @@ pub struct Span {
 pub struct Doc {
     pub(crate) page_images: Vec<crate::odt::floating::PageImage>,
     pub writer_kerning: Option<bool>,
+    pub(crate) outline: Vec<crate::odt::OutlineLevel>,
     pub writer_tabs: Option<f64>,
     pub writer_hide_changes: bool,
     pub writer_legacy_spacing: bool,
@@ -226,6 +227,7 @@ impl Default for Doc {
         Self {
             page_images: Vec::new(),
             writer_kerning: None,
+            outline: vec![],
             writer_tabs: None,
             writer_hide_changes: false,
             writer_legacy_spacing: false,

@@ -13,14 +13,31 @@ pub const WARNING: &str = "ODT conserva texto, formato básico, tablas e imágen
 
 #[cfg(test)]
 fn paper_styles(section: &Section, language: &str) -> String {
-    document_styles(section, language, None, None)
+    document_styles(section, language, None, None, &[])
 }
 fn document_styles(
     section: &Section,
     language: &str,
     tabs: Option<f64>,
     kerning: Option<bool>,
+    levels: &[OutlineLevel],
 ) -> String {
+    let mut outline = String::new();
+    if !levels.is_empty() {
+        outline.push_str(r#"<text:outline-style style:name="Outline">"#);
+        for l in levels {
+            outline += &format!(
+                r#"<text:outline-level-style text:level="{}" style:num-format="{}" style:num-prefix="{}" style:num-suffix="{}" text:start-value="{}" text:display-levels="{}"/>"#,
+                l.level,
+                l.kind,
+                esc(&l.prefix),
+                esc(&l.suffix),
+                l.start,
+                l.display
+            );
+        }
+        outline.push_str("</text:outline-style>");
+    }
     let tabs = tabs
         .map(|v| format!(r#"<style:paragraph-properties style:tab-stop-distance="{v}pt"/>"#))
         .unwrap_or_default();
@@ -52,7 +69,7 @@ fn document_styles(
     let [l, t, r, b] = p.margins;
     let (w, h) = (p.w, p.h);
     format!(
-        r#"<office:document-styles xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles><style:default-style style:family="paragraph">{tabs}<style:text-properties{kern} fo:language="{lang}" fo:country="{region}"/></style:default-style><style:style style:name="Standard" style:family="paragraph"/></office:styles><office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties fo:page-width="{w}pt" fo:page-height="{h}pt" fo:margin-left="{l}pt" fo:margin-right="{r}pt" fo:margin-top="{t}pt" fo:margin-bottom="{b}pt"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Layout">{bands}</style:master-page></office:master-styles></office:document-styles>"#
+        r#"<office:document-styles xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles><style:default-style style:family="paragraph">{tabs}<style:text-properties{kern} fo:language="{lang}" fo:country="{region}"/></style:default-style><style:style style:name="Standard" style:family="paragraph"/>{outline}</office:styles><office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties fo:page-width="{w}pt" fo:page-height="{h}pt" fo:margin-left="{l}pt" fo:margin-right="{r}pt" fo:margin-top="{t}pt" fo:margin-bottom="{b}pt"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Layout">{bands}</style:master-page></office:master-styles></office:document-styles>"#
     )
 }
 fn font_style(f: &Font) -> String {
@@ -353,6 +370,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             &doc.language,
             doc.writer_tabs,
             doc.writer_kerning,
+            &doc.outline,
         ),
         &pics,
     )
@@ -717,6 +735,7 @@ pub fn open(path: &Path) -> Result<Doc> {
             }
         }
     }
+    d.outline = OutlineLevel::read(&shared);
     let named = shared
         .descendants()
         .chain(source.descendants())
@@ -1348,4 +1367,62 @@ fn hidden_redlines_do_not_enable_legacy_spacing() {
     let copy = exchange(&doc, "hidden.odt");
     assert!(copy.writer_hide_changes);
     assert!(!copy.writer_legacy_spacing);
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct OutlineLevel {
+    level: u8,
+    kind: char,
+    prefix: String,
+    suffix: String,
+    start: u32,
+    display: u8,
+}
+impl OutlineLevel {
+    fn read(xml: &Document) -> Vec<Self> {
+        let Some(outline) = xml.descendants().find(|n| n.has_tag_name("outline-style")) else {
+            return vec![];
+        };
+        let mut levels = vec![];
+        for n in outline
+            .children()
+            .filter(|n| n.has_tag_name("outline-level-style"))
+        {
+            let Ok(level @ 1..=10) = attr(n, "level").parse::<u8>() else {
+                continue;
+            };
+            let fmt = attr(n, "num-format");
+            if !matches!(fmt, "1" | "i" | "I" | "a" | "A")
+                || levels.iter().any(|x: &Self| x.level == level)
+            {
+                continue;
+            }
+            levels.push(Self {
+                level,
+                kind: fmt.chars().next().unwrap(),
+                prefix: attr(n, "num-prefix").into(),
+                suffix: attr(n, "num-suffix").into(),
+                start: attr(n, "start-value").parse().unwrap_or(1),
+                display: attr(n, "display-levels")
+                    .parse()
+                    .unwrap_or(1u8)
+                    .clamp(1, level),
+            });
+        }
+        levels
+    }
+}
+#[test]
+fn outline_roundtrip() {
+    let mut doc = Doc::default();
+    doc.paras[0].level = 1;
+    doc.outline.push(OutlineLevel {
+        level: 1,
+        kind: 'I',
+        prefix: "A & B".into(),
+        suffix: ")".into(),
+        start: 3,
+        display: 1,
+    });
+    assert_eq!(exchange(&doc, "outline").outline, doc.outline);
 }
