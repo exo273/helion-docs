@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC11
+
+ODT imports use single spacing, zero trailing margin and black ink for unstyled paragraphs. Explicit colors and spacing take precedence. A normal line height resets inherited spacing.
+
 ### Helion Suite RC10
 
 ODT import preserves page breaks from master pages applied directly to a paragraph. Styles that only inherit paragraph formatting do not introduce an extra break. The Writer regression fixture retains all three pages.
