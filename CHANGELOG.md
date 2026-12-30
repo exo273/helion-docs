@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC21
+
+Keep horizontal merges, covered cells, border styles and per-side padding in ODT tables. All 38 documents kept their page counts and word order. The visual comparison stayed at 34 of 59 identical pages.
+
 ### Helion Suite RC20
 
 Preserve empty inline text boxes anchored within tracked ODT deletions. All 38 Writer fixtures now match in extracted word order.
