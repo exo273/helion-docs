@@ -205,6 +205,8 @@ pub struct Span {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Doc {
+    pub writer_kerning: Option<bool>,
+    pub writer_tabs: Option<f64>,
     pub writer_legacy_spacing: bool,
     pub writer_cell_spacing: bool,
     pub review: crate::revisions::Review,
@@ -220,6 +222,8 @@ pub struct Doc {
 impl Default for Doc {
     fn default() -> Self {
         Self {
+            writer_kerning: None,
+            writer_tabs: None,
             writer_legacy_spacing: false,
             writer_cell_spacing: false,
             review: Default::default(),

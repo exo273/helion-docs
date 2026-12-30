@@ -11,7 +11,22 @@ use roxmltree::{Document, Node};
 use std::collections::HashMap;
 pub const WARNING: &str = "ODT conserva texto, formato básico, tablas e imágenes. Revisa listas, secciones, objetos y revisiones. Conserva una copia DOCX.";
 
+#[cfg(test)]
 fn paper_styles(section: &Section, language: &str) -> String {
+    document_styles(section, language, None, None)
+}
+fn document_styles(
+    section: &Section,
+    language: &str,
+    tabs: Option<f64>,
+    kerning: Option<bool>,
+) -> String {
+    let tabs = tabs
+        .map(|v| format!(r#"<style:paragraph-properties style:tab-stop-distance="{v}pt"/>"#))
+        .unwrap_or_default();
+    let kern = kerning
+        .map(|v| format!(r#" style:letter-kerning="{v}""#))
+        .unwrap_or_default();
     let (lang, region) = language.split_once('-').unwrap_or((language, "none"));
     let lang = esc(lang);
     let region = esc(region);
@@ -37,7 +52,7 @@ fn paper_styles(section: &Section, language: &str) -> String {
     let [l, t, r, b] = p.margins;
     let (w, h) = (p.w, p.h);
     format!(
-        r#"<office:document-styles xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:language="{lang}" fo:country="{region}"/></style:default-style><style:style style:name="Standard" style:family="paragraph"/></office:styles><office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties fo:page-width="{w}pt" fo:page-height="{h}pt" fo:margin-left="{l}pt" fo:margin-right="{r}pt" fo:margin-top="{t}pt" fo:margin-bottom="{b}pt"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Layout">{bands}</style:master-page></office:master-styles></office:document-styles>"#
+        r#"<office:document-styles xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles><style:default-style style:family="paragraph">{tabs}<style:text-properties{kern} fo:language="{lang}" fo:country="{region}"/></style:default-style><style:style style:name="Standard" style:family="paragraph"/></office:styles><office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties fo:page-width="{w}pt" fo:page-height="{h}pt" fo:margin-left="{l}pt" fo:margin-right="{r}pt" fo:margin-top="{t}pt" fo:margin-bottom="{b}pt"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Layout">{bands}</style:master-page></office:master-styles></office:document-styles>"#
     )
 }
 fn font_style(f: &Font) -> String {
@@ -305,7 +320,12 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
     package(
         "text",
         content("text", &styles, &body),
-        &paper_styles(&doc.initial, &doc.language),
+        &document_styles(
+            &doc.initial,
+            &doc.language,
+            doc.writer_tabs,
+            doc.writer_kerning,
+        ),
         &pics,
     )
 }
@@ -584,7 +604,12 @@ pub fn open(path: &Path) -> Result<Doc> {
     }
     if let Some(n) = shared
         .descendants()
-        .find(|x| x.has_tag_name("page-layout-properties"))
+        .filter(|x| x.has_tag_name("page-layout-properties"))
+        .find(|x| {
+            length(attr(*x, "page-width")).is_some()
+                || length(attr(*x, "page-height")).is_some()
+                || x.attributes().any(|a| a.name().starts_with("margin"))
+        })
     {
         let mut p = Paper::default();
         p.w = length(attr(n, "page-width")).unwrap_or(p.w);
@@ -659,6 +684,14 @@ pub fn open(path: &Path) -> Result<Doc> {
         .chain(source.descendants())
         .filter(|n| n.has_tag_name("default-style") && attr(*n, "family") == "paragraph")
     {
+        for prop in n.children().filter(Node::is_element) {
+            if let Some(distance) = length(attr(prop, "tab-stop-distance")).filter(|v| *v > 0.) {
+                d.writer_tabs = Some(distance);
+            }
+            if let Ok(kern) = attr(prop, "letter-kerning").parse::<bool>() {
+                d.writer_kerning = Some(kern);
+            }
+        }
         properties(&styles, n, &mut base, false);
     }
     let list_styles: HashMap<_, _> = shared
@@ -1223,4 +1256,14 @@ fn empty_line_metrics() {
     let copy = exchange(&doc, "empty-line-metrics");
     assert_eq!(copy.paras[0].font.family, "Liberation Sans");
     assert_eq!(copy.paras[0].font.size, 17.);
+}
+
+#[test]
+fn default_metrics_roundtrip() {
+    let mut doc = Doc::default();
+    doc.writer_tabs = Some(36.);
+    doc.writer_kerning = Some(false);
+    let result = exchange(&doc, "default-metrics");
+    assert_eq!(result.writer_tabs, Some(36.));
+    assert_eq!(result.writer_kerning, Some(false));
 }
