@@ -222,3 +222,7 @@ rustc --edition 2024 tools/release.rs -o target-release
 ```
 
 Los paquetes y las sumas SHA-256 se crean en `dist/`. El programa de empaquetado ejecuta las pruebas ordinarias, las de intercambio con Writer y las mediciones de rendimiento. Las pruebas gráficas se ejecutan por separado en sesiones aisladas, como se describe en [Validación](VALIDACION.md).
+
+## Plantillas de OpenDocument
+
+En **Archivo → Abrir**, selecciona una plantilla **.ott** para empezar una copia nueva. Al guardar, elige un nombre y selecciona **ODT** para seguir trabajando en OpenDocument. La plantilla original se conserva. Revisa las listas, las secciones y el formato de página.
