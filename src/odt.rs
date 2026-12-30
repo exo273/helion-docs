@@ -2,6 +2,7 @@ mod cells;
 mod changes;
 mod fields;
 pub(crate) mod floating;
+pub(crate) mod geometry;
 mod structure;
 use super::*;
 use crate::odf::*;
@@ -217,6 +218,9 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             };
             body += &format!("<text:{tag} text:style-name=\"P{i}\"{level}>");
             if j == 0 {
+                for (k, shape) in p.odt_shapes.iter().enumerate() {
+                    geometry::write(shape, &format!("Shape{i}_{k}"), &mut body, &mut styles);
+                }
                 for pic in &p.floating {
                     floating::write(pic, &mut body, &mut styles, &mut pics);
                 }
@@ -445,6 +449,7 @@ fn inline(
             }
             "tab" => d.append(if p.table.is_some() { "\x0b" } else { "\t" }, f),
             "line-break" => d.append("\u{2028}", f),
+            "custom-shape" if geometry::read(x, styles).is_some() => (),
             "frame" => {
                 if let Some(pic) = x.children().find(|c| c.has_tag_name("image")) {
                     let path = attr(pic, "href").trim_start_matches("./");
@@ -694,7 +699,7 @@ pub fn open(path: &Path) -> Result<Doc> {
         if n.ancestors().skip(1).any(|a| {
             matches!(
                 a.tag_name().name(),
-                "table-row" | "annotation" | "note" | "tracked-changes" | "frame"
+                "table-row" | "annotation" | "note" | "tracked-changes" | "frame" | "custom-shape"
             )
         }) {
             continue;
@@ -713,7 +718,7 @@ pub fn open(path: &Path) -> Result<Doc> {
         let embedded = |x: Node| {
             matches!(
                 x.tag_name().name(),
-                "image" | "annotation" | "note" | "bookmark-ref" | "reference-ref"
+                "image" | "annotation" | "note" | "bookmark-ref" | "reference-ref" | "custom-shape"
             )
         };
         if repeat > 1 && n.descendants().any(embedded) {
@@ -829,6 +834,11 @@ pub fn open(path: &Path) -> Result<Doc> {
                     .normalized(count.max(1)),
                 )
             } else {
+                p.odt_shapes = n
+                    .children()
+                    .filter(|v| v.has_tag_name("custom-shape"))
+                    .filter_map(|v| geometry::read(v, &styles))
+                    .collect();
                 p.floating = floating::read(n, &mut z, &styles, &mut floating_budget)?;
                 inline(n, &mut d, &p, &mut z, &styles, &mut reader, 0)?
             }

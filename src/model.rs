@@ -141,6 +141,7 @@ pub struct Band {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Para {
+    pub(crate) odt_shapes: Vec<crate::odt::geometry::Shape>,
     pub(crate) floating: Vec<crate::odt::floating::Picture>,
     pub bookmark: String,
     pub role: String,
@@ -187,6 +188,7 @@ impl Default for Para {
             after: 6.,
             page: false,
             level: 0,
+            odt_shapes: Vec::new(),
             floating: Vec::new(),
             table: None,
 
