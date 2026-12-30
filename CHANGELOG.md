@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC15
+
+ODT exchange now preserves paragraph-anchored rectangles, ellipses and standard isosceles triangles, list label alignment, bullet fonts and direct indents. Writer default tab spacing and kerning survive export. Page sizes skip empty layout defaults. Shape support is limited to simple fills and untransformed geometry.
+
 ### Helion Suite RC14
 
 ODT export retains the typeface and size of empty paragraphs so spacer lines keep their height in Writer.
