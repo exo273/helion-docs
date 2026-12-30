@@ -4,6 +4,7 @@ mod fields;
 pub(crate) mod floating;
 pub(crate) mod geometry;
 pub(crate) mod labels;
+pub(crate) mod masters;
 mod structure;
 use super::*;
 use crate::odf::*;
@@ -13,14 +14,24 @@ pub const WARNING: &str = "ODT conserva texto, formato básico, tablas e imágen
 
 #[cfg(test)]
 fn paper_styles(section: &Section, language: &str) -> String {
-    document_styles(section, language, None, None, &[])
+    document_styles(
+        section,
+        language,
+        None,
+        None,
+        &[],
+        &Doc::default(),
+        &mut Vec::new(),
+    )
 }
-fn document_styles(
+fn document_styles<'a>(
     section: &Section,
     language: &str,
     tabs: Option<f64>,
     kerning: Option<bool>,
     levels: &[OutlineLevel],
+    doc: &'a Doc,
+    pics: &mut Vec<(String, &'a [u8])>,
 ) -> String {
     let mut outline = String::new();
     if !levels.is_empty() {
@@ -68,8 +79,20 @@ fn document_styles(
     }
     let [l, t, r, b] = p.margins;
     let (w, h) = (p.w, p.h);
+    let layout_xml = if doc.odt_backgrounds.is_empty() {
+        format!(
+            r#"<style:page-layout style:name="Layout"><style:page-layout-properties fo:page-width="{w}pt" fo:page-height="{h}pt" fo:margin-left="{l}pt" fo:margin-right="{r}pt" fo:margin-top="{t}pt" fo:margin-bottom="{b}pt"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Layout">{bands}</style:master-page>"#
+        )
+    } else {
+        let page = format!(
+            r#"fo:page-width="{w}pt" fo:page-height="{h}pt" fo:margin-left="{l}pt" fo:margin-right="{r}pt" fo:margin-top="{t}pt" fo:margin-bottom="{b}pt""#
+        );
+        let (layouts, masters, defs) = masters::write(doc, pics, &page, &bands);
+        outline += &defs;
+        format!(r#"{layouts}</office:automatic-styles><office:master-styles>{masters}"#)
+    };
     format!(
-        r#"<office:document-styles xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles><style:default-style style:family="paragraph">{tabs}<style:text-properties{kern} fo:language="{lang}" fo:country="{region}"/></style:default-style><style:style style:name="Standard" style:family="paragraph"/>{outline}</office:styles><office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties fo:page-width="{w}pt" fo:page-height="{h}pt" fo:margin-left="{l}pt" fo:margin-right="{r}pt" fo:margin-top="{t}pt" fo:margin-bottom="{b}pt"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Layout">{bands}</style:master-page></office:master-styles></office:document-styles>"#
+        r#"<office:document-styles xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles><style:default-style style:family="paragraph">{tabs}<style:text-properties{kern} fo:language="{lang}" fo:country="{region}"/></style:default-style><style:style style:name="Standard" style:family="paragraph"/>{outline}</office:styles><office:automatic-styles>{layout_xml}</office:master-styles></office:document-styles>"#
     )
 }
 fn font_style(f: &Font) -> String {
@@ -225,13 +248,18 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
         let align = ["start", "center", "end", "justify"]
             .get(p.align as usize)
             .unwrap_or(&"start");
+        let master = p
+            .odt_master
+            .filter(|&id| id < doc.odt_backgrounds.len())
+            .map(|id| format!(r#" style:master-page-name="{}""#, masters::name(id)))
+            .unwrap_or_default();
         let br = if p.page || (i > 0 && section.is_some_and(|s| !s.continuous)) {
             r#" fo:break-before="page""#
         } else {
             ""
         };
         styles += &format!(
-            r#"<style:style style:name="P{i}" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="{align}" fo:margin-left="{}pt" fo:margin-top="{}pt" fo:margin-bottom="{}pt" fo:text-indent="{}pt"{br}{}{}</style:style>"#,
+            r#"<style:style style:name="P{i}"{master} style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="{align}" fo:margin-left="{}pt" fo:margin-top="{}pt" fo:margin-bottom="{}pt" fo:text-indent="{}pt"{br}{}{}</style:style>"#,
             p.indent,
             p.before,
             p.after,
@@ -403,6 +431,8 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             doc.writer_tabs,
             doc.writer_kerning,
             &doc.outline,
+            doc,
+            &mut pics,
         ),
         &pics,
     )
@@ -671,6 +701,13 @@ pub fn open(path: &Path) -> Result<Doc> {
     let shared = Document::parse(&defs).map_err(err)?;
     let mut floating_budget = 32 * 1024 * 1024;
     let mut d = Doc::default();
+    let backgrounds = masters::read(&shared, &mut z, &mut floating_budget)?;
+    let master_ids: HashMap<_, _> = backgrounds
+        .iter()
+        .enumerate()
+        .map(|(i, (name, _))| (name.clone(), i))
+        .collect();
+    d.odt_backgrounds = backgrounds.into_iter().map(|(_, v)| v).collect();
     if z.index_for_name("settings.xml").is_some() {
         let raw = part(&mut z, "settings.xml")?;
         d.writer_legacy_spacing = legacy_spacing(&raw);
@@ -901,6 +938,12 @@ pub fn open(path: &Path) -> Result<Doc> {
             let direct_master = styles
                 .get(attr(n, "style-name"))
                 .is_some_and(|style| !attr(*style, "master-page-name").is_empty());
+            if direct_master && copy == 0 {
+                p.odt_master = styles
+                    .get(attr(n, "style-name"))
+                    .and_then(|s| master_ids.get(attr(*s, "master-page-name")))
+                    .copied();
+            }
             let table_master = n.has_tag_name("table-row")
                 && n.prev_sibling_element().is_none_or(|v| {
                     v.has_tag_name("table-column") || v.has_tag_name("table-columns")

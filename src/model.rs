@@ -141,6 +141,7 @@ pub struct Band {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Para {
+    pub(crate) odt_master: Option<usize>,
     pub(crate) odt_label: Option<crate::odt::labels::Label>,
     pub(crate) odt_shapes: Vec<crate::odt::geometry::Shape>,
     pub(crate) floating: Vec<crate::odt::floating::Picture>,
@@ -170,6 +171,7 @@ pub struct Para {
 impl Default for Para {
     fn default() -> Self {
         Self {
+            odt_master: None,
             bookmark: String::new(),
             role: String::new(),
             style_id: "Normal".into(),
@@ -205,6 +207,7 @@ pub struct Span {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Doc {
+    pub(crate) odt_backgrounds: Vec<crate::odt::masters::Background>,
     pub(crate) page_images: Vec<crate::odt::floating::PageImage>,
     pub writer_kerning: Option<bool>,
     pub(crate) outline: Vec<crate::odt::OutlineLevel>,
@@ -225,6 +228,7 @@ pub struct Doc {
 impl Default for Doc {
     fn default() -> Self {
         Self {
+            odt_backgrounds: Vec::new(),
             page_images: Vec::new(),
             writer_kerning: None,
             outline: vec![],
