@@ -141,6 +141,7 @@ pub struct Band {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Para {
+    pub(crate) floating: Vec<crate::odt::floating::Picture>,
     pub bookmark: String,
     pub role: String,
     pub style_id: String,
@@ -186,6 +187,7 @@ impl Default for Para {
             after: 6.,
             page: false,
             level: 0,
+            floating: Vec::new(),
             table: None,
 
             font: Font::default(),

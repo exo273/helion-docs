@@ -1,6 +1,7 @@
 mod cells;
 mod changes;
 mod fields;
+pub(crate) mod floating;
 mod structure;
 use super::*;
 use crate::odf::*;
@@ -209,6 +210,11 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                 String::new()
             };
             body += &format!("<text:{tag} text:style-name=\"P{i}\"{level}>");
+            if j == 0 {
+                for pic in &p.floating {
+                    floating::write(pic, &mut body, &mut styles, &mut pics);
+                }
+            }
             let marked = pos == start && !p.bookmark.is_empty();
             if marked {
                 body += &format!(r#"<text:bookmark-start text:name="{}"/>"#, esc(&p.bookmark));
@@ -524,6 +530,7 @@ pub fn open(path: &Path) -> Result<Doc> {
         "<styles/>".into()
     };
     let shared = Document::parse(&defs).map_err(err)?;
+    let mut floating_budget = 32 * 1024 * 1024;
     let mut d = Doc::default();
     if z.index_for_name("settings.xml").is_some() {
         let raw = part(&mut z, "settings.xml")?;
@@ -816,6 +823,7 @@ pub fn open(path: &Path) -> Result<Doc> {
                     .normalized(count.max(1)),
                 )
             } else {
+                p.floating = floating::read(n, &mut z, &styles, &mut floating_budget)?;
                 inline(n, &mut d, &p, &mut z, &styles, &mut reader, 0)?
             }
             if d.text.len() > 4_000_000 {

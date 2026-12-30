@@ -46,6 +46,10 @@ pub fn package(kind: &str, xml: String, styles: &str, pics: &[(String, &[u8])]) 
     {
         let ty = if name.ends_with(".png") {
             "image/png"
+        } else if name.ends_with(".wmf") {
+            "image/x-wmf"
+        } else if name.ends_with(".jpg") {
+            "image/jpeg"
         } else {
             roxmltree::Document::parse(std::str::from_utf8(data).map_err(err)?).map_err(err)?;
             "text/xml"
