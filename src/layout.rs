@@ -1047,7 +1047,8 @@ impl Book {
             if let Some(line) = b.lines.get(cp.line) {
                 let page = &mut b.pages[line.page];
                 for shape in &para.odt_shapes {
-                    page.shapes.push((shape.clone(), line.x, line.y));
+                    page.shapes
+                        .push((shape.placed(&page.paper), line.x, line.y));
                 }
             }
         }

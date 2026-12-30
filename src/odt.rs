@@ -227,6 +227,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
         pics.push(("settings.xml".to_owned(), settings.as_bytes()));
     }
     let mut fonts = HashMap::new();
+    let mut paper = &doc.initial.paper;
     let mut section_open = false;
     let mut toc_open = false;
     let mut start = 0;
@@ -243,6 +244,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             toc_open = false;
         }
         if let Some(sec) = section {
+            paper = &sec.paper;
             lists.advance(&mut body, None, i);
             if section_open {
                 body += "</text:section>";
@@ -355,7 +357,13 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             body += &format!("<text:{tag} text:style-name=\"P{i}\"{level}>");
             if j == 0 {
                 for (k, shape) in p.odt_shapes.iter().enumerate() {
-                    geometry::write(shape, &format!("Shape{i}_{k}"), &mut body, &mut styles);
+                    geometry::write(
+                        shape,
+                        paper,
+                        &format!("Shape{i}_{k}"),
+                        &mut body,
+                        &mut styles,
+                    );
                 }
                 for pic in &p.floating {
                     floating::write(pic, &mut body, &mut styles, &mut pics);

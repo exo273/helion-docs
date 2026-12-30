@@ -6,10 +6,21 @@ pub(crate) struct Shape {
     rect: [f64; 4],
     fill: String,
     page_relative: bool,
+    bottom: bool,
     pub(crate) behind: bool,
     pub(crate) z: u32,
 }
 impl Shape {
+    // Keep the offset in document space, resolve only for the current page.
+    pub(crate) fn placed(&self, paper: &Paper) -> Self {
+        let mut out = self.clone();
+        if self.bottom {
+            out.rect[1] += paper.h - paper.margins[3];
+            out.bottom = false;
+        }
+        out
+    }
+
     pub(crate) fn draw(&self, c: &gtk::cairo::Context, left: f64, top: f64) {
         let [x, y, w, h] = self.rect;
         if w <= 0. || h <= 0. {
@@ -94,10 +105,16 @@ pub(super) fn read(n: Node, styles: &Styles, paper: &Paper, default_fill: &str) 
         return None;
     }
     let reference = attr(prop, "vertical-rel");
-    if reference == "page-content-bottom" {
-        rect[1] += paper.h - paper.margins[3];
+    // Writer uses loext. Export standard page coordinates and remember
+    // our reference in the generated style name for subsequent edits.
+    let saved = reference == "page"
+        && attr(n, "style-name").starts_with("Shape")
+        && attr(n, "style-name").ends_with("_HelionBottom");
+    if saved {
+        rect[1] -= paper.h - paper.margins[3];
     }
     Some(Shape {
+        bottom: saved || reference == "page-content-bottom",
         page_relative: matches!(
             reference,
             "page" | "page-content-top" | "page-content-bottom"
@@ -109,8 +126,19 @@ pub(super) fn read(n: Node, styles: &Styles, paper: &Paper, default_fill: &str) 
         z: attr(n, "z-index").parse().unwrap_or_default(),
     })
 }
-pub(super) fn write(shape: &Shape, key: &str, body: &mut String, styles: &mut String) {
-    let [x, y, w, h] = shape.rect;
+pub(super) fn write(
+    shape: &Shape,
+    paper: &Paper,
+    key: &str,
+    body: &mut String,
+    styles: &mut String,
+) {
+    let key = if shape.bottom {
+        format!("{key}_HelionBottom")
+    } else {
+        key.into()
+    };
+    let [x, y, w, h] = shape.placed(paper).rect;
     let layer = if shape.behind {
         "background"
     } else {
@@ -154,6 +182,7 @@ fn anchored_shapes_do_not_add_paragraphs() {
             kind,
             rect: [12., 5., 70., 40.],
             fill: "#129999".into(),
+            bottom: false,
             page_relative: kind == "rect",
             behind: false,
             z: 2,
@@ -162,4 +191,25 @@ fn anchored_shapes_do_not_add_paragraphs() {
     let copy = exchange(&doc, "anchored-shapes");
     assert_eq!(copy.paras.len(), 1);
     assert_eq!(copy.paras[0].odt_shapes, doc.paras[0].odt_shapes);
+}
+
+#[test]
+fn bottom_anchor_survives_paper_and_margin_changes() {
+    let mut d = Doc::default();
+    d.paras[0].odt_shapes.push(Shape {
+        kind: "rect",
+        rect: [0., -20., 20., 20.],
+        fill: "#124812".into(),
+        page_relative: true,
+        bottom: true,
+        behind: false,
+        z: 0,
+    });
+    let mut d = exchange(&d, "bottom-anchor");
+    d.initial.paper.h = 792.;
+    d.initial.paper.margins[3] = 50.;
+    let d = exchange(&d, "bottom-anchor-resized");
+    let shape = &d.paras[0].odt_shapes[0];
+    assert!(shape.bottom);
+    assert!((shape.placed(&d.initial.paper).rect[1] - 722.).abs() < 0.01);
 }
