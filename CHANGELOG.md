@@ -2,11 +2,15 @@
 
 ## Unreleased
 
+ODT import respects inherited page breaks after paragraphs. Writer no longer starts a new page for every exported paragraph.
+
 New installations start in English. Existing language preferences are preserved. Settings offers 14 interface languages and previews for built in and custom PNG or SVG icons. The restart notice uses the current interface language.
 
 New documents and sample tables use the selected language. Open OTT templates as new documents. ODT import and export now preserve hyperlinks, nested lists, continued numbering, headers, footers, page numbers and the spelling language. Import handles repeated rows and keeps covered cells in their original columns.
 
 ## Cambios pendientes de publicación
+
+La importación ODT respeta los saltos de página posteriores heredados. Writer ya no inicia una página por cada párrafo exportado.
 
 Las instalaciones nuevas se inician en inglés. Se conserva el idioma elegido anteriormente. Configuración permite elegir entre 14 idiomas y previsualizar los iconos incluidos o personalizados en PNG o SVG. El aviso de reinicio usa el idioma activo.
 

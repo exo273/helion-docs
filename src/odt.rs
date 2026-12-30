@@ -30,7 +30,7 @@ fn paper_styles(section: &Section, language: &str) -> String {
     let [l, t, r, b] = p.margins;
     let (w, h) = (p.w, p.h);
     format!(
-        r#"<office:document-styles xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:language="{lang}" fo:country="{region}"/></style:default-style><style:style style:name="Standard" style:family="paragraph" style:master-page-name="Standard"/></office:styles><office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties fo:page-width="{w}pt" fo:page-height="{h}pt" fo:margin-left="{l}pt" fo:margin-right="{r}pt" fo:margin-top="{t}pt" fo:margin-bottom="{b}pt"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Layout">{bands}</style:master-page></office:master-styles></office:document-styles>"#
+        r#"<office:document-styles xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles><style:default-style style:family="paragraph"><style:text-properties fo:language="{lang}" fo:country="{region}"/></style:default-style><style:style style:name="Standard" style:family="paragraph"/></office:styles><office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties fo:page-width="{w}pt" fo:page-height="{h}pt" fo:margin-left="{l}pt" fo:margin-right="{r}pt" fo:margin-top="{t}pt" fo:margin-bottom="{b}pt"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Layout">{bands}</style:master-page></office:master-styles></office:document-styles>"#
     )
 }
 fn font_style(f: &Font) -> String {
@@ -230,12 +230,14 @@ fn length(s: &str) -> Option<f64> {
     None
 }
 type Styles<'a> = HashMap<&'a str, Node<'a, 'a>>;
-fn apply(styles: &Styles, name: &str, p: &mut Para, depth: usize) {
+fn apply(styles: &Styles, name: &str, p: &mut Para, depth: usize) -> bool {
     if depth > 12 {
-        return;
+        return false;
     }
-    let Some(n) = styles.get(name) else { return };
-    apply(styles, attr(*n, "parent-style-name"), p, depth + 1);
+    let Some(n) = styles.get(name) else {
+        return false;
+    };
+    let mut after = apply(styles, attr(*n, "parent-style-name"), p, depth + 1);
     for prop in n.children().filter(Node::is_element) {
         let f = &mut p.font;
         for a in prop.attributes() {
@@ -267,6 +269,7 @@ fn apply(styles: &Styles, name: &str, p: &mut Para, depth: usize) {
                         _ => 0,
                     }
                 }
+                "break-after" => after = v == "page",
                 "break-before" => p.page = v == "page",
                 "margin-left" => p.indent = length(v).unwrap_or_default(),
                 "text-indent" => p.first = length(v).unwrap_or_default(),
@@ -276,6 +279,7 @@ fn apply(styles: &Styles, name: &str, p: &mut Para, depth: usize) {
             }
         }
     }
+    after
 }
 fn inline(
     n: Node,
@@ -451,6 +455,7 @@ pub fn open(path: &Path) -> Result<Doc> {
         .find(|n| n.has_tag_name("body"))
         .and_then(|n| n.children().find(|x| x.has_tag_name("text")))
         .ok_or("ODT · office:text")?;
+    let mut pending_break = false;
     for n in root
         .descendants()
         .filter(|n| n.has_tag_name("p") || n.has_tag_name("h") || n.has_tag_name("table-row"))
@@ -479,7 +484,9 @@ pub fn open(path: &Path) -> Result<Doc> {
         }
         for copy in 0..repeat {
             let mut p = Para::default();
-            apply(&styles, attr(n, "style-name"), &mut p, 0);
+            let after = apply(&styles, attr(n, "style-name"), &mut p, 0);
+            p.page |= pending_break;
+            pending_break = after;
             if let Some(item) = n.parent_element().filter(|x| x.has_tag_name("list-item"))
                 && n.prev_sibling_element().is_none()
                 && let Some(list) = item.parent_element().filter(|x| x.has_tag_name("list"))
@@ -667,4 +674,35 @@ fn list_roundtrip() {
             assert_eq!(copy.markers(), doc.markers());
         }
     }
+}
+
+#[test]
+fn inherited_page_break_after() {
+    // Selecting a master on the shared paragraph style forces every paragraph onto a new page in Writer.
+    assert!(!paper_styles(&Section::default(), "en-US").contains("style:master-page-name="));
+    let styles = r#"<style:style style:name="Base" style:family="paragraph"><style:paragraph-properties fo:break-after="page"/></style:style>
+    <style:style style:name="End" style:family="paragraph" style:parent-style-name="Base"/>
+    <style:style style:name="Keep" style:family="paragraph" style:parent-style-name="Base"><style:paragraph-properties fo:break-after="auto"/></style:style>"#;
+    let body = r#"<text:p text:style-name="End">Alpha</text:p><text:h text:outline-level="1" text:style-name="Keep">Beta</text:h><text:p>Gamma</text:p>"#;
+    let path = std::env::temp_dir().join(format!("{}.odt", glib::uuid_string_random()));
+    let data = package(
+        "text",
+        content("text", styles, body),
+        &paper_styles(&Section::default(), "en-US"),
+        &[],
+    )
+    .unwrap();
+    fs::write(&path, data).unwrap();
+    for _ in 0..2 {
+        let doc = open(&path).unwrap();
+        assert_eq!(
+            doc.paras.iter().map(|p| p.page).collect::<Vec<_>>(),
+            [false, true, false]
+        );
+        fs::write(&path, encode(&doc).unwrap()).unwrap();
+    }
+    if let Some(dir) = std::env::var_os("HELION_INTEROP") {
+        fs::copy(&path, Path::new(&dir).join("pagination.odt")).unwrap();
+    }
+    fs::remove_file(path).unwrap();
 }
