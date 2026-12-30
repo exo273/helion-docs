@@ -324,5 +324,9 @@
   "Reinicia la aplicación para aplicar el idioma.": "Relancez Helion pour changer de langue.",
   "Icono de la aplicación": "Icône de l’application",
   "Automático": "Automatique",
-  "Completo": "Complet"
+  "Completo": "Complet",
+  "Cierra y vuelve a abrir la aplicación para usar el nuevo idioma.": "Fermez puis rouvrez l’application pour utiliser la nouvelle langue.",
+  "Personalizado": "Personnalisé",
+  "Elegir icono…": "Choisir une icône…",
+  "Elige un archivo PNG o SVG válido de hasta 5 MB.": "Choisissez un fichier PNG ou SVG valide de 5 Mo maximum."
 }

@@ -324,5 +324,9 @@
   "Reinicia la aplicación para aplicar el idioma.": "Starta om Helion för att byta språk.",
   "Icono de la aplicación": "Appikon",
   "Automático": "Automatisk",
-  "Completo": "Fullständig"
+  "Completo": "Fullständig",
+  "Cierra y vuelve a abrir la aplicación para usar el nuevo idioma.": "Stäng och öppna appen igen för att använda det nya språket.",
+  "Personalizado": "Anpassad",
+  "Elegir icono…": "Välj ikon…",
+  "Elige un archivo PNG o SVG válido de hasta 5 MB.": "Välj en giltig PNG- eller SVG-fil på högst 5 MB."
 }

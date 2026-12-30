@@ -324,5 +324,9 @@
   "Reinicia la aplicación para aplicar el idioma.": "Repornește Helion pentru a schimba limba.",
   "Icono de la aplicación": "Pictograma aplicației",
   "Automático": "Automat",
-  "Completo": "Complet"
+  "Completo": "Complet",
+  "Cierra y vuelve a abrir la aplicación para usar el nuevo idioma.": "Închide și redeschide aplicația pentru a folosi noua limbă.",
+  "Personalizado": "Personalizată",
+  "Elegir icono…": "Alege pictograma…",
+  "Elige un archivo PNG o SVG válido de hasta 5 MB.": "Alege un fișier PNG sau SVG valid de cel mult 5 MB."
 }
