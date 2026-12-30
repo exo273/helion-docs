@@ -65,15 +65,19 @@ impl Ui {
         );
         drop.update_property(&[gtk::accessible::Property::Label(tr("Idioma"))]);
         body.append(&picker::languages(&drop));
-        let note = label("Reinicia Helion Docs para aplicar el idioma.", "dim-label");
+        let note = label("Cierra y vuelve a abrir la aplicación para usar el nuevo idioma.", "dim-label");
         note.set_wrap(true);
         note.set_max_width_chars(40);
         body.append(&note);
+        let initial = drop.selected();
         self.apply(&w, &body, move |u| {
             if let Err(e) = files::atomic(&path(), LANGUAGES[drop.selected() as usize].0.as_bytes())
             {
                 u.error(&e);
                 return false;
+            }
+            if drop.selected() != initial {
+                helion_core::language_saved(&u.win);
             }
             true
         })
