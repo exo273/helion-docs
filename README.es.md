@@ -25,6 +25,8 @@ Abre el informe y cambia el tamaño del papel entre A4, Carta y Legal. Comprueba
 
 **DOCX · ODT · PDF** · Sin DOC binario ni documentos cifrados.
 
+ODT admite formato básico, listas anidadas, numeración continuada, imágenes, tablas, márgenes, encabezados, pies y números de página. Revisa los diseños complejos, las celdas combinadas y los documentos con varios estilos de página después de convertirlos.
+
 [DOCX](Tablas.docx) · [PDF](Tablas.pdf) · [Revision.docx](Revision.docx) · [Revision.pdf](Revision.pdf) (ES)
 
 ## Helion Core

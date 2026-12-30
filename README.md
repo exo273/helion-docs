@@ -25,6 +25,8 @@ Open the report and switch between A4, Letter and Legal. Check page breaks in th
 
 **DOCX · ODT · PDF** · Binary DOC and encrypted documents are unsupported.
 
+ODT supports basic text formatting, nested lists, continued numbering, images, tables, page margins, headers, footers and page numbers. Check complex layouts, merged cells and documents with multiple page styles after conversion.
+
 [DOCX](Tablas.docx) · [PDF](Tablas.pdf) · [Revision.docx](Revision.docx) · [Revision.pdf](Revision.pdf) (ES)
 
 ## Helion Core
