@@ -603,7 +603,12 @@ pub fn open(path: &Path) -> Result<Doc> {
                 p.bookmark = attr(mark, "name").to_owned();
             }
             let after = apply(&styles, attr(n, "style-name"), &mut p, 0);
-            p.page |= pending_break;
+            // Writer applies a master-page break on direct use of the named
+            // style, but not on every child inheriting its formatting.
+            let direct_master = styles
+                .get(attr(n, "style-name"))
+                .is_some_and(|style| !attr(*style, "master-page-name").is_empty());
+            p.page |= pending_break || (copy == 0 && !d.paras.is_empty() && direct_master);
             pending_break = after;
             if let Some(item) = n.parent_element().filter(|x| x.has_tag_name("list-item"))
                 && n.prev_sibling_element().is_none()
@@ -971,4 +976,28 @@ fn audit_odf_corpus() {
         count += 1;
     }
     assert!(count > 0);
+}
+
+#[test]
+fn direct_master_break() {
+    let styles = r#"<style:style style:name="Page" style:family="paragraph" style:master-page-name="Standard"/><style:style style:name="Child" style:family="paragraph" style:parent-style-name="Page"/>"#;
+    let body = r#"<text:p text:style-name="Page">One</text:p><text:p text:style-name="Child">Two</text:p><text:p text:style-name="Page">Three</text:p>"#;
+    let path = std::env::temp_dir().join(format!("{}.odt", glib::uuid_string_random()));
+    fs::write(
+        &path,
+        package(
+            "text",
+            content("text", styles, body),
+            &paper_styles(&Section::default(), "en-US"),
+            &[],
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let doc = open(&path).unwrap();
+    fs::remove_file(path).unwrap();
+    assert_eq!(
+        doc.paras.iter().map(|p| p.page).collect::<Vec<_>>(),
+        [false, false, true]
+    );
 }
