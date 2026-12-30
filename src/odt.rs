@@ -34,6 +34,11 @@ fn document_styles<'a>(
     doc: &'a Doc,
     pics: &mut Vec<(String, &'a [u8])>,
 ) -> String {
+    let table_defaults = if doc.writer_collapsed_borders {
+        r#"<style:default-style style:family="table"><style:table-properties table:border-model="collapsing"/></style:default-style>"#
+    } else {
+        ""
+    };
     let mut outline = String::new();
     if !levels.is_empty() {
         outline.push_str(r#"<text:outline-style style:name="Outline">"#);
@@ -104,7 +109,7 @@ fn document_styles<'a>(
         format!(r#"{layouts}</office:automatic-styles><office:master-styles>{masters}"#)
     };
     format!(
-        r#"<office:document-styles xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles><style:default-style style:family="paragraph">{tabs}<style:text-properties{kern} fo:language="{lang}" fo:country="{region}"/></style:default-style><style:style style:name="Standard" style:family="paragraph"/>{outline}</office:styles><office:automatic-styles>{footer_styles}{layout_xml}</office:master-styles></office:document-styles>"#
+        r#"<office:document-styles xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles>{table_defaults}<style:default-style style:family="paragraph">{tabs}<style:text-properties{kern} fo:language="{lang}" fo:country="{region}"/></style:default-style><style:style style:name="Standard" style:family="paragraph"/>{outline}</office:styles><office:automatic-styles>{footer_styles}{layout_xml}</office:master-styles></office:document-styles>"#
     )
 }
 fn font_style(f: &Font) -> String {
@@ -721,6 +726,13 @@ pub fn open(path: &Path) -> Result<Doc> {
     let shared = Document::parse(&defs).map_err(err)?;
     let mut floating_budget = 32 * 1024 * 1024;
     let mut d = Doc::default();
+    d.writer_collapsed_borders = shared.descendants().any(|n| {
+        n.has_tag_name("default-style")
+            && attr(n, "family") == "table"
+            && n.children().any(|v| {
+                v.has_tag_name("table-properties") && attr(v, "border-model") == "collapsing"
+            })
+    });
     let backgrounds = masters::read(&shared, &mut z, &mut floating_budget)?;
     let master_ids: HashMap<_, _> = backgrounds
         .iter()
@@ -1605,4 +1617,12 @@ fn table_shape_must_be_standalone() {
             expected
         );
     }
+}
+
+#[test]
+fn preserve_default_border_model() {
+    let mut doc = Doc::default();
+    assert!(!exchange(&doc, "separate-borders").writer_collapsed_borders);
+    doc.writer_collapsed_borders = true;
+    assert!(exchange(&doc, "shared-borders").writer_collapsed_borders);
 }
