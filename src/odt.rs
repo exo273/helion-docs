@@ -1,3 +1,4 @@
+mod changes;
 mod fields;
 use super::*;
 use crate::odf::*;
@@ -100,6 +101,7 @@ impl Lists {
 pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
     let mut styles = String::new();
     let mut body = String::new();
+    let mut marks = changes::Marks::new(doc, &mut body);
     let mut lists = Lists::default();
     for kind in [1, 2] {
         if !doc.paras.iter().any(|p| p.list == kind) {
@@ -165,6 +167,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                 body += &format!(r#"<text:bookmark-start text:name="{}"/>"#, esc(&p.bookmark));
             }
             for (range, f) in doc.runs(pos..pos + cell.len()) {
+                marks.emit(&mut body, range.start);
                 if let Some(field) = fields::write(f, &doc.text[range.clone()], range.start) {
                     body += &field;
                     continue;
@@ -178,7 +181,8 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                 body += &format!("<text:span text:style-name=\"T{num}\">");
                 let mut at = range.start;
                 for (offset, pic) in doc.images.range(range.clone()) {
-                    body += &text(&doc.text[at..*offset]);
+                    marks.chunk(&mut body, doc, at, *offset);
+                    marks.emit(&mut body, *offset);
                     let file = format!("Pictures/image{}.png", pics.len());
                     body += &format!(
                         r#"<draw:frame text:anchor-type="as-char" svg:width="{}pt" svg:height="{}pt"><draw:image xlink:href="{file}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
@@ -187,12 +191,13 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                     pics.push((file, pic.png.as_slice()));
                     at = offset + '\u{fffc}'.len_utf8();
                 }
-                body += &text(&doc.text[at..range.end]);
+                marks.chunk(&mut body, doc, at, range.end);
                 body += "</text:span>";
                 if f.link.is_some() {
                     body += "</text:a>";
                 }
             }
+            marks.emit(&mut body, pos + cell.len());
             if marked {
                 body += &format!(r#"<text:bookmark-end text:name="{}"/>"#, esc(&p.bookmark));
             }
@@ -299,6 +304,7 @@ fn inline(
     p: &Para,
     z: &mut Archive,
     styles: &Styles,
+    reader: &mut changes::Reader,
     depth: usize,
 ) -> Result<()> {
     if depth > 64 {
@@ -338,14 +344,17 @@ fn inline(
                 }
             }
             "note" | "bookmark-ref" | "reference-ref" => fields::read(x, d, f)?,
-            "annotation" | "bookmark" | "soft-page-break" => (),
+            "annotation" | "annotation-end" | "change-start" | "change-end" | "change" => {
+                reader.mark(x, d, f)?
+            }
+            "bookmark" | "soft-page-break" => (),
             _ => {
                 let mut span = p.clone();
                 apply(styles, attr(x, "style-name"), &mut span, 0);
                 if x.has_tag_name("a") && !attr(x, "href").is_empty() {
                     span.font.link = Some(attr(x, "href").to_string());
                 }
-                inline(x, d, &span, z, styles, depth + 1)?
+                inline(x, d, &span, z, styles, reader, depth + 1)?
             }
         }
     }
@@ -489,6 +498,7 @@ pub fn open(path: &Path) -> Result<Doc> {
         .find(|n| n.has_tag_name("body"))
         .and_then(|n| n.children().find(|x| x.has_tag_name("text")))
         .ok_or("ODT · office:text")?;
+    let mut reader = changes::Reader::new(root, &mut d)?;
     let mut pending_break = false;
     for n in root
         .descendants()
@@ -585,7 +595,7 @@ pub fn open(path: &Path) -> Result<Doc> {
                             if j > 0 {
                                 d.append("\u{2029}", &p.font)
                             }
-                            inline(para, &mut d, &p, &mut z, &styles, 0)?;
+                            inline(para, &mut d, &p, &mut z, &styles, &mut reader, 0)?;
                         }
                         count += 1;
                     }
@@ -600,7 +610,7 @@ pub fn open(path: &Path) -> Result<Doc> {
                     .normalized(count.max(1)),
                 )
             } else {
-                inline(n, &mut d, &p, &mut z, &styles, 0)?
+                inline(n, &mut d, &p, &mut z, &styles, &mut reader, 0)?
             }
             if d.text.len() > 4_000_000 {
                 return Err("ODT · 4 MB".into());
@@ -611,6 +621,7 @@ pub fn open(path: &Path) -> Result<Doc> {
     if d.paras.is_empty() {
         d.paras.push(Para::default())
     }
+    d.review.normalize();
     d.warnings.push(tr(WARNING).to_string());
     let items = risks(&source);
     if !items.is_empty() {
