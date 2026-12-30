@@ -54,14 +54,74 @@ fn font_style(f: &Font) -> String {
     }
     s + "/>"
 }
+// Each open list has a current item. A nested list belongs inside that item.
+#[derive(Default)]
+struct Lists {
+    open: Vec<(u8, u32)>,
+    last: HashMap<u32, usize>,
+}
+impl Lists {
+    fn advance(&mut self, body: &mut String, para: Option<&Para>, index: usize) {
+        let item = para.filter(|p| p.table.is_none() && matches!(p.list, 1 | 2));
+        let level = item.map_or(0, |p| usize::from(p.depth.min(8)) + 1);
+        while self.open.len() > level {
+            body.push_str("</text:list-item></text:list>");
+            self.open.pop();
+        }
+        let Some(p) = item else {
+            return;
+        };
+        let key = (p.list, p.series);
+        if self.open.len() == level {
+            if self.open.last() == Some(&key) {
+                body.push_str("</text:list-item><text:list-item>");
+                return;
+            }
+            body.push_str("</text:list-item></text:list>");
+            self.open.pop();
+        }
+        while self.open.len() < level {
+            body.push_str(&format!(r#"<text:list text:style-name="L{}""#, p.list));
+            if self.open.is_empty() && p.list == 2 {
+                body.push_str(&format!(r#" xml:id="list{index}""#));
+                if let Some(previous) = self.last.insert(p.series, index) {
+                    body.push_str(&format!(r#" text:continue-list="list{previous}""#));
+                }
+            }
+            body.push_str("><text:list-item>");
+            self.open.push(key);
+        }
+    }
+}
 pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
     let mut styles = String::new();
     let mut body = String::new();
+    let mut lists = Lists::default();
+    for kind in [1, 2] {
+        if !doc.paras.iter().any(|p| p.list == kind) {
+            continue;
+        }
+        styles += &format!(r#"<text:list-style style:name="L{kind}">"#);
+        for level in 1..=9 {
+            if kind == 1 {
+                let bullet = ["•", "◦", "▪"][(level - 1) % 3];
+                styles += &format!(
+                    r#"<text:list-level-style-bullet text:level="{level}" text:bullet-char="{bullet}"/>"#
+                );
+            } else {
+                styles += &format!(
+                    r#"<text:list-level-style-number text:level="{level}" style:num-format="1" text:display-levels="{level}" style:num-suffix="."/>"#
+                );
+            }
+        }
+        styles += "</text:list-style>";
+    }
     let mut pics = vec![];
     let mut fonts = HashMap::new();
     let mut start = 0;
     for (i, line) in doc.text.split('\n').enumerate() {
         let p = doc.paras.get(i).ok_or("ODT · paragraph")?;
+        lists.advance(&mut body, Some(p), i);
         let align = ["start", "center", "end", "justify"]
             .get(p.align as usize)
             .unwrap_or(&"start");
@@ -135,6 +195,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
         }
         start += line.len() + 1;
     }
+    lists.advance(&mut body, None, 0);
     for (style, n) in fonts {
         styles +=
             &format!(r#"<style:style style:name="T{n}" style:family="text">{style}</style:style>"#)
@@ -337,6 +398,36 @@ pub fn open(path: &Path) -> Result<Doc> {
         .filter(|n| n.has_tag_name("style"))
         .map(|n| (attr(n, "name"), n))
         .collect::<Styles>();
+    let list_styles: HashMap<_, _> = shared
+        .descendants()
+        .chain(source.descendants())
+        .filter(|n| n.has_tag_name("list-style"))
+        .map(|n| (attr(n, "name"), n))
+        .collect();
+    let mut series = HashMap::new();
+    let mut previous = HashMap::new();
+    let mut list_ids = HashMap::new();
+    for list in source.descendants().filter(|n| {
+        n.has_tag_name("list") && !n.ancestors().skip(1).any(|x| x.has_tag_name("list"))
+    }) {
+        let style = attr(list, "style-name");
+        let id = series
+            .get(attr(list, "continue-list"))
+            .copied()
+            .or_else(|| {
+                if attr(list, "continue-numbering") == "true" {
+                    previous.get(style).copied()
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(list.range().start as u32);
+        previous.insert(style, id);
+        list_ids.insert(list.id(), id);
+        if !attr(list, "id").is_empty() {
+            series.insert(attr(list, "id"), id);
+        }
+    }
     let root = source
         .descendants()
         .find(|n| n.has_tag_name("body"))
@@ -364,9 +455,38 @@ pub fn open(path: &Path) -> Result<Doc> {
         if repeat == 0 || repeat > 50000 - d.paras.len() {
             return Err("ODT · 50000".into());
         }
+        // Repeated images would otherwise duplicate their decoded data for every row.
+        if repeat > 1 && n.descendants().any(|x| x.has_tag_name("image")) {
+            return Err("ODT · repeated images".into());
+        }
         for copy in 0..repeat {
             let mut p = Para::default();
             apply(&styles, attr(n, "style-name"), &mut p, 0);
+            if let Some(item) = n.parent_element().filter(|x| x.has_tag_name("list-item"))
+                && n.prev_sibling_element().is_none()
+                && let Some(list) = item.parent_element().filter(|x| x.has_tag_name("list"))
+            {
+                let ancestors: Vec<_> = list
+                    .ancestors()
+                    .filter(|x| x.has_tag_name("list"))
+                    .collect();
+                p.depth = (ancestors.len() - 1).min(8) as u8;
+                let outer = *ancestors.last().unwrap();
+                p.series = list_ids.get(&outer.id()).copied().unwrap_or_default();
+                let style = ancestors
+                    .iter()
+                    .find_map(|x| list_styles.get(attr(*x, "style-name")));
+                let rule = style.and_then(|s| {
+                    s.children()
+                        .find(|x| attr(*x, "level").parse::<u8>() == Ok(p.depth + 1))
+                        .or_else(|| s.first_element_child())
+                });
+                p.list = if rule.is_some_and(|x| x.has_tag_name("list-level-style-number")) {
+                    2
+                } else {
+                    1
+                };
+            }
             p.level = attr(n, "outline-level").parse::<u8>().unwrap_or(0).min(9);
             if !d.paras.is_empty() {
                 d.append("\n", &p.font)
@@ -380,6 +500,9 @@ pub fn open(path: &Path) -> Result<Doc> {
                     let copies = attr(cell, "number-columns-repeated")
                         .parse::<usize>()
                         .unwrap_or(1);
+                    if copies > 1 && cell.descendants().any(|x| x.has_tag_name("image")) {
+                        return Err("ODT · repeated images".into());
+                    }
                     if copies == 0 || copies > 512 - count {
                         return Err("ODT · table".into());
                     }
@@ -412,10 +535,10 @@ pub fn open(path: &Path) -> Result<Doc> {
             } else {
                 inline(n, &mut d, &p, &mut z, &styles, 0)?
             }
+            if d.text.len() > 4_000_000 {
+                return Err("ODT · 4 MB".into());
+            }
             d.paras.push(p);
-        }
-        if d.text.len() > 4_000_000 {
-            return Err("ODT · 4 MB".into());
         }
     }
     if d.paras.is_empty() {
@@ -455,6 +578,9 @@ fn format_exchange() {
             if external.exists() {
                 let got = word::open(&external).unwrap();
                 assert_eq!(got.text, doc.text);
+                if name.ends_with(".odt") {
+                    assert_eq!(got.initial.normal, doc.initial.normal);
+                }
                 assert_eq!(got.spans[0].style.link, doc.spans[0].style.link);
             }
         }
@@ -489,4 +615,36 @@ fn repeated_rows_and_covered_cells() {
         }
     }
     fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn list_roundtrip() {
+    let mut doc = Doc::default();
+    doc.replace(
+        0..0,
+        "One\nNested\nTwo\nBody\nThree\nBullet",
+        &Font::default(),
+    );
+    for i in [0, 1, 2, 4] {
+        doc.paras[i].list = 2;
+    }
+    doc.paras[1].depth = 1;
+    doc.paras[5].list = 1;
+    let bytes = encode(&doc).unwrap();
+    let path = std::env::temp_dir().join(format!("{}.odt", glib::uuid_string_random()));
+    fs::write(&path, &bytes).unwrap();
+    let copy = open(&path).unwrap();
+    fs::remove_file(path).unwrap();
+    assert_eq!(copy.text, doc.text);
+    assert_eq!(copy.markers(), doc.markers());
+    if let Some(dir) = std::env::var_os("HELION_INTEROP") {
+        let dir = PathBuf::from(dir);
+        fs::write(dir.join("list.odt"), bytes).unwrap();
+        let external = dir.join("external/list.odt");
+        if external.exists() {
+            let copy = open(&external).unwrap();
+            assert_eq!(copy.text, doc.text);
+            assert_eq!(copy.markers(), doc.markers());
+        }
+    }
 }
