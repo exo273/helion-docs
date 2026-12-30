@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC14
+
+ODT export retains the typeface and size of empty paragraphs so spacer lines keep their height in Writer.
+
 ### Helion Suite RC13
 
 ODT round trips now preserve embedded PNG, JPEG and placeable WMF pictures inside paragraph-anchored text frames, including position, size and opacity. This covers file exchange only. The editor does not display these nested pictures yet.
