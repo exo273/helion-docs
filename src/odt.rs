@@ -1,3 +1,4 @@
+mod fields;
 use super::*;
 use crate::odf::*;
 use roxmltree::{Document, Node};
@@ -159,7 +160,15 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                 String::new()
             };
             body += &format!("<text:{tag} text:style-name=\"P{i}\"{level}>");
+            let marked = pos == start && !p.bookmark.is_empty();
+            if marked {
+                body += &format!(r#"<text:bookmark-start text:name="{}"/>"#, esc(&p.bookmark));
+            }
             for (range, f) in doc.runs(pos..pos + cell.len()) {
+                if let Some(field) = fields::write(f, &doc.text[range.clone()], range.start) {
+                    body += &field;
+                    continue;
+                }
                 let style = font_style(f);
                 let next = fonts.len();
                 let num = fonts.entry(style).or_insert(next);
@@ -183,6 +192,9 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                 if f.link.is_some() {
                     body += "</text:a>";
                 }
+            }
+            if marked {
+                body += &format!(r#"<text:bookmark-end text:name="{}"/>"#, esc(&p.bookmark));
             }
             body += &format!("</text:{tag}>");
             if table {
@@ -325,7 +337,8 @@ fn inline(
                     }
                 }
             }
-            "annotation" | "note" | "bookmark" | "soft-page-break" => (),
+            "note" | "bookmark-ref" | "reference-ref" => fields::read(x, d, f)?,
+            "annotation" | "bookmark" | "soft-page-break" => (),
             _ => {
                 let mut span = p.clone();
                 apply(styles, attr(x, "style-name"), &mut span, 0);
@@ -505,6 +518,14 @@ pub fn open(path: &Path) -> Result<Doc> {
         }
         for copy in 0..repeat {
             let mut p = Para::default();
+            if let Some(mark) = n.descendants().find(|x| {
+                matches!(
+                    x.tag_name().name(),
+                    "bookmark" | "bookmark-start" | "reference-mark" | "reference-mark-start"
+                )
+            }) {
+                p.bookmark = attr(mark, "name").to_owned();
+            }
             let after = apply(&styles, attr(n, "style-name"), &mut p, 0);
             p.page |= pending_break;
             pending_break = after;
@@ -734,4 +755,45 @@ fn inherited_page_break_after() {
         fs::copy(&path, Path::new(&dir).join("pagination.odt")).unwrap();
     }
     fs::remove_file(path).unwrap();
+}
+
+#[cfg(test)]
+fn exchange(doc: &Doc, name: &str) -> Doc {
+    let bytes = encode(doc).unwrap();
+    let path = std::env::temp_dir().join(format!("{}.odt", glib::uuid_string_random()));
+    std::fs::write(&path, &bytes).unwrap();
+    let imported = open(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    if let Some(dir) = std::env::var_os("HELION_INTEROP") {
+        std::fs::write(std::path::PathBuf::from(dir).join(name), bytes).unwrap();
+    }
+    imported
+}
+#[test]
+fn references() {
+    use crate::refs::Field;
+    let mut d = Doc::default();
+    d.replace(0..0, "Método\nVer Método [1] [1]", &Font::default());
+    d.paras[0].bookmark = "metodo".into();
+    d.paras[0].level = 1;
+    let a = d.text.rfind("Método").unwrap();
+    d.format(a..a + 7, |f| {
+        f.field = Some(Field::Cross("metodo".into(), false))
+    });
+    for (i, end) in [false, true].into_iter().enumerate() {
+        let pos = a + 8 + 4 * i;
+        d.format(pos..pos + 3, |f| {
+            f.field = Some(Field::Note(
+                end,
+                "A & B\nOtra línea".into(),
+                crate::refs::uid(),
+            ))
+        });
+    }
+    let b = exchange(&d, "references.odt");
+    assert_eq!(b.text, d.text);
+    assert_eq!(b.paras[0].bookmark, "metodo");
+    assert!(matches!(b.font(a + 1).field, Some(Field::Cross(_, false))));
+    assert!(matches!(b.font(a+9).field,Some(Field::Note(false,v,_)) if v=="A & B\nOtra línea"));
+    assert!(matches!(b.font(a + 13).field, Some(Field::Note(true, ..))));
 }
