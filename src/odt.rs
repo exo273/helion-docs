@@ -3,6 +3,7 @@ mod changes;
 mod fields;
 pub(crate) mod floating;
 pub(crate) mod geometry;
+pub(crate) mod labels;
 mod structure;
 use super::*;
 use crate::odf::*;
@@ -90,7 +91,12 @@ impl Lists {
             self.open.pop();
         }
         while self.open.len() < level {
-            body.push_str(&format!(r#"<text:list text:style-name="L{}""#, p.list));
+            let name = if p.odt_label.is_some() {
+                format!("Aligned{}_{}", p.list, p.series)
+            } else {
+                format!("L{}", p.list)
+            };
+            body.push_str(&format!(r#"<text:list text:style-name="{name}""#));
             if self.open.is_empty() && p.list == 2 {
                 body.push_str(&format!(r#" xml:id="list{index}""#));
                 if let Some(previous) = self.last.insert(p.series, index) {
@@ -107,6 +113,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
     let mut body = String::new();
     let mut marks = changes::Marks::new(doc, &mut body)?;
     let mut lists = Lists::default();
+    labels::styles(doc, &mut styles);
     for kind in [1, 2] {
         if !doc.paras.iter().any(|p| p.list == kind) {
             continue;
@@ -179,7 +186,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             p.first,
             structure::properties(p),
             // Empty paragraphs have no text run to carry their line metrics.
-            if line.is_empty() {
+            if line.is_empty() || p.odt_label.is_some() {
                 font_style(&p.font)
             } else {
                 String::new()
@@ -766,6 +773,10 @@ pub fn open(path: &Path) -> Result<Doc> {
                 } else {
                     1
                 };
+                if let Some(rule) = rule {
+                    p.odt_label =
+                        labels::read(rule, styles.get(attr(n, "style-name")).copied(), &mut p);
+                }
             }
             p.level = attr(n, "outline-level").parse::<u8>().unwrap_or(0).min(9);
             structure.read(n, &mut p, &d, &styles);
