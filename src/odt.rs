@@ -124,6 +124,9 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
         styles += "</text:list-style>";
     }
     let mut pics = vec![];
+    if doc.writer_legacy_spacing {
+        pics.push(("settings.xml".to_owned(), LEGACY_SPACING.as_bytes()));
+    }
     let mut fonts = HashMap::new();
     let mut section_open = false;
     let mut toc_open = false;
@@ -466,6 +469,35 @@ fn import_risks_are_specific_and_unique() {
     assert_eq!(risks(&doc).len(), 4);
     assert!(risks(&Document::parse("<doc><p/></doc>").unwrap()).is_empty());
 }
+// Serialize only the two Writer line metrics. Other settings can contain
+// user-specific paths and printer data and must not be copied wholesale.
+const LEGACY_SPACING: &str = r#"<office:document-settings xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0" xmlns:ooo="http://openoffice.org/2004/office" office:version="1.3"><office:settings><config:config-item-set config:name="ooo:configuration-settings">
+<config:config-item config:type="boolean" config:name="UseFormerLineSpacing">true</config:config-item>
+<config:config-item config:type="boolean" config:name="AddExternalLeading">false</config:config-item>
+</config:config-item-set></office:settings></office:document-settings>"#;
+
+fn legacy_spacing(bytes: &[u8]) -> bool {
+    let Some(settings) = std::str::from_utf8(bytes)
+        .ok()
+        .and_then(|s| Document::parse(s).ok())
+    else {
+        return false;
+    };
+    let enabled = |key: &str, value: &str| {
+        settings.descendants().any(|n| {
+            n.has_tag_name("config-item") && attr(n, "name") == key && n.text() == Some(value)
+        })
+    };
+    enabled("UseFormerLineSpacing", "true") && enabled("AddExternalLeading", "false")
+}
+#[test]
+fn writer_metrics_only_when_requested() {
+    assert!(legacy_spacing(LEGACY_SPACING.as_bytes()));
+    assert!(!legacy_spacing(
+        LEGACY_SPACING.replace(">false<", ">true<").as_bytes()
+    ));
+}
+
 pub fn open(path: &Path) -> Result<Doc> {
     let bytes = fs::read(path).map_err(err)?;
     let (mut z, xml) = unpack(&bytes, "text")?;
@@ -477,6 +509,9 @@ pub fn open(path: &Path) -> Result<Doc> {
     };
     let shared = Document::parse(&defs).map_err(err)?;
     let mut d = Doc::default();
+    if z.index_for_name("settings.xml").is_some() {
+        d.writer_legacy_spacing = legacy_spacing(&part(&mut z, "settings.xml")?);
+    }
     d.paras.clear();
     if let Some(props) = shared
         .descendants()
