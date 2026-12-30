@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+New installations start in English. Existing language preferences are preserved. Settings offers 14 interface languages and previews for built in and custom PNG or SVG icons. The restart notice uses the current interface language.
+
+New documents and sample tables use the selected language. Open OTT templates as new documents. ODT import and export now preserve hyperlinks, nested lists, continued numbering, headers, footers, page numbers and the spelling language. Import handles repeated rows and keeps covered cells in their original columns.
+
+## Cambios pendientes de publicación
+
+Las instalaciones nuevas se inician en inglés. Se conserva el idioma elegido anteriormente. Configuración permite elegir entre 14 idiomas y previsualizar los iconos incluidos o personalizados en PNG o SVG. El aviso de reinicio usa el idioma activo.
+
+Los documentos nuevos y las tablas de ejemplo usan el idioma elegido. Las plantillas OTT se abren como documentos nuevos. ODT conserva enlaces, listas anidadas, numeración continuada, encabezados, pies, números de página e idioma de revisión. La importación admite filas repetidas y respeta la posición de las celdas cubiertas.
+
 ## Helion Docs 1.0.0-rc.6 · Linux x86_64
 
 Edit DOCX and ODT files, check pagination on A4, Letter or Legal paper, and export to PDF.
