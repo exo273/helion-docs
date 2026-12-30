@@ -81,6 +81,9 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                 let style = font_style(f);
                 let next = fonts.len();
                 let num = fonts.entry(style).or_insert(next);
+                if let Some(url) = &f.link {
+                    body += &format!(r#"<text:a xlink:type="simple" xlink:href="{}">"#, esc(url));
+                }
                 body += &format!("<text:span text:style-name=\"T{num}\">");
                 let mut at = range.start;
                 for (offset, pic) in doc.images.range(range.clone()) {
@@ -95,6 +98,9 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                 }
                 body += &text(&doc.text[at..range.end]);
                 body += "</text:span>";
+                if f.link.is_some() {
+                    body += "</text:a>";
+                }
             }
             body += &format!("</text:{tag}>");
             if table {
@@ -236,6 +242,9 @@ fn inline(
             _ => {
                 let mut span = p.clone();
                 apply(styles, attr(x, "style-name"), &mut span, 0);
+                if x.has_tag_name("a") && !attr(x, "href").is_empty() {
+                    span.font.link = Some(attr(x, "href").to_string());
+                }
                 inline(x, d, &span, z, styles, depth + 1)?
             }
         }
@@ -355,7 +364,10 @@ pub fn open(path: &Path) -> Result<Doc> {
 fn format_exchange() {
     let mut doc = Doc::default();
     doc.replace(0..0, "Área  & datos\nPágina 2", &Font::default());
-    doc.format(0..5, |f| f.bold = true);
+    doc.format(0..5, |f| {
+        f.bold = true;
+        f.link = Some("https://gethelion.app/?a=1&b=2".into());
+    });
     doc.paras[1].page = true;
     let bytes = encode(&doc).unwrap();
     let path = std::env::temp_dir().join(format!("{}.odt", glib::uuid_string_random()));
@@ -364,13 +376,18 @@ fn format_exchange() {
     std::fs::remove_file(path).unwrap();
     assert_eq!(imported.text, doc.text);
     assert!(imported.spans[0].style.bold);
+    assert_eq!(imported.spans[0].style.link, doc.spans[0].style.link);
     assert!(imported.paras[1].page);
     if let Some(dir) = std::env::var_os("HELION_INTEROP") {
         let dir = std::path::PathBuf::from(dir);
         std::fs::write(dir.join("test.odt"), bytes).unwrap();
-        let external = dir.join("external/test.odt");
-        if external.exists() {
-            assert_eq!(open(&external).unwrap().text, doc.text)
+        for name in ["external/test.odt", "external/test.ott"] {
+            let external = dir.join(name);
+            if external.exists() {
+                let got = word::open(&external).unwrap();
+                assert_eq!(got.text, doc.text);
+                assert_eq!(got.spans[0].style.link, doc.spans[0].style.link);
+            }
         }
     }
 }
