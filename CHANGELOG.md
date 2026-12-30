@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC26
+
+Keep the default collapsing border model in Writer tables. Three additional rendered pages match the reference, bringing the total to 43 of 59.
+
 ### Helion Suite RC25
 
 Recalculate bottom anchored shapes after paper and margin edits. Export standard page coordinates and remember the offset through the generated style name. Renaming that style in another editor can break the link.
