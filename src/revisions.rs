@@ -37,6 +37,7 @@ pub struct Thread {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
+    pub(crate) odt_frames: Vec<(usize, f64, f64)>,
     pub source_id: Option<String>,
     pub range: Range<usize>,
     pub by: By,
@@ -203,6 +204,7 @@ impl Doc {
                 }
                 if !active || cuts.binary_search(&at).is_ok() {
                     deleted.push(Change {
+                        odt_frames: Vec::new(),
                         source_id: None,
                         range: at..at,
                         by: by.clone(),
@@ -233,6 +235,7 @@ impl Doc {
                 .len();
             if len > 0 {
                 self.review.changes.push(Change {
+                    odt_frames: Vec::new(),
                     source_id: None,
                     range: a..a + len,
                     by: by.clone(),

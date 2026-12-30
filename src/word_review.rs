@@ -245,6 +245,7 @@ pub(super) fn deletion(d: &mut Doc, n: Node, f: &Font) -> bool {
     let at = d.text.len();
     if !removed.is_empty() {
         d.review.changes.push(Change {
+            odt_frames: Vec::new(),
             source_id: None,
             by: who(del),
             range: at..at,
@@ -259,6 +260,7 @@ pub(super) fn inserted(d: &mut Doc, n: Node, start: usize, f: &Font) {
         && start < d.text.len()
     {
         d.review.changes.push(Change {
+            odt_frames: Vec::new(),
             source_id: Some(att(ins, "id").into()),
             by: who(ins),
             range: start..d.text.len(),

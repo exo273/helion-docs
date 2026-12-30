@@ -27,7 +27,7 @@ fn meta(by: &By, required: bool) -> Result<String> {
 
 #[derive(Default)]
 pub(super) struct Reader {
-    defs: HashMap<String, (By, String)>,
+    defs: HashMap<String, (By, String, Vec<(usize, f64, f64)>)>,
     pending: HashMap<String, (usize, Font)>,
     comments: HashMap<String, usize>,
 }
@@ -40,15 +40,17 @@ impl Reader {
                 let Some(op) = node.first_element_child() else {
                     continue;
                 };
+                let mut frames = Vec::new();
                 let removed = match op.tag_name().name() {
-                    "deletion" => fields::paragraphs(op)?,
+                    "deletion" => removed_text(op, &mut frames)?,
                     "insertion" => String::new(),
                     _ => continue,
                 };
                 let Some(info) = op.children().find(|c| c.has_tag_name("change-info")) else {
                     continue;
                 };
-                r.defs.insert(attr(node, "id").into(), (who(info), removed));
+                r.defs
+                    .insert(attr(node, "id").into(), (who(info), removed, frames));
             }
         }
         Ok(r)
@@ -80,10 +82,11 @@ impl Reader {
                 self.pending.insert(id.into(), (pos, f.clone()));
             }
             "change" | "change-end" => {
-                if let Some((by, removed)) = self.defs.remove(id) {
+                if let Some((by, removed, frames)) = self.defs.remove(id) {
                     let (start, font) = self.pending.remove(id).unwrap_or((pos, f.clone()));
                     if (start < pos) == removed.is_empty() {
                         d.review.changes.push(Change {
+                            odt_frames: frames,
                             source_id: Some(id.into()),
                             range: start..pos,
                             by,
@@ -126,13 +129,7 @@ impl Marks {
                         c.range.start,
                         format!(r#"<text:change text:change-id="ct{i}"/>"#),
                     );
-                    (
-                        "deletion",
-                        c.removed
-                            .split('\n')
-                            .map(|s| format!("<text:p>{}</text:p>", text(s)))
-                            .collect::<String>(),
-                    )
+                    ("deletion", write_removed(c))
                 };
                 *body += &format!(
                     r#"<text:changed-region xml:id="ct{i}" text:id="ct{i}"><text:{kind}><office:change-info>{}</office:change-info>{old}</text:{kind}></text:changed-region>"#,
@@ -204,6 +201,7 @@ fn review() {
     });
     for (range, removed) in [(7..12, ""), (12..12, " anterior")] {
         d.review.changes.push(Change {
+            odt_frames: Vec::new(),
             source_id: None,
             range,
             by: by.clone(),
@@ -219,4 +217,77 @@ fn review() {
     assert_eq!(copy.review.changes[0].by, by);
     copy.decide_all(false, false);
     assert_eq!(copy.text, "Árbol  anterior\nFinal");
+}
+
+// Anchor empty inline boxes to byte offsets without inserting phantom
+// characters into the text restored by rejecting a tracked deletion.
+fn removed_text(node: Node, frames: &mut Vec<(usize, f64, f64)>) -> Result<String> {
+    let mut value = String::new();
+    for (i, p) in node
+        .children()
+        .filter(|p| p.has_tag_name("p") || p.has_tag_name("h"))
+        .enumerate()
+    {
+        if i > 0 {
+            value.push('\n')
+        }
+        let base = value.len();
+        value += &fields::plain_with_positions(p, |x, offset| {
+            if x.has_tag_name("frame")
+                && attr(x, "anchor-type") == "as-char"
+                && let Some(b) = x.children().find(|n| n.has_tag_name("text-box"))
+                && b.children()
+                    .filter(Node::is_element)
+                    .all(|n| n.has_tag_name("p") && !n.has_children())
+                && let Some(w) = length(attr(x, "width")).filter(|v| (0.1..=2000.).contains(v))
+            {
+                let h = length(attr(x, "height"))
+                    .or_else(|| length(attr(b, "min-height")))
+                    .filter(|v| (0.1..=2000.).contains(v))
+                    .unwrap_or(12.);
+                frames.push((base + offset, w, h));
+            }
+        })?;
+        if value.len() > 1_000_000 {
+            return Err("ODT · paragraphs".into());
+        }
+    }
+    Ok(value)
+}
+fn write_removed(c: &Change) -> String {
+    let mut frames = c.odt_frames.iter().peekable();
+    let mut body = String::new();
+    let mut base = 0;
+    for line in c.removed.split('\n') {
+        body += "<text:p>";
+        let mut pos = 0;
+        while let Some(&&(offset, w, h)) = frames.peek() {
+            if offset > base + line.len() {
+                break;
+            }
+            frames.next();
+            if offset < base + pos || !line.is_char_boundary(offset - base) {
+                continue;
+            }
+            body += &text(&line[pos..offset - base]);
+            body += &format!(
+                r#"<draw:frame text:anchor-type="as-char" svg:width="{w}pt"><draw:text-box fo:min-height="{h}pt"><text:p/></draw:text-box></draw:frame>"#
+            );
+            pos = offset - base;
+        }
+        body += &text(&line[pos..]);
+        body += "</text:p>";
+        base += line.len() + 1;
+    }
+    body
+}
+#[test]
+fn deleted_frame_after_unicode() {
+    let xml=Document::parse(r#"<deletion><p>á</p><p>字<frame anchor-type="as-char" width="40pt"><text-box min-height="10pt"><p/></text-box></frame>fin</p></deletion>"#).unwrap();
+    let mut frames = vec![];
+    assert_eq!(
+        removed_text(xml.root_element(), &mut frames).unwrap(),
+        "á\n字fin"
+    );
+    assert_eq!(frames, [(6, 40., 10.)]);
 }

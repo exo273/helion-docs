@@ -2,8 +2,15 @@ use super::*;
 use crate::refs::Field;
 
 pub(super) fn plain(node: Node) -> Result<String> {
+    plain_with_positions(node, |_, _| {})
+}
+pub(super) fn plain_with_positions(
+    node: Node,
+    mut visit: impl FnMut(Node, usize),
+) -> Result<String> {
     let mut out = String::new();
     for x in node.descendants() {
+        visit(x, out.len());
         if x.is_text() {
             out.push_str(x.text().unwrap_or(""))
         } else {
