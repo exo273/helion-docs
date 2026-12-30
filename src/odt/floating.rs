@@ -127,3 +127,89 @@ fn nested_image_round_trip() {
     let copy = exchange(&doc, "nested-picture");
     assert_eq!(copy.paras[0].floating, doc.paras[0].floating);
 }
+
+// Page frames live directly under office:text. Keep the local raster alternative
+// when a producer supplies both a vector image and a PNG fallback.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PageImage {
+    page: u32,
+    rect: [f64; 4],
+    png: Arc<[u8]>,
+    centered: bool,
+}
+
+pub(super) fn page_images(
+    root: Node,
+    z: &mut Archive,
+    styles: &Styles,
+    budget: &mut usize,
+) -> Result<Vec<PageImage>> {
+    let mut result = Vec::new();
+    for frame in root
+        .children()
+        .filter(|n| n.has_tag_name("frame") && attr(*n, "anchor-type") == "page")
+    {
+        let Some(page) = attr(frame, "anchor-page-number")
+            .parse::<u32>()
+            .ok()
+            .filter(|v| (1..=10000).contains(v))
+        else {
+            continue;
+        };
+        let rect =
+            ["x", "y", "width", "height"].map(|key| length(attr(frame, key)).unwrap_or_default());
+        if rect[2] <= 0. || rect[3] <= 0. || rect.iter().any(|v| !v.is_finite() || v.abs() > 10000.)
+        {
+            continue;
+        }
+        for img in frame.children().filter(|n| n.has_tag_name("image")) {
+            let path = attr(img, "href").trim_start_matches("./");
+            if !path.starts_with("Pictures/")
+                || path.contains("..")
+                || !path.to_ascii_lowercase().ends_with(".png")
+                || z.index_for_name(path).is_none()
+            {
+                continue;
+            }
+            let size = z.by_name(path).map_err(err)?.size() as usize;
+            *budget = budget.checked_sub(size).ok_or("ODT · page images")?;
+            let data = part(z, path)?;
+            if !data.starts_with(b"\x89PNG\r\n\x1a\n") {
+                continue;
+            }
+            result.push(PageImage {
+                page,
+                rect,
+                png: data.into(),
+                centered: graphic(styles, frame, "horizontal-pos") == "center",
+            });
+            break;
+        }
+    }
+    Ok(result)
+}
+
+pub(super) fn write_pages<'a>(
+    images: &'a [PageImage],
+    body: &mut String,
+    styles: &mut String,
+    pics: &mut Vec<(String, &'a [u8])>,
+) {
+    for (i, image) in images.iter().enumerate() {
+        let [x, y, w, h] = image.rect;
+        let file = format!("Pictures/page{i}.png");
+        let pos = if image.centered {
+            "center"
+        } else {
+            "from-left"
+        };
+        *styles += &format!(
+            r#"<style:style style:name="PageFrame{i}" style:family="graphic"><style:graphic-properties style:wrap="dynamic" style:horizontal-pos="{pos}" style:horizontal-rel="page" style:vertical-pos="from-top" style:vertical-rel="page"/></style:style>"#
+        );
+        *body += &format!(
+            r#"<draw:frame draw:style-name="PageFrame{i}" text:anchor-type="page" text:anchor-page-number="{}" svg:x="{x}pt" svg:y="{y}pt" svg:width="{w}pt" svg:height="{h}pt"><draw:image xlink:href="{file}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
+            image.page
+        );
+        pics.push((file, &image.png));
+    }
+}

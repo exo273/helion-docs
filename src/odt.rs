@@ -149,6 +149,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
         styles += "</text:list-style>";
     }
     let mut pics = vec![];
+    floating::write_pages(&doc.page_images, &mut body, &mut styles, &mut pics);
     let settings;
     if doc.writer_legacy_spacing {
         settings=LEGACY_SPACING.replace("</config:config-item-set>",&format!(r#"<config:config-item config:type="boolean" config:name="AddParaSpacingToTableCells">{}</config:config-item></config:config-item-set>"#,doc.writer_cell_spacing));
@@ -729,6 +730,7 @@ pub fn open(path: &Path) -> Result<Doc> {
         .find(|n| n.has_tag_name("body"))
         .and_then(|n| n.children().find(|x| x.has_tag_name("text")))
         .ok_or("ODT · office:text")?;
+    d.page_images = floating::page_images(root, &mut z, &styles, &mut floating_budget)?;
     let mut reader = changes::Reader::new(root, &mut d)?;
     let mut structure = structure::Structure::default();
     let mut pending_break = false;

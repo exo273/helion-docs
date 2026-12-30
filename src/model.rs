@@ -205,6 +205,7 @@ pub struct Span {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Doc {
+    pub(crate) page_images: Vec<crate::odt::floating::PageImage>,
     pub writer_kerning: Option<bool>,
     pub writer_tabs: Option<f64>,
     pub writer_legacy_spacing: bool,
@@ -222,6 +223,7 @@ pub struct Doc {
 impl Default for Doc {
     fn default() -> Self {
         Self {
+            page_images: Vec::new(),
             writer_kerning: None,
             writer_tabs: None,
             writer_legacy_spacing: false,
