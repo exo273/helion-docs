@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC19
+
+Preserve minimum table row heights, vertical cell writing modes and common chapter numbering styles in ODT. Standalone shapes containing a table now import as editable document blocks. Their floating position can change.
+
 ### Helion Suite RC17
 
 ODT exchange retains numbered list formats, table page breaks, page-anchored PNGs and revision visibility. Simple text boxes become editable inline text. Position and vector fidelity can change.
