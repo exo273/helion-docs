@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC17
+
+ODT exchange retains numbered list formats, table page breaks, page-anchored PNGs and revision visibility. Simple text boxes become editable inline text. Position and vector fidelity can change.
+
 ### Helion Suite RC16
 
 The editor and print renderer draw imported paragraph-anchored ODT rectangles, ellipses and triangles in layer order. Added an opt-in GTK viewport capture test.
