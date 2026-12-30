@@ -869,3 +869,48 @@ fn references() {
     assert!(matches!(b.font(a+9).field,Some(Field::Note(false,v,_)) if v=="A & B\nOtra línea"));
     assert!(matches!(b.font(a + 13).field, Some(Field::Note(true, ..))));
 }
+
+#[test]
+#[ignore = "requires LibreOffice Writer round trip"]
+fn writer_roundtrip() {
+    use crate::refs::Field;
+    let dir =
+        std::path::PathBuf::from(std::env::var_os("HELION_INTEROP").unwrap()).join("external");
+    let read = |file: &str| open(&dir.join(file)).unwrap();
+    let mut review = read("review.odt");
+    assert_eq!(review.review.comments[0].range, 0..6);
+    assert_eq!(review.review.comments[0].posts[0].text, "Revisar\nacentos");
+    assert_eq!(review.review.changes.len(), 2);
+    assert_eq!(review.review.changes[0].by.author, "Ana & José");
+    let mut accepted = review.clone();
+    accepted.decide_all(true, false);
+    assert_eq!(accepted.text, "Árbol nuevo\nFinal");
+    review.decide_all(false, false);
+    assert_eq!(review.text, "Árbol  anterior\nFinal");
+    let refs = read("references.odt");
+    assert_eq!(refs.paras[0].bookmark, "metodo");
+    assert!(
+        refs.spans
+            .iter()
+            .any(|s| matches!(&s.style.field,Some(Field::Cross(n,false)) if n=="metodo"))
+    );
+    for end in [false, true] {
+        assert!(refs.spans.iter().any(|s|matches!(&s.style.field,Some(Field::Note(e,t,_)) if *e==end && t=="A & B\nOtra línea")));
+    }
+    let mut doc = read("structure.odt");
+    assert_eq!(doc.section(3).columns, 2);
+    assert_eq!(doc.section(4).columns, 1);
+    assert!(doc.paras[3].keep_next && doc.paras[3].together);
+    assert_eq!(doc.paras[3].line, 1.5);
+    assert_eq!(doc.paras[3].tabs.len(), 2);
+    assert_eq!(doc.paras[1].role, "tocrow");
+    let pos = doc.text.rfind("Método").unwrap();
+    doc.replace(pos..pos + 7, "Resultados", &Font::default());
+    let mut state = State {
+        doc: Rc::new(doc),
+        ..Default::default()
+    };
+    state.refresh_fields();
+    assert!(state.doc.text.starts_with("Índice\nResultados\t"));
+    assert_eq!(state.doc.paras.len(), 5);
+}
