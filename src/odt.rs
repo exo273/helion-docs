@@ -817,7 +817,15 @@ pub fn open(path: &Path) -> Result<Doc> {
         .descendants()
         .filter(|n| n.has_tag_name("p") || n.has_tag_name("h") || n.has_tag_name("table-row"))
     {
+        // A standalone text shape containing a table cannot be represented
+        // as an inline run. Import its blocks once, in document order.
+        if n.has_tag_name("p") && n.children().any(block_shape) {
+            continue;
+        }
         if n.ancestors().skip(1).any(|a| {
+            if block_shape(a) {
+                return false;
+            }
             matches!(
                 a.tag_name().name(),
                 "table-row" | "annotation" | "note" | "tracked-changes" | "frame" | "custom-shape"
@@ -1425,4 +1433,28 @@ fn outline_roundtrip() {
         display: 1,
     });
     assert_eq!(exchange(&doc, "outline").outline, doc.outline);
+}
+
+fn block_shape(n: Node) -> bool {
+    n.has_tag_name("custom-shape")
+        && n.parent().is_some_and(|p| {
+            p.has_tag_name("p")
+                && p.children()
+                    .all(|x| x == n || (x.is_text() && x.text().unwrap_or("").trim().is_empty()))
+        })
+        && n.children().any(|x| x.has_tag_name("table"))
+}
+#[test]
+fn table_shape_must_be_standalone() {
+    for (text, expected) in [("", true), ("intro", false)] {
+        let xml = format!("<p>{text}<custom-shape><table/></custom-shape></p>");
+        assert_eq!(
+            Document::parse(&xml)
+                .unwrap()
+                .root_element()
+                .children()
+                .any(block_shape),
+            expected
+        );
+    }
 }
