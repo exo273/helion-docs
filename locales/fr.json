@@ -485,5 +485,9 @@
   "Infraestructura": "Infrastructure",
   "Equipamiento": "Matériel",
   "Reserva": "Réserve",
-  "Comité de inversión     /     Documento de trabajo     ·     Uso interno": "Comité des investissements     /     Document de travail     ·     Utilisation interne"
+  "Comité de inversión     /     Documento de trabajo     ·     Uso interno": "Comité des investissements     /     Document de travail     ·     Utilisation interne",
+  "Guarda una copia con otro nombre para proteger el original.": "Enregistrez une copie sous un autre nom pour protéger l’original.",
+  "Puede perderse al guardar": "Risque de perte à l’enregistrement",
+  "Notas al pie y finales": "Notes de bas de page et de fin",
+  "Marcadores": "Signets"
 }

@@ -485,5 +485,9 @@
   "Infraestructura": "Υποδομές",
   "Equipamiento": "Εξοπλισμός",
   "Reserva": "Αποθεματικό",
-  "Comité de inversión     /     Documento de trabajo     ·     Uso interno": "Επενδυτική επιτροπή     /     Έγγραφο εργασίας     ·     Εσωτερική χρήση"
+  "Comité de inversión     /     Documento de trabajo     ·     Uso interno": "Επενδυτική επιτροπή     /     Έγγραφο εργασίας     ·     Εσωτερική χρήση",
+  "Guarda una copia con otro nombre para proteger el original.": "Αποθηκεύστε ένα αντίγραφο με άλλο όνομα για να προστατεύσετε το πρωτότυπο.",
+  "Puede perderse al guardar": "Πιθανή απώλεια κατά την αποθήκευση",
+  "Notas al pie y finales": "Υποσημειώσεις και σημειώσεις τέλους",
+  "Marcadores": "Σελιδοδείκτες"
 }

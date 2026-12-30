@@ -200,7 +200,9 @@ impl Ui {
                     || p.canonicalize()
                         .is_ok_and(|s| Some(s) == path.canonicalize().ok())
             }) {
-                u.error("Elige un nombre distinto para proteger el original. Algunos elementos avanzados pueden perderse al convertirlo.");
+                u.error(tr(
+                    "Guarda una copia con otro nombre para proteger el original.",
+                ));
                 return;
             }
             if OPEN.with_borrow(|v| {
@@ -245,7 +247,7 @@ impl Ui {
             if odt && !warnings.iter().any(|msg| msg == tr(odt::WARNING)) {
                 warnings.push(tr(odt::WARNING).to_string());
             }
-            if !warnings.is_empty() && (pdf || ask || current.is_none() || !same) {
+            if !warnings.is_empty() && (odt || pdf || ask || current.is_none() || !same) {
                 let alert = gtk::AlertDialog::builder()
                     .message(if pdf {
                         tr("Exportar PDF")

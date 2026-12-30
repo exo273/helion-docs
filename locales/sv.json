@@ -485,5 +485,9 @@
   "Infraestructura": "Infrastruktur",
   "Equipamiento": "Utrustning",
   "Reserva": "Reserv",
-  "Comité de inversión     /     Documento de trabajo     ·     Uso interno": "Investeringskommittén     /     Arbetsdokument     ·     Intern användning"
+  "Comité de inversión     /     Documento de trabajo     ·     Uso interno": "Investeringskommittén     /     Arbetsdokument     ·     Intern användning",
+  "Guarda una copia con otro nombre para proteger el original.": "Spara en kopia med ett annat namn för att skydda originalet.",
+  "Puede perderse al guardar": "Kan gå förlorat när du sparar",
+  "Notas al pie y finales": "Fotnoter och slutnoter",
+  "Marcadores": "Bokmärken"
 }

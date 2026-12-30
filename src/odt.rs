@@ -338,6 +338,27 @@ fn inline(
     }
     Ok(())
 }
+fn risks(source: &Document) -> Vec<&'static str> {
+    let mut found = std::collections::BTreeSet::new();
+    for node in source.descendants().filter(Node::is_element) {
+        match node.tag_name().name() {
+            "note" => found.insert("Notas al pie y finales"),
+            "bookmark" | "bookmark-start" => found.insert("Marcadores"),
+            "annotation" => found.insert("Comentarios"),
+            "changed-region" | "change-start" => found.insert("Control de cambios"),
+            _ => continue,
+        };
+    }
+    found.into_iter().map(tr).collect()
+}
+#[test]
+fn import_risks_are_specific_and_unique() {
+    let doc =
+        Document::parse("<doc><note/><bookmark/><annotation/><annotation/><change-start/></doc>")
+            .unwrap();
+    assert_eq!(risks(&doc).len(), 4);
+    assert!(risks(&Document::parse("<doc><p/></doc>").unwrap()).is_empty());
+}
 pub fn open(path: &Path) -> Result<Doc> {
     let bytes = fs::read(path).map_err(err)?;
     let (mut z, xml) = unpack(&bytes, "text")?;
@@ -570,6 +591,14 @@ pub fn open(path: &Path) -> Result<Doc> {
         d.paras.push(Para::default())
     }
     d.warnings.push(tr(WARNING).to_string());
+    let items = risks(&source);
+    if !items.is_empty() {
+        d.warnings.push(format!(
+            "{}\n• {}",
+            tr("Puede perderse al guardar"),
+            items.join("\n• ")
+        ));
+    }
     Ok(d)
 }
 

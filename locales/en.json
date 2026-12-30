@@ -485,5 +485,9 @@
   "Infraestructura": "Infrastructure",
   "Equipamiento": "Equipment",
   "Reserva": "Reserve",
-  "Comité de inversión     /     Documento de trabajo     ·     Uso interno": "Investment committee     /     Working document     ·     Internal use"
+  "Comité de inversión     /     Documento de trabajo     ·     Uso interno": "Investment committee     /     Working document     ·     Internal use",
+  "Guarda una copia con otro nombre para proteger el original.": "Save a copy under a different name to protect the original.",
+  "Puede perderse al guardar": "May be lost when saving",
+  "Notas al pie y finales": "Footnotes and endnotes",
+  "Marcadores": "Bookmarks"
 }

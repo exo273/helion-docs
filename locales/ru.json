@@ -485,5 +485,9 @@
   "Infraestructura": "инфраструктура",
   "Equipamiento": "оборудование",
   "Reserva": "Резерв",
-  "Comité de inversión     /     Documento de trabajo     ·     Uso interno": "Инвестиционный комитет     /     Рабочий документ     ·     Внутреннее использование"
+  "Comité de inversión     /     Documento de trabajo     ·     Uso interno": "Инвестиционный комитет     /     Рабочий документ     ·     Внутреннее использование",
+  "Guarda una copia con otro nombre para proteger el original.": "Сохраните копию под другим именем, чтобы защитить оригинал.",
+  "Puede perderse al guardar": "При сохранении могут быть потеряны",
+  "Notas al pie y finales": "Сноски и концевые сноски",
+  "Marcadores": "Закладки"
 }
