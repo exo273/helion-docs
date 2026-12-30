@@ -1,5 +1,6 @@
 mod changes;
 mod fields;
+mod structure;
 use super::*;
 use crate::odf::*;
 use roxmltree::{Document, Node};
@@ -124,21 +125,51 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
     }
     let mut pics = vec![];
     let mut fonts = HashMap::new();
+    let mut section_open = false;
+    let mut toc_open = false;
     let mut start = 0;
     for (i, line) in doc.text.split('\n').enumerate() {
         let p = doc.paras.get(i).ok_or("ODT · paragraph")?;
+        let section = p
+            .section
+            .as_deref()
+            .or_else(|| (i == 0 && doc.initial.columns > 1).then_some(&doc.initial))
+            .filter(|_| p.table.is_none() || doc.table_start(i));
+        if toc_open && (p.role != "tocrow" || section.is_some() || p.table.is_some()) {
+            lists.advance(&mut body, None, i);
+            body += "</text:index-body></text:table-of-content>";
+            toc_open = false;
+        }
+        if let Some(sec) = section {
+            lists.advance(&mut body, None, i);
+            if section_open {
+                body += "</text:section>";
+            }
+            structure::section(sec, i, &mut styles, &mut body);
+            section_open = true;
+        }
+        let title = p.role == "toc" && p.table.is_none() && p.list == 0;
+        if title {
+            lists.advance(&mut body, None, i);
+            structure::toc(i, line, &mut body);
+            toc_open = true;
+        }
         lists.advance(&mut body, Some(p), i);
         let align = ["start", "center", "end", "justify"]
             .get(p.align as usize)
             .unwrap_or(&"start");
-        let br = if p.page {
+        let br = if p.page || (i > 0 && section.is_some_and(|s| !s.continuous)) {
             r#" fo:break-before="page""#
         } else {
             ""
         };
         styles += &format!(
-            r#"<style:style style:name="P{i}" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="{align}" fo:margin-left="{}pt" fo:margin-top="{}pt" fo:margin-bottom="{}pt" fo:text-indent="{}pt"{br}/></style:style>"#,
-            p.indent, p.before, p.after, p.first
+            r#"<style:style style:name="P{i}" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:text-align="{align}" fo:margin-left="{}pt" fo:margin-top="{}pt" fo:margin-bottom="{}pt" fo:text-indent="{}pt"{br}{}</style:style>"#,
+            p.indent,
+            p.before,
+            p.after,
+            p.first,
+            structure::properties(p)
         );
         let table = p.table.is_some();
         if table {
@@ -213,9 +244,18 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                 body += "</table:table>"
             }
         }
+        if title {
+            body += "</text:index-title>";
+        }
         start += line.len() + 1;
     }
     lists.advance(&mut body, None, 0);
+    if toc_open {
+        body += "</text:index-body></text:table-of-content>";
+    }
+    if section_open {
+        body += "</text:section>";
+    }
     for (style, n) in fonts {
         styles +=
             &format!(r#"<style:style style:name="T{n}" style:family="text">{style}</style:style>"#)
@@ -256,6 +296,13 @@ fn apply(styles: &Styles, name: &str, p: &mut Para, depth: usize) -> bool {
     };
     let mut after = apply(styles, attr(*n, "parent-style-name"), p, depth + 1);
     for prop in n.children().filter(Node::is_element) {
+        if let Some(stops) = prop.children().find(|x| x.has_tag_name("tab-stops")) {
+            p.tabs = stops
+                .children()
+                .filter_map(|x| length(attr(x, "position")))
+                .take(128)
+                .collect();
+        }
         let f = &mut p.font;
         for a in prop.attributes() {
             let v = a.value();
@@ -286,6 +333,18 @@ fn apply(styles: &Styles, name: &str, p: &mut Para, depth: usize) -> bool {
                         _ => 0,
                     }
                 }
+                "line-height" => {
+                    if let Some(n) = v
+                        .strip_suffix('%')
+                        .and_then(|x| x.parse::<f64>().ok())
+                        .filter(|n| n.is_finite())
+                    {
+                        p.line = (n / 100.).clamp(0.5, 10.);
+                    }
+                }
+                "keep-with-next" => p.keep_next = v == "always",
+                "keep-together" => p.together = v == "always",
+                "widows" => p.widow = v != "1",
                 "break-after" => after = v == "page",
                 "break-before" => p.page = v == "page",
                 "margin-left" => p.indent = length(v).unwrap_or_default(),
@@ -499,6 +558,7 @@ pub fn open(path: &Path) -> Result<Doc> {
         .and_then(|n| n.children().find(|x| x.has_tag_name("text")))
         .ok_or("ODT · office:text")?;
     let mut reader = changes::Reader::new(root, &mut d)?;
+    let mut structure = structure::Structure::default();
     let mut pending_break = false;
     for n in root
         .descendants()
@@ -565,6 +625,7 @@ pub fn open(path: &Path) -> Result<Doc> {
                 };
             }
             p.level = attr(n, "outline-level").parse::<u8>().unwrap_or(0).min(9);
+            structure.read(n, &mut p, &d, &styles);
             if !d.paras.is_empty() {
                 d.append("\n", &p.font)
             }
