@@ -545,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "helion-docs"
-version = "1.0.0-rc.6"
+version = "1.0.0-rc.27"
 dependencies = [
  "cairo-rs",
  "ego-tree",
