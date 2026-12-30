@@ -6,7 +6,7 @@
 
 **[Pobierz · 1.0.0-rc.6](https://github.com/exo273/helion-docs/releases/tag/v1.0.0-rc.6)** · [Changelog](CHANGELOG.md) · [Issues](https://github.com/exo273/helion-docs/issues) · DOCX · ODT · PDF
 
-<p align="center"><a href="README.md">Español</a> · <a href="README.en.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <strong>Polski</strong> · <a href="README.sv.md">Svenska</a> · <a href="README.cs.md">Čeština</a> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
+<p align="center"><a href="README.es.md">Español</a> · <a href="README.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <strong>Polski</strong> · <a href="README.sv.md">Svenska</a> · <a href="README.cs.md">Čeština</a> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
 
 Twórz raporty ze stylami, tabelami i podziałami stron. Edytuj pliki DOCX i eksportuj je do PDF. Możesz tworzyć i zapisywać pliki offline. Synchronizacja i usługi zewnętrzne wymagają dostępu do sieci.
 
