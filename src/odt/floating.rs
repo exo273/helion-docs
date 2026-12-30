@@ -135,9 +135,13 @@ pub(crate) struct PageImage {
     page: u32,
     rect: [f64; 4],
     png: Arc<[u8]>,
+    relative: [Option<(u16, bool)>; 2],
+    adjustments: [i16; 5],
+    top: bool,
     centered: bool,
 }
 
+const ADJUST: [&str; 5] = ["luminance", "contrast", "red", "green", "blue"];
 pub(super) fn page_images(
     root: Node,
     z: &mut Archive,
@@ -181,6 +185,23 @@ pub(super) fn page_images(
                 page,
                 rect,
                 png: data.into(),
+                top: graphic(styles, frame, "vertical-pos") == "top",
+                relative: ["width", "height"].map(|axis| {
+                    let percent = attr(frame, &format!("rel-{axis}"))
+                        .strip_suffix('%')?
+                        .parse::<u16>()
+                        .ok()?;
+                    let base = graphic(styles, frame, &format!("rel-{axis}-rel"));
+                    ((1..=1000).contains(&percent) && matches!(base, "page" | "paragraph"))
+                        .then_some((percent, base == "page"))
+                }),
+                adjustments: ADJUST.map(|key| {
+                    graphic(styles, frame, key)
+                        .strip_suffix('%')
+                        .and_then(|n| n.parse::<i16>().ok())
+                        .filter(|v| (-100..=100).contains(v))
+                        .unwrap_or_default()
+                }),
                 centered: graphic(styles, frame, "horizontal-pos") == "center",
             });
             break;
@@ -198,18 +219,46 @@ pub(super) fn write_pages<'a>(
     for (i, image) in images.iter().enumerate() {
         let [x, y, w, h] = image.rect;
         let file = format!("Pictures/page{i}.png");
+        let mut size = String::new();
+        let mut props = String::new();
+        if image.relative.iter().any(Option::is_some) {
+            props += r#" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#;
+        }
+        let vertical = if image.top { "top" } else { "from-top" };
+        for (axis, val) in ["width", "height"].into_iter().zip(image.relative) {
+            if let Some((percent, page)) = val {
+                let base = if page { "page" } else { "paragraph" };
+                size += &format!(r#" style:rel-{axis}="{percent}%""#);
+                props += &format!(r#" loext:rel-{axis}-rel="{base}""#);
+            }
+        }
+        for (key, n) in ADJUST.into_iter().zip(image.adjustments) {
+            if n != 0 {
+                props += &format!(r#" draw:{key}="{n}%""#);
+            }
+        }
         let pos = if image.centered {
             "center"
         } else {
             "from-left"
         };
         *styles += &format!(
-            r#"<style:style style:name="PageFrame{i}" style:family="graphic"><style:graphic-properties style:wrap="dynamic" style:horizontal-pos="{pos}" style:horizontal-rel="page" style:vertical-pos="from-top" style:vertical-rel="page"/></style:style>"#
+            r#"<style:style style:name="PageFrame{i}" style:family="graphic"><style:graphic-properties style:wrap="dynamic" style:horizontal-pos="{pos}" style:horizontal-rel="page" style:vertical-pos="{vertical}" style:vertical-rel="page"{props}/></style:style>"#
         );
         *body += &format!(
-            r#"<draw:frame draw:style-name="PageFrame{i}" text:anchor-type="page" text:anchor-page-number="{}" svg:x="{x}pt" svg:y="{y}pt" svg:width="{w}pt" svg:height="{h}pt"><draw:image xlink:href="{file}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
+            r#"<draw:frame draw:style-name="PageFrame{i}"{size} text:anchor-type="page" text:anchor-page-number="{}" svg:x="{x}pt" svg:y="{y}pt" svg:width="{w}pt" svg:height="{h}pt"><draw:image xlink:href="{file}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
             image.page
         );
         pics.push((file, &image.png));
     }
+}
+
+#[test]
+fn relative_page_frame() {
+    let mut doc = Doc::default();
+    doc.page_images.push(PageImage{page:1,rect:[0.,0.,200.,150.],centered:true,top:true,relative:[Some((100,true)),Some((80,false))],adjustments:[25,-10,90,0,0],png:Arc::from(glib::base64_decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))});
+    assert_eq!(
+        exchange(&doc, "relative-frame").page_images,
+        doc.page_images
+    );
 }
