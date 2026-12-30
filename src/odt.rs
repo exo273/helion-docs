@@ -27,7 +27,7 @@ fn document_styles(
         outline.push_str(r#"<text:outline-style style:name="Outline">"#);
         for l in levels {
             outline += &format!(
-                r#"<text:outline-level-style text:level="{}" style:num-format="{}" style:num-prefix="{}" style:num-suffix="{}" text:start-value="{}" text:display-levels="{}"/>"#,
+                r#"<text:outline-level-style text:level="{}" style:num-format="{}" style:num-prefix="{}" style:num-suffix="{}" text:start-value="{}" text:display-levels="{}"><style:list-level-properties text:min-label-width="18pt"/></text:outline-level-style>"#,
                 l.level,
                 l.kind,
                 esc(&l.prefix),
@@ -263,7 +263,19 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             if doc.table_start(i) && p.table.as_ref().is_some_and(|r| r.repeat) {
                 body += "<table:table-header-rows>";
             }
-            body += "<table:table-row>"
+            if let Some(row) = p
+                .table
+                .as_ref()
+                .filter(|r| r.height > 0. && r.height.is_finite())
+            {
+                styles += &format!(
+                    r#"<style:style style:name="Row{i}" style:family="table-row"><style:table-row-properties style:min-row-height="{}pt"/></style:style>"#,
+                    row.height
+                );
+                body += &format!(r#"<table:table-row table:style-name="Row{i}">"#);
+            } else {
+                body += "<table:table-row>"
+            }
         }
         let mut pos = start;
         for (j, cell) in line.split(if table { '\t' } else { '\0' }).enumerate() {
@@ -964,6 +976,15 @@ pub fn open(path: &Path) -> Result<Doc> {
                 p.table = Some(
                     table::GridRow {
                         cells,
+                        height: styles
+                            .get(attr(n, "style-name"))
+                            .and_then(|s| {
+                                s.children()
+                                    .find(|c| c.has_tag_name("table-row-properties"))
+                            })
+                            .and_then(|pr| length(attr(pr, "min-row-height")))
+                            .filter(|h| h.is_finite() && *h > 0. && *h <= 10000.)
+                            .unwrap_or_default(),
                         repeat: n
                             .parent_element()
                             .is_some_and(|v| v.has_tag_name("table-header-rows")),

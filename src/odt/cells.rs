@@ -70,6 +70,7 @@ fn header_and_body_stay_together() {
         let mut row = table::GridRow {
             repeat: i == 0,
             start: i == 0,
+            height: 56.,
             ..Default::default()
         }
         .normalized(1);
@@ -82,6 +83,7 @@ fn header_and_body_stay_together() {
     }
     let copy = exchange(&doc, "header-box");
     assert!(copy.writer_cell_spacing);
+    assert_eq!(copy.paras[0].table.as_ref().unwrap().height,56.);
     assert!(!copy.table_start(1));
     assert!(copy.paras[0].table.as_ref().unwrap().repeat);
     assert_eq!(
