@@ -321,5 +321,8 @@
   "Carta formal": "Lettre formelle",
   "Abre un archivo para configurar sus permisos y su sincronización.": "Ouvrez un fichier pour configurer ses autorisations et sa synchronisation.",
   "ODT conserva texto, formato básico, tablas e imágenes. Revisa listas, secciones, objetos y revisiones. Conserva una copia DOCX.": "ODT conserve la mise en forme de base, les tableaux et les images. Gardez une copie DOCX pour les fonctions avancées.",
-  "Reinicia la aplicación para aplicar el idioma.": "Relancez Helion pour changer de langue."
+  "Reinicia la aplicación para aplicar el idioma.": "Relancez Helion pour changer de langue.",
+  "Icono de la aplicación": "Icône de l’application",
+  "Automático": "Automatique",
+  "Completo": "Complet"
 }

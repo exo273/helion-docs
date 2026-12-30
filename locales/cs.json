@@ -321,5 +321,8 @@
   "Carta formal": "Formální dopis",
   "Abre un archivo para configurar sus permisos y su sincronización.": "Otevřete soubor a nastavte jeho oprávnění a synchronizaci.",
   "ODT conserva texto, formato básico, tablas e imágenes. Revisa listas, secciones, objetos y revisiones. Conserva una copia DOCX.": "ODT zachová základní formátování, tabulky a obrázky. Pro pokročilé funkce uchovejte kopii DOCX.",
-  "Reinicia la aplicación para aplicar el idioma.": "Pro změnu jazyka restartujte Helion."
+  "Reinicia la aplicación para aplicar el idioma.": "Pro změnu jazyka restartujte Helion.",
+  "Icono de la aplicación": "Ikona aplikace",
+  "Automático": "Automaticky",
+  "Completo": "Plná"
 }

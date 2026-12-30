@@ -321,5 +321,8 @@
   "Carta formal": "Официальное письмо",
   "Abre un archivo para configurar sus permisos y su sincronización.": "Откройте файл для настройки разрешений и синхронизации.",
   "ODT conserva texto, formato básico, tablas e imágenes. Revisa listas, secciones, objetos y revisiones. Conserva una copia DOCX.": "ODT сохраняет базовое оформление, таблицы и изображения. Для расширенных функций сохраните копию DOCX.",
-  "Reinicia la aplicación para aplicar el idioma.": "Перезапустите Helion для смены языка."
+  "Reinicia la aplicación para aplicar el idioma.": "Перезапустите Helion для смены языка.",
+  "Icono de la aplicación": "Значок приложения",
+  "Automático": "Автоматически",
+  "Completo": "Полный"
 }
