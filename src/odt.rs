@@ -4,11 +4,30 @@ use roxmltree::{Document, Node};
 use std::collections::HashMap;
 pub const WARNING: &str = "ODT conserva texto, formato básico, tablas e imágenes. Revisa listas, secciones, objetos y revisiones. Conserva una copia DOCX.";
 
-fn paper_styles(p: &Paper) -> String {
+fn paper_styles(section: &Section) -> String {
+    let p = &section.paper;
+    let mut bands = String::new();
+    for (name, value) in [
+        ("header", &section.normal.header),
+        ("footer", &section.normal.footer),
+    ] {
+        let numbered = name == "footer" && section.normal.number;
+        if value.is_empty() && !numbered {
+            continue;
+        }
+        bands += &format!("<style:{name}><text:p>{}", text(value));
+        if numbered {
+            if !value.is_empty() {
+                bands += "<text:tab/>";
+            }
+            bands += r#"<text:page-number text:select-page="current">1</text:page-number>"#;
+        }
+        bands += &format!("</text:p></style:{name}>");
+    }
     let [l, t, r, b] = p.margins;
     let (w, h) = (p.w, p.h);
     format!(
-        r#"<office:document-styles office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles><style:style style:name="Standard" style:family="paragraph" style:master-page-name="Standard"/></office:styles><office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties fo:page-width="{w}pt" fo:page-height="{h}pt" fo:margin-left="{l}pt" fo:margin-right="{r}pt" fo:margin-top="{t}pt" fo:margin-bottom="{b}pt"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Layout"/></office:master-styles></office:document-styles>"#
+        r#"<office:document-styles xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles><style:style style:name="Standard" style:family="paragraph" style:master-page-name="Standard"/></office:styles><office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties fo:page-width="{w}pt" fo:page-height="{h}pt" fo:margin-left="{l}pt" fo:margin-right="{r}pt" fo:margin-top="{t}pt" fo:margin-bottom="{b}pt"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Layout">{bands}</style:master-page></office:master-styles></office:document-styles>"#
     )
 }
 fn font_style(f: &Font) -> String {
@@ -123,7 +142,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
     package(
         "text",
         content("text", &styles, &body),
-        &paper_styles(&doc.initial.paper),
+        &paper_styles(&doc.initial),
         &pics,
     )
 }
@@ -274,10 +293,42 @@ pub fn open(path: &Path) -> Result<Doc> {
             .iter()
             .enumerate()
         {
-            p.margins[j] = length(attr(n, key)).unwrap_or(72.);
+            p.margins[j] = length(attr(n, key))
+                .or_else(|| length(attr(n, "margin")))
+                .unwrap_or(72.);
         }
         if p.valid() {
             d.initial.paper = p
+        }
+    }
+    if let Some(master) = shared.descendants().find(|x| x.has_tag_name("master-page")) {
+        for node in master.children().filter(Node::is_element) {
+            let target = match node.tag_name().name() {
+                "header" => &mut d.initial.normal.header,
+                "footer" => &mut d.initial.normal.footer,
+                _ => continue,
+            };
+            for x in node.descendants() {
+                if x.has_tag_name("page-number") {
+                    d.initial.normal.number = true;
+                } else if x.has_tag_name("s") {
+                    target.push_str(
+                        &" ".repeat(attr(x, "c").parse::<usize>().unwrap_or(1).min(1024)),
+                    );
+                } else if (x.has_tag_name("line-break") || x.has_tag_name("p"))
+                    && !target.is_empty()
+                {
+                    target.push(' ');
+                } else if x.is_text()
+                    && x.ancestors().any(|a| a.has_tag_name("p"))
+                    && !x.ancestors().any(|a| a.has_tag_name("page-number"))
+                {
+                    target.push_str(x.text().unwrap_or(""));
+                }
+                if target.len() > 65536 {
+                    return Err("ODT · header/footer".into());
+                }
+            }
         }
     }
     let styles = shared
@@ -303,54 +354,68 @@ pub fn open(path: &Path) -> Result<Doc> {
         }) {
             continue;
         }
-        let mut p = Para::default();
-        apply(&styles, attr(n, "style-name"), &mut p, 0);
-        p.level = attr(n, "outline-level").parse::<u8>().unwrap_or(0).min(9);
-        if !d.paras.is_empty() {
-            d.append("\n", &p.font)
-        }
-        if n.has_tag_name("table-row") {
-            let mut count = 0;
-            p.table = Some(Default::default());
-            for cell in n.children().filter(|v| v.has_tag_name("table-cell")) {
-                let copies = attr(cell, "number-columns-repeated")
-                    .parse::<usize>()
-                    .unwrap_or(1);
-                if copies > 512 - count {
-                    return Err("ODT · table".into());
-                }
-                for _ in 0..copies {
-                    if count > 0 {
-                        d.append("\t", &p.font)
-                    }
-                    for (j, para) in cell
-                        .children()
-                        .filter(|v| v.has_tag_name("p") || v.has_tag_name("h"))
-                        .enumerate()
-                    {
-                        if j > 0 {
-                            d.append("\u{2029}", &p.font)
-                        }
-                        inline(para, &mut d, &p, &mut z, &styles, 0)?;
-                    }
-                    count += 1;
-                }
-            }
-            p.table = Some(
-                table::GridRow {
-                    start: n
-                        .prev_sibling_element()
-                        .is_none_or(|x| !x.has_tag_name("table-row")),
-                    ..Default::default()
-                }
-                .normalized(count.max(1)),
-            )
+        let repeat = if n.has_tag_name("table-row") {
+            attr(n, "number-rows-repeated")
+                .parse::<usize>()
+                .unwrap_or(1)
         } else {
-            inline(n, &mut d, &p, &mut z, &styles, 0)?
-        }
-        d.paras.push(p);
-        if d.paras.len() > 50000 {
+            1
+        };
+        if repeat == 0 || repeat > 50000 - d.paras.len() {
             return Err("ODT · 50000".into());
+        }
+        for copy in 0..repeat {
+            let mut p = Para::default();
+            apply(&styles, attr(n, "style-name"), &mut p, 0);
+            p.level = attr(n, "outline-level").parse::<u8>().unwrap_or(0).min(9);
+            if !d.paras.is_empty() {
+                d.append("\n", &p.font)
+            }
+            if n.has_tag_name("table-row") {
+                let mut count = 0;
+                p.table = Some(Default::default());
+                for cell in n.children().filter(|v| {
+                    v.has_tag_name("table-cell") || v.has_tag_name("covered-table-cell")
+                }) {
+                    let copies = attr(cell, "number-columns-repeated")
+                        .parse::<usize>()
+                        .unwrap_or(1);
+                    if copies == 0 || copies > 512 - count {
+                        return Err("ODT · table".into());
+                    }
+                    for _ in 0..copies {
+                        if count > 0 {
+                            d.append("\t", &p.font)
+                        }
+                        for (j, para) in cell
+                            .children()
+                            .filter(|v| v.has_tag_name("p") || v.has_tag_name("h"))
+                            .enumerate()
+                        {
+                            if j > 0 {
+                                d.append("\u{2029}", &p.font)
+                            }
+                            inline(para, &mut d, &p, &mut z, &styles, 0)?;
+                        }
+                        count += 1;
+                    }
+                }
+                p.table = Some(
+                    table::GridRow {
+                        start: copy == 0
+                            && n.prev_sibling_element()
+                                .is_none_or(|x| !x.has_tag_name("table-row")),
+                        ..Default::default()
+                    }
+                    .normalized(count.max(1)),
+                )
+            } else {
+                inline(n, &mut d, &p, &mut z, &styles, 0)?
+            }
+            d.paras.push(p);
+        }
+        if d.text.len() > 4_000_000 {
+            return Err("ODT · 4 MB".into());
         }
     }
     if d.paras.is_empty() {
@@ -368,6 +433,9 @@ fn format_exchange() {
         f.bold = true;
         f.link = Some("https://gethelion.app/?a=1&b=2".into());
     });
+    doc.initial.normal.header = "A & B".into();
+    doc.initial.normal.footer = "Helion".into();
+    doc.initial.normal.number = true;
     doc.paras[1].page = true;
     let bytes = encode(&doc).unwrap();
     let path = std::env::temp_dir().join(format!("{}.odt", glib::uuid_string_random()));
@@ -378,6 +446,7 @@ fn format_exchange() {
     assert!(imported.spans[0].style.bold);
     assert_eq!(imported.spans[0].style.link, doc.spans[0].style.link);
     assert!(imported.paras[1].page);
+    assert_eq!(imported.initial.normal, doc.initial.normal);
     if let Some(dir) = std::env::var_os("HELION_INTEROP") {
         let dir = std::path::PathBuf::from(dir);
         std::fs::write(dir.join("test.odt"), bytes).unwrap();
@@ -390,4 +459,34 @@ fn format_exchange() {
             }
         }
     }
+}
+
+#[test]
+fn repeated_rows_and_covered_cells() {
+    let xml = r#"<table:table table:name="Data"><table:table-row table:number-rows-repeated="2"><table:table-cell table:number-columns-spanned="2"><text:p>A</text:p></table:table-cell><table:covered-table-cell/><table:table-cell><text:p>B</text:p></table:table-cell></table:table-row></table:table>"#;
+    let path = std::env::temp_dir().join(format!("{}.odt", glib::uuid_string_random()));
+    for count in [2, 50001] {
+        let bytes = package(
+            "text",
+            content(
+                "text",
+                "",
+                &xml.replace("repeated=\"2", &format!("repeated=\"{count}")),
+            ),
+            &paper_styles(&Section::default()),
+            &[],
+        )
+        .unwrap();
+        fs::write(&path, bytes).unwrap();
+        let doc = open(&path);
+        if count == 2 {
+            let doc = doc.unwrap();
+            assert_eq!(doc.text, "A\t\tB\nA\t\tB");
+            assert!(doc.table_start(0));
+            assert!(!doc.table_start(1));
+        } else {
+            assert!(doc.is_err());
+        }
+    }
+    fs::remove_file(path).unwrap();
 }
