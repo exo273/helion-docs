@@ -207,6 +207,7 @@ pub struct Span {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Doc {
+    pub(crate) odt_footer: Option<crate::odt::footer::Footer>,
     pub(crate) odt_backgrounds: Vec<crate::odt::masters::Background>,
     pub(crate) page_images: Vec<crate::odt::floating::PageImage>,
     pub writer_kerning: Option<bool>,
@@ -228,6 +229,7 @@ pub struct Doc {
 impl Default for Doc {
     fn default() -> Self {
         Self {
+            odt_footer: None,
             odt_backgrounds: Vec::new(),
             page_images: Vec::new(),
             writer_kerning: None,

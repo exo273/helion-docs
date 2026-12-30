@@ -2,6 +2,7 @@ mod cells;
 mod changes;
 mod fields;
 pub(crate) mod floating;
+pub(crate) mod footer;
 pub(crate) mod geometry;
 pub(crate) mod labels;
 pub(crate) mod masters;
@@ -60,11 +61,22 @@ fn document_styles<'a>(
     let region = esc(region);
     let p = &section.paper;
     let mut bands = String::new();
+    let footer = doc.odt_footer.as_ref().filter(|f| {
+        f.text == section.normal.footer && !section.normal.number && doc.odt_backgrounds.is_empty()
+    });
+    let footer_styles = footer.map_or("", |f| f.styles.as_str());
+    let footer_layout = footer.map_or("", |f| f.layout.as_str());
     for (name, value) in [
         ("header", &section.normal.header),
         ("footer", &section.normal.footer),
     ] {
         let numbered = name == "footer" && section.normal.number;
+        if name == "footer"
+            && let Some(f) = footer
+        {
+            bands += &format!("<style:footer>{}</style:footer>", f.body);
+            continue;
+        }
         if value.is_empty() && !numbered {
             continue;
         }
@@ -81,7 +93,7 @@ fn document_styles<'a>(
     let (w, h) = (p.w, p.h);
     let layout_xml = if doc.odt_backgrounds.is_empty() {
         format!(
-            r#"<style:page-layout style:name="Layout"><style:page-layout-properties fo:page-width="{w}pt" fo:page-height="{h}pt" fo:margin-left="{l}pt" fo:margin-right="{r}pt" fo:margin-top="{t}pt" fo:margin-bottom="{b}pt"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Layout">{bands}</style:master-page>"#
+            r#"<style:page-layout style:name="Layout"><style:page-layout-properties fo:page-width="{w}pt" fo:page-height="{h}pt" fo:margin-left="{l}pt" fo:margin-right="{r}pt" fo:margin-top="{t}pt" fo:margin-bottom="{b}pt"/>{footer_layout}</style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Layout">{bands}</style:master-page>"#
         )
     } else {
         let page = format!(
@@ -92,7 +104,7 @@ fn document_styles<'a>(
         format!(r#"{layouts}</office:automatic-styles><office:master-styles>{masters}"#)
     };
     format!(
-        r#"<office:document-styles xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles><style:default-style style:family="paragraph">{tabs}<style:text-properties{kern} fo:language="{lang}" fo:country="{region}"/></style:default-style><style:style style:name="Standard" style:family="paragraph"/>{outline}</office:styles><office:automatic-styles>{layout_xml}</office:master-styles></office:document-styles>"#
+        r#"<office:document-styles xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles><style:default-style style:family="paragraph">{tabs}<style:text-properties{kern} fo:language="{lang}" fo:country="{region}"/></style:default-style><style:style style:name="Standard" style:family="paragraph"/>{outline}</office:styles><office:automatic-styles>{footer_styles}{layout_xml}</office:master-styles></office:document-styles>"#
     )
 }
 fn font_style(f: &Font) -> String {
@@ -801,6 +813,9 @@ pub fn open(path: &Path) -> Result<Doc> {
                 if target.len() > 65536 {
                     return Err("ODT · header/footer".into());
                 }
+            }
+            if node.has_tag_name("footer") {
+                d.odt_footer = footer::read(&shared, master, node, target);
             }
         }
     }
