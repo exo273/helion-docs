@@ -211,8 +211,16 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
         let table = p.table.is_some();
         if table {
             if doc.table_start(i) {
+                let table_style = if !br.is_empty() {
+                    styles += &format!(
+                        r#"<style:style style:name="TableBreak{i}" style:family="table"><style:table-properties fo:break-before="page"/></style:style>"#
+                    );
+                    format!(r#" table:style-name="TableBreak{i}""#)
+                } else {
+                    String::new()
+                };
                 body += &format!(
-                    r#"<table:table table:name="Table{i}"><table:table-column table:number-columns-repeated="{}"/>"#,
+                    r#"<table:table table:name="Table{i}"{table_style}><table:table-column table:number-columns-repeated="{}"/>"#,
                     line.split('\t').count()
                 )
             }
@@ -782,7 +790,16 @@ pub fn open(path: &Path) -> Result<Doc> {
             let direct_master = styles
                 .get(attr(n, "style-name"))
                 .is_some_and(|style| !attr(*style, "master-page-name").is_empty());
-            p.page |= pending_break || (copy == 0 && !d.paras.is_empty() && direct_master);
+            let table_master = n.has_tag_name("table-row")
+                && n.prev_sibling_element().is_none_or(|v| {
+                    v.has_tag_name("table-column") || v.has_tag_name("table-columns")
+                })
+                && n.parent_element()
+                    .filter(|t| t.has_tag_name("table"))
+                    .and_then(|t| styles.get(attr(t, "style-name")))
+                    .is_some_and(|s| !attr(*s, "master-page-name").is_empty());
+            p.page |= pending_break
+                || (copy == 0 && !d.paras.is_empty() && (direct_master || table_master));
             pending_break = after;
             if let Some(item) = n.parent_element().filter(|x| x.has_tag_name("list-item"))
                 && n.prev_sibling_element().is_none()
