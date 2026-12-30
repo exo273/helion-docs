@@ -15,17 +15,14 @@ fn who(x: Node) -> By {
         date: value("date"),
     }
 }
-fn meta(by: &By) -> String {
-    let date = if glib::DateTime::from_iso8601(&by.date, Some(&glib::TimeZone::utc())).is_ok() {
-        &by.date
-    } else {
-        "1970-01-01T00:00:00Z"
-    };
-    format!(
-        "<dc:creator>{}</dc:creator><dc:date>{}</dc:date>",
-        esc(&by.author),
-        esc(date)
-    )
+fn meta(by: &By, required: bool) -> Result<String> {
+    let mut xml = format!("<dc:creator>{}</dc:creator>", esc(&by.author));
+    if glib::DateTime::from_iso8601(&by.date, Some(&glib::TimeZone::utc())).is_ok() {
+        xml += &format!("<dc:date>{}</dc:date>", esc(&by.date));
+    } else if required {
+        return Err("ODT · invalid revision date".into());
+    }
+    Ok(xml)
 }
 
 #[derive(Default)]
@@ -105,7 +102,7 @@ impl Reader {
 #[derive(Default)]
 pub(super) struct Marks(BTreeMap<usize, String>);
 impl Marks {
-    pub fn new(d: &Doc, body: &mut String) -> Self {
+    pub fn new(d: &Doc, body: &mut String) -> Result<Self> {
         let mut m = Self::default();
         let mut add = |pos, xml: String| m.0.entry(pos).or_default().push_str(&xml);
         if d.review.track || !d.review.changes.is_empty() {
@@ -139,7 +136,7 @@ impl Marks {
                 };
                 *body += &format!(
                     r#"<text:changed-region xml:id="ct{i}" text:id="ct{i}"><text:{kind}><office:change-info>{}</office:change-info>{old}</text:{kind}></text:changed-region>"#,
-                    meta(&c.by)
+                    meta(&c.by, true)?
                 );
             }
             *body += "</text:tracked-changes>";
@@ -155,7 +152,7 @@ impl Marks {
                     t.range.start,
                     format!(
                         r#"<office:annotation office:name="a{i}_{j}">{}{value}</office:annotation>"#,
-                        meta(&p.by)
+                        meta(&p.by, false)?
                     ),
                 );
                 if !t.range.is_empty() {
@@ -166,7 +163,7 @@ impl Marks {
                 }
             }
         }
-        m
+        Ok(m)
     }
     pub fn emit(&mut self, out: &mut String, end: usize) {
         while self.0.first_key_value().is_some_and(|(&k, _)| k <= end) {

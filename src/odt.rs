@@ -102,7 +102,7 @@ impl Lists {
 pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
     let mut styles = String::new();
     let mut body = String::new();
-    let mut marks = changes::Marks::new(doc, &mut body);
+    let mut marks = changes::Marks::new(doc, &mut body)?;
     let mut lists = Lists::default();
     for kind in [1, 2] {
         if !doc.paras.iter().any(|p| p.list == kind) {
@@ -582,9 +582,15 @@ pub fn open(path: &Path) -> Result<Doc> {
         if repeat == 0 || repeat > 50000 - d.paras.len() {
             return Err("ODT · 50000".into());
         }
-        // Repeated images would otherwise duplicate their decoded data for every row.
-        if repeat > 1 && n.descendants().any(|x| x.has_tag_name("image")) {
-            return Err("ODT · repeated images".into());
+        // These objects carry payloads outside the visible text budget.
+        let embedded = |x: Node| {
+            matches!(
+                x.tag_name().name(),
+                "image" | "annotation" | "note" | "bookmark-ref" | "reference-ref"
+            )
+        };
+        if repeat > 1 && n.descendants().any(embedded) {
+            return Err("ODT · repeated objects".into());
         }
         for copy in 0..repeat {
             let mut p = Para::default();
@@ -638,8 +644,8 @@ pub fn open(path: &Path) -> Result<Doc> {
                     let copies = attr(cell, "number-columns-repeated")
                         .parse::<usize>()
                         .unwrap_or(1);
-                    if copies > 1 && cell.descendants().any(|x| x.has_tag_name("image")) {
-                        return Err("ODT · repeated images".into());
+                    if copies > 1 && cell.descendants().any(embedded) {
+                        return Err("ODT · repeated objects".into());
                     }
                     if copies == 0 || copies > 512 - count {
                         return Err("ODT · table".into());
@@ -913,4 +919,32 @@ fn writer_roundtrip() {
     state.refresh_fields();
     assert!(state.doc.text.starts_with("Índice\nResultados\t"));
     assert_eq!(state.doc.paras.len(), 5);
+}
+
+#[test]
+fn point_annotation() {
+    let body = r#"<text:p>AUDIT<text:bookmark text:name="sample"/><text:note text:note-class="footnote" text:id="ftn1"><text:note-citation>1</text:note-citation><text:note-body><text:p>Footnote</text:p></text:note-body></text:note><office:annotation><text:p>Comment</text:p></office:annotation></text:p>"#;
+    let path = std::env::temp_dir().join(format!("{}.odt", glib::uuid_string_random()));
+    let data = package(
+        "text",
+        content("text", "", body),
+        &paper_styles(&Section::default(), "en-US"),
+        &[],
+    )
+    .unwrap();
+    fs::write(&path, data).unwrap();
+    for _ in 0..2 {
+        let d = open(&path).unwrap();
+        assert_eq!(d.text, "AUDIT[1]");
+        assert_eq!(d.paras[0].bookmark, "sample");
+        assert_eq!(d.review.comments[0].range, 8..8);
+        let post = &d.review.comments[0].posts[0];
+        assert_eq!(post.text, "Comment");
+        assert!(post.by.date.is_empty());
+        assert!(
+            matches!(d.font(6).field,Some(crate::refs::Field::Note(false,t,_)) if t=="Footnote")
+        );
+        fs::write(&path, encode(&d).unwrap()).unwrap();
+    }
+    fs::remove_file(path).unwrap();
 }
