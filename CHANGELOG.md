@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC25
+
+Recalculate bottom anchored shapes after paper and margin edits. Export standard page coordinates and remember the offset through the generated style name. Renaming that style in another editor can break the link.
+
 ### Helion Suite RC24
 
 Import paragraph-anchored rectangles and ellipses and resolve page-relative vertical offsets at import. Both page boundary samples now match the Writer reference. Identical pages increased to 40 of 59.
