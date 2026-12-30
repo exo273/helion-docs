@@ -5,8 +5,42 @@ pub(crate) struct Shape {
     kind: &'static str,
     rect: [f64; 4],
     fill: String,
-    behind: bool,
-    z: u32,
+    pub(crate) behind: bool,
+    pub(crate) z: u32,
+}
+impl Shape {
+    pub(crate) fn draw(&self, c: &gtk::cairo::Context, left: f64, top: f64) {
+        let [x, y, w, h] = self.rect;
+        if w <= 0. || h <= 0. {
+            return;
+        }
+        let _ = c.save();
+        c.translate(left + x, top + y);
+        c.new_path();
+        match self.kind {
+            "ellipse" => {
+                let _ = c.save();
+                c.scale(w * 0.5, h * 0.5);
+                c.arc(1., 1., 1., 0., std::f64::consts::TAU);
+                let _ = c.restore();
+            }
+            "isosceles-triangle" => {
+                c.move_to(w * 0.5, 0.);
+                c.line_to(w, h);
+                c.line_to(0., h);
+                c.close_path();
+            }
+            _ => c.rectangle(0., 0., w, h),
+        }
+        let rgb = u32::from_str_radix(self.fill.trim_start_matches('#'), 16).unwrap_or_default();
+        let channel = |shift: u32| ((rgb >> shift) & 255) as f64 / 255.;
+        c.set_source_rgb(channel(16), channel(8), channel(0));
+        let _ = c.fill_preserve();
+        c.set_source_rgb(52. / 255., 101. / 255., 164. / 255.);
+        c.set_line_width(0.5);
+        let _ = c.stroke();
+        let _ = c.restore();
+    }
 }
 fn path(kind: &str) -> Option<(&'static str, &'static str)> {
     Some(match kind {

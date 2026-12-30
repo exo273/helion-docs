@@ -193,6 +193,7 @@ struct Page {
     index: usize,
     lines: Vec<usize>,
     art: Vec<Art>,
+    shapes: Vec<(crate::odt::geometry::Shape, f64, f64)>,
 }
 #[derive(Clone, Copy)]
 struct Checkpoint {
@@ -1035,6 +1036,24 @@ impl Book {
             bottom_used = bottom_used.max(y);
             offset += text.len() + 1;
         }
+        // Rebuild anchors against the final pagination, including reused pages.
+        for page in &mut b.pages {
+            page.shapes.clear();
+        }
+        for (para, cp) in d.paras.iter().zip(&b.checkpoints) {
+            if para.odt_shapes.is_empty() {
+                continue;
+            }
+            if let Some(line) = b.lines.get(cp.line) {
+                let page = &mut b.pages[line.page];
+                for shape in &para.odt_shapes {
+                    page.shapes.push((shape.clone(), line.x, line.y));
+                }
+            }
+        }
+        for page in &mut b.pages {
+            page.shapes.sort_by_key(|(shape, _, _)| shape.z);
+        }
         if d.images.is_empty() {
             return b;
         }
@@ -1090,6 +1109,14 @@ impl Book {
         if band.number {
             label(c, &self.pages[n].number.to_string(), left, fy, w, 9., true)
         }
+        let draw_shapes = |behind| {
+            for (shape, x, y) in &self.pages[n].shapes {
+                if shape.behind == behind {
+                    shape.draw(c, *x, *y);
+                }
+            }
+        };
+        draw_shapes(true);
         for art in &self.pages[n].art {
             match art {
                 Art::Repeat(ids, dx, dy) => {
@@ -1133,6 +1160,7 @@ impl Book {
             c.move_to(l.x, l.y + l.baseline);
             pc::show_layout_line(c, &l.line);
         }
+        draw_shapes(false);
         let _ = c.restore();
         if !sel.is_empty() || cursor.is_some() {
             self.overlay(c, n, sel, cursor);
