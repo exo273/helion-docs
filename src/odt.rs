@@ -596,7 +596,7 @@ fn inline(
             }
             "tab" => d.append(if p.table.is_some() { "\x0b" } else { "\t" }, f),
             "line-break" => d.append("\u{2028}", f),
-            "custom-shape" if geometry::read(x, styles).is_some() => (),
+            "custom-shape" if geometry::read(x, styles, &d.initial.paper, "").is_some() => (),
             "frame" => {
                 if let Some(pic) = x.children().find(|c| c.has_tag_name("image")) {
                     let path = attr(pic, "href").trim_start_matches("./");
@@ -896,6 +896,11 @@ pub fn open(path: &Path) -> Result<Doc> {
     d.page_images = floating::page_images(root, &mut z, &styles, &mut floating_budget)?;
     let mut reader = changes::Reader::new(root, &mut d)?;
     let mut structure = structure::Structure::default();
+    let default_fill = shared
+        .descendants()
+        .find(|n| n.has_tag_name("default-style") && attr(*n, "family") == "graphic")
+        .and_then(|n| n.children().find(|p| p.has_tag_name("graphic-properties")))
+        .map_or("", |p| attr(p, "fill-color"));
     let mut pending_break = false;
     for n in root
         .descendants()
@@ -912,7 +917,14 @@ pub fn open(path: &Path) -> Result<Doc> {
             }
             matches!(
                 a.tag_name().name(),
-                "table-row" | "annotation" | "note" | "tracked-changes" | "frame" | "custom-shape"
+                "table-row"
+                    | "annotation"
+                    | "note"
+                    | "tracked-changes"
+                    | "frame"
+                    | "custom-shape"
+                    | "rect"
+                    | "ellipse"
             )
         }) {
             continue;
@@ -1098,8 +1110,8 @@ pub fn open(path: &Path) -> Result<Doc> {
             } else {
                 p.odt_shapes = n
                     .children()
-                    .filter(|v| v.has_tag_name("custom-shape"))
-                    .filter_map(|v| geometry::read(v, &styles))
+                    .filter(|v| matches!(v.tag_name().name(), "custom-shape" | "rect" | "ellipse"))
+                    .filter_map(|v| geometry::read(v, &styles, &d.initial.paper, default_fill))
                     .collect();
                 p.floating = floating::read(n, &mut z, &styles, &mut floating_budget)?;
                 inline(n, &mut d, &p, &mut z, &styles, &mut reader, 0)?
