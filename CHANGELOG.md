@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Helion Suite RC16
+
+The editor and print renderer draw imported paragraph-anchored ODT rectangles, ellipses and triangles in layer order. Added an opt-in GTK viewport capture test.
+
 ### Helion Suite RC15
 
 ODT exchange now preserves paragraph-anchored rectangles, ellipses and standard isosceles triangles, list label alignment, bullet fonts and direct indents. Writer default tab spacing and kerning survive export. Page sizes skip empty layout defaults. Shape support is limited to simple fills and untransformed geometry.
