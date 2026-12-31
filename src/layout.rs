@@ -60,7 +60,27 @@ fn typeset(
     l.set_justify(para.align == 3);
     l.set_font_description(Some(&desc(&para.font)));
     let attrs = p::AttrList::new();
+    let mut spaces = std::collections::BTreeMap::<usize, f64>::new();
     for (range, f) in d.runs(r.clone()) {
+        // Give existing inter-word spaces room for the adjacent border. Keeping
+        // this in Pango preserves byte indices and line-breaking opportunities.
+        if f.odt_edges.visible() {
+            let [left, right, ..] = f.odt_edges.insets(f.size * para.line);
+            if left > 0.
+                && range.start > r.start
+                && d.text.as_bytes()[range.start - 1] == b' '
+                && d.font(range.start).odt_edges != f.odt_edges
+            {
+                *spaces.entry(range.start - r.start - 1).or_default() += left;
+            }
+            if right > 0.
+                && range.end < r.end
+                && d.text.as_bytes()[range.end] == b' '
+                && d.font(range.end + 1).odt_edges != f.odt_edges
+            {
+                *spaces.entry(range.end - r.start).or_default() += right;
+            }
+        }
         let add = |mut a: p::Attribute| {
             a.set_start_index((range.start - r.start) as u32);
             a.set_end_index((range.end - r.start) as u32);
@@ -102,6 +122,12 @@ fn typeset(
         if f.strike {
             add(p::AttrInt::new_strikethrough(true).into())
         }
+    }
+    for (i, w) in spaces {
+        let mut a: p::Attribute = p::AttrInt::new_letter_spacing((w * S).round() as i32).into();
+        a.set_start_index(i as u32);
+        a.set_end_index(i as u32 + 1);
+        attrs.insert(a);
     }
     for (&at, im) in d.images.range(r.clone()) {
         let k = if d.object_flow(at) != Flow::Inline {
