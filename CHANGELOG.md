@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.49
+
+Writer recalculated all six previously failing conditional formulas with absolute and mixed references. Hybrid ODT uses standard text frames, rotated spans and simplified character borders. Keep your original for advanced formatting.
+
 ## 1.0.0-rc.48
 
 Docs evaluates nested numeric formulas, lazy IF branches, logical tests, rounding and mixed or absolute local addresses. Compatible scalar sums export as additions. Writer 26.8 still reports expression errors for the six combined IF and absolute-reference cases. Strict ODF · Image only exports a separate static copy using the native renderer. Keep the editable source for text, formulas and accessibility. Available from the File menu.
