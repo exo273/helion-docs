@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.41
+
+Native vertical columns now work in text paragraphs, table cells and standalone text frames, including pointer hits and PDF output. Character padding, strokes and shadows affect wrapping and pagination. Redundant character edge resets are omitted. Mixed inline rotation, floating frames and embedded pictures still have limitations.
+
 ## 1.0.0-rc.40
 
 ODT now preserves inherited vertical writing modes and text rotation on save. The editor and PDF renderer draw character borders and shadows. Full native vertical layout and reflow for border padding remain pending.
