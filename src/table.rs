@@ -20,6 +20,7 @@ impl Default for GridCell {
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct GridRow {
+    pub odt_left: Option<f64>,
     pub cells: Vec<GridCell>,
     pub widths: Vec<f64>,
     pub height: f64,
@@ -396,6 +397,7 @@ impl State {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CellBox {
+    pub indent: Option<f64>,
     pub writing_mode: Option<&'static str>,
     pub padding: Option<f64>,
     pub side_padding: [Option<f64>; 4],

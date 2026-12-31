@@ -348,25 +348,34 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
         let table = p.table.is_some();
         if table {
             if doc.table_start(i) {
-                let table_style = if !br.is_empty() {
-                    styles += &format!(
-                        r#"<style:style style:name="TableBreak{i}" style:family="table"><style:table-properties fo:break-before="page"/></style:style>"#
-                    );
-                    format!(r#" table:style-name="TableBreak{i}""#)
+                let row = p
+                    .table
+                    .as_ref()
+                    .unwrap()
+                    .normalized(line.split('\t').count());
+                if let Some(xml) = cells::table_open(&row, i, br, &mut styles) {
+                    body += &xml;
                 } else {
-                    String::new()
-                };
-                body += &format!(
-                    r#"<table:table table:name="Table{i}"{table_style}><table:table-column table:number-columns-repeated="{}"/>"#,
-                    p.table
-                        .as_ref()
-                        .unwrap()
-                        .normalized(line.split('\t').count())
-                        .cells
-                        .iter()
-                        .map(|c| c.span)
-                        .sum::<usize>()
-                )
+                    let table_style = if !br.is_empty() {
+                        styles += &format!(
+                            r#"<style:style style:name="TableBreak{i}" style:family="table"><style:table-properties fo:break-before="page"/></style:style>"#
+                        );
+                        format!(r#" table:style-name="TableBreak{i}""#)
+                    } else {
+                        String::new()
+                    };
+                    body += &format!(
+                        r#"<table:table table:name="Table{i}"{table_style}><table:table-column table:number-columns-repeated="{}"/>"#,
+                        p.table
+                            .as_ref()
+                            .unwrap()
+                            .normalized(line.split('\t').count())
+                            .cells
+                            .iter()
+                            .map(|c| c.span)
+                            .sum::<usize>()
+                    )
+                }
             }
             if doc.table_start(i) && p.table.as_ref().is_some_and(|r| r.repeat) {
                 body += "<table:table-header-rows>";
@@ -413,7 +422,21 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             } else {
                 String::new()
             };
-            body += &format!("<text:{tag} text:style-name=\"P{i}\"{level}>");
+            let mut key = format!("P{i}");
+            if let Some(indent) = p
+                .table
+                .as_ref()
+                .and_then(|r| r.cells.get(j))
+                .and_then(|c| c.odt_box.as_ref())
+                .and_then(|b| b.indent)
+            {
+                let parent = key;
+                key = format!("CP{i}_{j}");
+                styles += &format!(
+                    r#"<style:style style:name="{key}" style:family="paragraph" style:parent-style-name="{parent}"><style:paragraph-properties fo:margin-left="{indent}pt"/></style:style>"#
+                );
+            }
+            body += &format!("<text:{tag} text:style-name=\"{key}\"{level}>");
             if j == 0 {
                 for (k, frame) in p.odt_decorations.iter().enumerate() {
                     frame.open(&format!("{i}_{k}"), &mut body, &mut styles);
@@ -1175,13 +1198,24 @@ pub fn open(path: &Path) -> Result<Doc> {
                             }
                             let mut cell_para = base.clone();
                             apply(&styles, attr(para, "style-name"), &mut cell_para, 0);
+                            if j == 0
+                                && (cell_para.indent - p.indent).abs() > 0.001
+                                && let Some(b) = cells.last_mut().and_then(|c| c.odt_box.as_mut())
+                            {
+                                b.indent = Some(cell_para.indent);
+                            }
                             inline(para, &mut d, &cell_para, &mut z, &styles, &mut reader, 0)?;
                         }
                         count += 1;
                     }
                 }
+                let (odt_left, widths) = cells::columns(n, &styles, physical)
+                    .map(|(l, w)| (Some(l), w))
+                    .unwrap_or_default();
                 p.table = Some(
                     table::GridRow {
+                        odt_left,
+                        widths,
                         cells,
                         height: styles
                             .get(attr(n, "style-name"))

@@ -70,6 +70,7 @@ pub(super) fn read(cell: Node, styles: &Styles) -> Option<CellBox> {
         || padding.is_some()
         || borders.iter().any(Option::is_some))
     .then_some(CellBox {
+        indent: None,
         padding,
         side_padding,
         double_widths,
@@ -133,6 +134,7 @@ fn header_and_body_stay_together() {
         }
         .normalized(1);
         row.cells[0].odt_box = Some(CellBox {
+            indent: None,
             padding: Some(3.),
             writing_mode: Some("bt-lr"),
             borders: [Some((1., 0x123456, "double")); 4],
@@ -150,4 +152,92 @@ fn header_and_body_stay_together() {
         copy.paras[1].table.as_ref().unwrap().cells,
         doc.paras[1].table.as_ref().unwrap().cells
     );
+}
+
+// Explicit Writer column sizes include the part of a table extending
+// into the page margin. Keep them only if all physical columns are known.
+pub(super) fn columns(row: Node, styles: &Styles, count: usize) -> Option<(f64, Vec<f64>)> {
+    let table = row.ancestors().find(|x| x.has_tag_name("table"))?;
+    let props = styles
+        .get(attr(table, "style-name"))?
+        .children()
+        .find(|x| x.has_tag_name("table-properties"))?;
+    if attr(props, "align") != "left" {
+        return None;
+    }
+    let width = length(attr(props, "width"))?;
+    let left = length(attr(props, "margin-left")).unwrap_or_default();
+    let mut widths = Vec::new();
+    for col in table.children().filter(|x| x.has_tag_name("table-column")) {
+        let repeats = attr(col, "number-columns-repeated")
+            .parse::<usize>()
+            .unwrap_or(1);
+        if repeats == 0 || repeats > count - widths.len() {
+            return None;
+        }
+        let p = styles
+            .get(attr(col, "style-name"))?
+            .children()
+            .find(|x| x.has_tag_name("table-column-properties"))?;
+        let w = length(attr(p, "column-width")).filter(|v| *v > 0.)?;
+        widths.extend(std::iter::repeat_n(w, repeats));
+    }
+    (widths.len() == count && (widths.iter().sum::<f64>() - width).abs() < 0.2)
+        .then_some((left, widths))
+}
+pub(super) fn table_open(
+    row: &table::GridRow,
+    i: usize,
+    br: &str,
+    styles: &mut String,
+) -> Option<String> {
+    let left = row.odt_left?;
+    let width = row.widths.iter().sum::<f64>();
+    if !width.is_finite() || width <= 0. || row.widths.iter().any(|w| *w <= 0.) {
+        return None;
+    }
+    *styles += &format!(
+        r#"<style:style style:name="Grid{i}" style:family="table"><style:table-properties style:width="{width}pt" fo:margin-left="{left}pt" table:align="left"{br}/></style:style>"#
+    );
+    let mut xml = format!(r#"<table:table table:name="Table{i}" table:style-name="Grid{i}">"#);
+    for (j, w) in row.widths.iter().enumerate() {
+        *styles += &format!(
+            r#"<style:style style:name="Col{i}_{j}" style:family="table-column"><style:table-column-properties style:column-width="{w}pt"/></style:style>"#
+        );
+        xml += &format!(r#"<table:table-column table:style-name="Col{i}_{j}"/>"#);
+    }
+    Some(xml)
+}
+
+#[test]
+fn vertical_columns_keep_independent_indents() {
+    let mut d = Doc::default();
+    d.replace(0..0, "AAA\tBBB\tCCC", &Font::default());
+    let mut row = table::GridRow {
+        odt_left: Some(-5.),
+        widths: vec![100., 120., 140.],
+        height: 58.,
+        ..Default::default()
+    }
+    .normalized(3);
+    for (i, mode) in [Some("bt-lr"), None, Some("tb-rl")].into_iter().enumerate() {
+        row.cells[i].odt_box = Some(CellBox {
+            writing_mode: mode,
+            indent: (i == 1).then_some(0.),
+            padding: Some(3.),
+            borders: [None; 4],
+            side_padding: [None; 4],
+            double_widths: [None; 4],
+        });
+    }
+    d.paras[0].indent = 5.;
+    d.paras[0].table = Some(row.clone());
+    let copy = exchange(
+        &exchange(&d, "mixed-vertical.odt"),
+        "mixed-vertical-twice.odt",
+    );
+    let saved = copy.paras[0].table.as_ref().unwrap();
+    assert_eq!(saved.widths, row.widths);
+    assert_eq!(saved.odt_left, row.odt_left);
+    assert_eq!(saved.cells, row.cells);
 }

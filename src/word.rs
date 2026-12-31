@@ -1241,6 +1241,7 @@ fn decode(file: impl Read + std::io::Seek) -> Result<Doc> {
                 look
             });
             p.table = Some(crate::table::GridRow {
+                odt_left: None,
                 cells,
                 widths,
                 height: num(val(tr, "trHeight"), 0.).max(0.),
