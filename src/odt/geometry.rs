@@ -136,6 +136,23 @@ impl Shape {
             z: 0,
         }
     }
+    // Only freeze positions where the whole group shares page coordinates.
+    pub(super) fn resolve_group(shapes: &mut [Shape], paper: &Paper) {
+        if shapes.len() >= 2
+            && shapes.iter().all(|s| {
+                s.page_x
+                    && !s.content_left
+                    && s.rect[0] >= 0.
+                    && s.rect[1] >= 0.
+                    && s.rect[0] + s.rect[2] <= paper.w
+                    && s.margins
+                        .iter()
+                        .all(|m| m.is_empty() || length(m) == Some(0.))
+            })
+        {
+            Self::separate(shapes, paper);
+        }
+    }
     // Only resolve collisions for the simple page-anchored case. Other
     // anchors depend on text layout and still require Writer's extension.
     pub(super) fn separate(shapes: &mut [Shape], paper: &Paper) {
@@ -158,9 +175,16 @@ impl Shape {
             if s.content_left {
                 x = paper.margins[0];
             }
-            for &(left, top, right, bottom) in &placed {
-                if x < right && x + w > left && y < bottom && y + h > top {
-                    y = bottom;
+            // A downward move can intersect a shape earlier in document order.
+            loop {
+                let before = y;
+                for &(left, top, right, bottom) in &placed {
+                    if x < right && x + w > left && y < bottom && y + h > top {
+                        y = bottom;
+                    }
+                }
+                if before == y {
+                    break;
                 }
             }
             if y + h > paper.h {
@@ -741,4 +765,39 @@ fn affine_order_and_invalid_matrices() {
     ] {
         assert!(transforms(bad).is_none());
     }
+}
+
+#[test]
+fn standard_group_offsets_are_atomic() {
+    let shape = Shape {
+        kind: "rect",
+        transform: vec![],
+        rect: [90., 50., 85., 44.],
+        fill: "#385bad".into(),
+        bottom: false,
+        page_relative: true,
+        outline: None,
+        tile: None,
+        avoid_overlap: true,
+        margins: Default::default(),
+        no_stroke: true,
+        page_x: true,
+        content_left: false,
+        parallel: true,
+        behind: false,
+        z: 0,
+    };
+    let paper = Doc::default().initial.paper.clone();
+    let mut group = vec![shape.clone(); 2];
+    group[1].rect[1] = 60.;
+    Shape::resolve_group(&mut group, &paper);
+    assert_eq!(group[1].rect[1], 94.);
+    assert!(group.iter().all(|s| !s.avoid_overlap));
+    let mut crowded = vec![shape; 2];
+    for s in &mut crowded {
+        s.rect[1] = paper.h - 45.;
+    }
+    let before = crowded.clone();
+    Shape::resolve_group(&mut crowded, &paper);
+    assert_eq!(crowded, before);
 }

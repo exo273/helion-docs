@@ -1447,6 +1447,10 @@ pub fn open(path: &Path) -> Result<Doc> {
                     }
                 }
                 p.floating = floating::read(n, &mut z, &styles, &mut floating_budget)?;
+                if p.floating.is_empty() && p.odt_box_frame.is_none() && p.odt_decorations.is_empty() {
+                    let paper = p.section.as_ref().map_or(&d.initial.paper, |s| &s.paper);
+                    geometry::Shape::resolve_group(&mut p.odt_shapes, paper);
+                }
                 inline(n, &mut d, &p, &mut z, &styles, &mut reader, 0)?
             }
             if d.text.len() > 4_000_000 {
