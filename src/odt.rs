@@ -1240,6 +1240,26 @@ pub fn open(path: &Path) -> Result<Doc> {
             } else {
                 textbox::collect(n, &mut p, &styles, &paints, &mut z, &mut floating_budget)?;
                 p.odt_shapes.clear();
+                // Writer puts the bitmap origin on loext:graphic-properties.
+                // A single empty line has a stable area for an ODF background rectangle.
+                if n.has_tag_name("p")
+                    && !n
+                        .descendants()
+                        .any(|x| x.is_text() && !x.text().unwrap_or_default().trim().is_empty())
+                    && let Some(prop) = styles.get(attr(n, "style-name")).and_then(|node| {
+                        node.children()
+                            .find(|v| v.has_tag_name("graphic-properties"))
+                    })
+                    && let Some(tile) =
+                        tile::Tile::read(prop, &paints, &mut z, &mut floating_budget)?
+                {
+                    let paper = &d.initial.paper;
+                    let w = paper.w - paper.margins[0] - paper.margins[2];
+                    if w > 0. && p.font.size > 0. {
+                        p.odt_shapes
+                            .push(geometry::Shape::background(w, p.font.size * 1.2, tile));
+                    }
+                }
                 for v in n.children().filter(|v| {
                     matches!(
                         v.tag_name().name(),
