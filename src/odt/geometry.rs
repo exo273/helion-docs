@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Shape {
+    pub(super) tile: Option<tile::Tile>,
     avoid_overlap: bool,
     margins: [String; 4],
     no_stroke: bool,
@@ -97,6 +98,9 @@ impl Shape {
         let rgb = u32::from_str_radix(self.fill.trim_start_matches('#'), 16).unwrap_or_default();
         let channel = |shift: u32| ((rgb >> shift) & 255) as f64 / 255.;
         c.set_source_rgb(channel(16), channel(8), channel(0));
+        if let Some(t) = &self.tile {
+            t.source(c, w, h);
+        }
         let _ = c.fill_preserve();
         if self.no_stroke {
             c.new_path();
@@ -147,7 +151,9 @@ pub(super) fn read(n: Node, styles: &Styles, paper: &Paper, default_fill: &str) 
         .children()
         .find(|v| v.has_tag_name("graphic-properties"))?;
     let fill = attr(prop, "fill-color");
-    let fill = if (primitive || block_shape(n)) && fill.is_empty() {
+    let fill = if attr(prop, "fill") == "bitmap" && fill.is_empty() {
+        "#ffffff"
+    } else if (primitive || block_shape(n)) && fill.is_empty() {
         default_fill
     } else {
         fill
@@ -175,6 +181,7 @@ pub(super) fn read(n: Node, styles: &Styles, paper: &Paper, default_fill: &str) 
         rect[1] -= paper.h - paper.margins[3];
     }
     Some(Shape {
+        tile: None,
         avoid_overlap: attr(prop, "allow-overlap") == "false",
         margins: ["margin-left", "margin-right", "margin-top", "margin-bottom"].map(|key| {
             let v = attr(prop, key);
@@ -245,6 +252,11 @@ pub(super) fn write(
     if shape.kind == "round-rectangle" {
         extras += r#" draw:textarea-horizontal-align="justify" draw:textarea-vertical-align="middle" draw:auto-grow-height="false""#;
     }
+    let paint = shape
+        .tile
+        .as_ref()
+        .map(|t| t.properties(&key))
+        .unwrap_or_else(|| format!(r#"draw:fill="solid" draw:fill-color="{}""#, shape.fill));
     let stroke = if shape.no_stroke {
         r#"draw:stroke="none""#
     } else {
@@ -263,8 +275,7 @@ pub(super) fn write(
         ("paragraph", "from-left")
     };
     *styles += &format!(
-        r##"<style:style style:name="{key}" style:family="graphic"{parent}><style:graphic-properties draw:fill="solid" draw:fill-color="{}" {stroke}{extras} style:wrap="{wrap}" style:run-through="{layer}" style:vertical-pos="from-top" style:vertical-rel="{vertical}" style:horizontal-pos="{pos}" style:horizontal-rel="{rel}"/></style:style>"##,
-        shape.fill
+        r##"<style:style style:name="{key}" style:family="graphic"{parent}><style:graphic-properties {paint} {stroke}{extras} style:wrap="{wrap}" style:run-through="{layer}" style:vertical-pos="from-top" style:vertical-rel="{vertical}" style:horizontal-pos="{pos}" style:horizontal-rel="{rel}"/></style:style>"##
     );
     if matches!(shape.kind, "rect" | "oval") {
         let tag = if shape.kind == "rect" {
@@ -311,6 +322,7 @@ fn anchored_shapes_do_not_add_paragraphs() {
             fill: "#129999".into(),
             bottom: false,
             page_relative: kind == "rect",
+            tile: None,
             avoid_overlap: false,
             margins: Default::default(),
             no_stroke: false,
@@ -335,6 +347,7 @@ fn bottom_anchor_survives_paper_and_margin_changes() {
         fill: "#124812".into(),
         page_relative: true,
         bottom: true,
+        tile: None,
         avoid_overlap: false,
         margins: Default::default(),
         no_stroke: false,
@@ -445,7 +458,7 @@ fn editable_table_in_rounded_frame() {
     let mut d = Doc::default();
     let group=std::sync::Arc::new(Container{
         id:1,
-        shape:Shape{
+        shape:Shape{tile:None,
         kind:"round-rectangle",rect:[1.,2.,200.,150.],fill:"#126434".into(),
         avoid_overlap:false,margins:Default::default(),no_stroke:true,page_x:false,content_left:false,parallel:false,page_relative:false,bottom:false,behind:false,z:0},
         geometry:r#"<draw:enhanced-geometry draw:type="round-rectangle" svg:viewBox="0 0 21600 21600" draw:modifiers="3600"><draw:equation draw:name="f0" draw:formula="45"/></draw:enhanced-geometry>"#.into(),

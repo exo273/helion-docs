@@ -308,6 +308,15 @@ pub(super) fn write_paints<'a>(
     // come last in the shared styles, so append frame bitmaps first.
     let mut groups = std::collections::BTreeMap::<&str, String>::new();
     for (i, p) in doc.paras.iter().enumerate() {
+        for (j, shape) in p.odt_shapes.iter().enumerate() {
+            if let Some(t) = &shape.tile {
+                t.define(
+                    &format!("Shape{i}_{j}"),
+                    groups.entry("fill-image").or_default(),
+                    pics,
+                );
+            }
+        }
         for (id, item) in p.odt_box_frame.iter().map(|b| (i.to_string(), b)).chain(
             p.odt_decorations
                 .iter()

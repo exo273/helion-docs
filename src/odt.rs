@@ -9,6 +9,7 @@ pub(crate) mod labels;
 pub(crate) mod masters;
 mod structure;
 pub(crate) mod textbox;
+mod tile;
 use super::*;
 use crate::odf::*;
 use roxmltree::{Document, Node};
@@ -1203,11 +1204,23 @@ pub fn open(path: &Path) -> Result<Doc> {
                 )
             } else {
                 textbox::collect(n, &mut p, &styles, &paints, &mut z, &mut floating_budget)?;
-                p.odt_shapes = n
+                p.odt_shapes.clear();
+                for v in n
                     .children()
                     .filter(|v| matches!(v.tag_name().name(), "custom-shape" | "rect" | "ellipse"))
-                    .filter_map(|v| geometry::read(v, &styles, &d.initial.paper, default_fill))
-                    .collect();
+                {
+                    if let Some(mut shape) =
+                        geometry::read(v, &styles, &d.initial.paper, default_fill)
+                    {
+                        if let Some(prop) = styles.get(attr(v, "style-name")).and_then(|x| {
+                            x.children().find(|x| x.has_tag_name("graphic-properties"))
+                        }) {
+                            shape.tile =
+                                tile::Tile::read(prop, &paints, &mut z, &mut floating_budget)?;
+                        }
+                        p.odt_shapes.push(shape);
+                    }
+                }
                 p.floating = floating::read(n, &mut z, &styles, &mut floating_budget)?;
                 inline(n, &mut d, &p, &mut z, &styles, &mut reader, 0)?
             }
