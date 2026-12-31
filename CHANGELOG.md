@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.47
+
+Docs recalculates numeric ODT table dependencies during edits, including framed tables. Undo and redo include calculated changes. Local relative arithmetic and single-range SUM, AVERAGE, MIN and MAX export in Writer syntax. Unsupported expressions and complex number formats can retain stale values.
+
 ## 1.0.0-rc.46
 
 Docs recalculates dependent numeric expressions on save in ordinary and framed ODT tables. Drawings support affine matrices, scaling and skew. Simple page-relative shape groups use standard offsets to prevent overlap. Unsupported expressions, cyclic references and formatted inputs may retain cached values. Writer 26.8 still reports expression errors for the OpenFormula controls. Fixed offsets do not enforce automatic separation after manual repositioning.
