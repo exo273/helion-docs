@@ -508,3 +508,38 @@ fn changed_numeric_dependencies_survive_two_saves() {
         }
     }
 }
+
+#[test]
+fn live_result_before_input_tracks_caret_and_manual_override() {
+    let mut d = Doc::default();
+    d.replace(0..0, "4\t2", &Font::default());
+    let mut row = crate::table::GridRow::default().normalized(2);
+    for (cell, (v, f)) in row.cells.iter_mut().zip([("4", "of:=[.B1]*2"), ("2", "")]) {
+        cell.numeric = Some(
+            Numeric {
+                raw: v.into(),
+                display: v.into(),
+                formula: f.into(),
+            }
+            .into(),
+        );
+    }
+    d.paras[0].table = Some(row);
+    let mut e = crate::editor::Editor::new(d);
+    e.change(true, |s| {
+        s.go(3, false);
+        s.replace("0")
+    });
+    assert_eq!(e.now.doc.text, "40\t20");
+    assert_eq!((e.now.pos, e.now.anchor), (5, 5));
+    e.change(false, |s| {
+        s.anchor = 0;
+        s.pos = 2;
+        s.replace("77")
+    });
+    e.change(false, |s| {
+        s.go(5, false);
+        s.replace("0")
+    });
+    assert_eq!(e.now.doc.text, "77\t200");
+}

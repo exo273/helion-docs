@@ -201,11 +201,13 @@ fn formula_changes(doc: &Doc, previous: Option<&Doc>) -> Vec<(std::ops::Range<us
     let mut base = 0;
     let mut grid = calc::Grid::default();
     let mut row = 0;
+    let mut dirty = false;
     for (i, (para, text)) in doc.paras.iter().zip(doc.text.split('\n')).enumerate() {
         let old = prior.next();
         let mut at = base;
         base += text.len() + 1;
         if let Some(data) = &para.table {
+            dirty |= old != Some(text);
             let mut prior_cells = old.into_iter().flat_map(|s| s.split('\t'));
             let mut col = 0;
             for (c, current) in data.cells.iter().zip(text.split('\t')) {
@@ -219,7 +221,10 @@ fn formula_changes(doc: &Doc, previous: Option<&Doc>) -> Vec<(std::ops::Range<us
             }
             row += 1;
             if doc.table_end(i) {
-                grid.collect(&mut changes, &mut budget);
+                if dirty {
+                    grid.collect(&mut changes, &mut budget);
+                }
+                dirty = false;
                 grid = calc::Grid::default();
                 row = 0;
             }
@@ -228,6 +233,9 @@ fn formula_changes(doc: &Doc, previous: Option<&Doc>) -> Vec<(std::ops::Range<us
         let Some(frame) = &para.odt_box_frame else {
             continue;
         };
+        if old == Some(text) {
+            continue;
+        }
         let mut grids = std::collections::BTreeMap::new();
         let mut rows = HashMap::new();
         let mut prior_cells = old.into_iter().flat_map(|s| s.split('\u{2029}'));
