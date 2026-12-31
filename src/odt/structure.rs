@@ -4,6 +4,9 @@ pub(super) fn properties(p: &Para) -> String {
     let keep = |flag| if flag { "always" } else { "auto" };
     let widow = if p.widow { 2 } else { 1 };
     let mut out = p.odt_edges.xml();
+    if let Some(mode) = p.odt_direction {
+        out += &format!(r#" style:writing-mode="{mode}""#);
+    }
     out += &format!(
         r#" fo:line-height="{}%" fo:keep-with-next="{}" fo:keep-together="{}" fo:widows="{widow}" fo:orphans="{widow}">"#,
         p.line * 100.,

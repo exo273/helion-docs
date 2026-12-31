@@ -84,6 +84,7 @@ pub(super) fn parse_frame(frame: Node, styles: &Styles) -> Option<TextBox> {
             .children()
             .find(|v| v.has_tag_name("graphic-properties"))
         {
+            let mode = writing_mode(prop);
             for key in [
                 "style:vertical-pos",
                 "style:vertical-rel",
@@ -118,12 +119,23 @@ pub(super) fn parse_frame(frame: Node, styles: &Styles) -> Option<TextBox> {
                 "fo:padding-right",
                 "fo:padding-top",
                 "fo:padding-bottom",
+                "style:writing-mode",
                 "loext:writing-mode",
                 "loext:rel-height-rel",
                 "loext:rel-width-rel",
             ] {
                 let local = key.split_once(':')?.1;
-                let v = if key.starts_with("loext:") {
+                let v = if local == "writing-mode" {
+                    let Some(value) = mode else { continue };
+                    if key.starts_with("loext:") != matches!(value, "bt-lr" | "tb-rl90")
+                        || properties
+                            .iter()
+                            .any(|(k, _)| matches!(*k, "style:writing-mode" | "loext:writing-mode"))
+                    {
+                        continue;
+                    }
+                    value
+                } else if key.starts_with("loext:") {
                     prop.attribute((
                         "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0",
                         local,
@@ -239,6 +251,10 @@ fn editable_frame() {
     let copy = exchange(&d, "editable-frame");
     assert_eq!(copy.text, d.text);
     assert_eq!(copy.paras[0].odt_box_frame, d.paras[0].odt_box_frame);
+    d.paras[0].odt_box_frame.as_mut().unwrap().properties[1] =
+        ("style:writing-mode", "tb-lr".into());
+    let standard = exchange(&d, "vertical-frame.odt");
+    assert_eq!(standard.paras[0].odt_box_frame, d.paras[0].odt_box_frame);
 }
 
 // Rebuild named paints using only supported attributes and package-local

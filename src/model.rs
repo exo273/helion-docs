@@ -54,6 +54,7 @@ impl Paper {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Font {
+    pub(crate) odt_rotation: Option<(u16, bool)>,
     pub(crate) odt_edges: crate::odt::Edges,
     pub field: Option<crate::refs::Field>,
     pub character: String,
@@ -74,6 +75,7 @@ pub struct Font {
 impl Default for Font {
     fn default() -> Self {
         Self {
+            odt_rotation: None,
             odt_edges: Default::default(),
             field: None,
             character: String::new(),
@@ -144,6 +146,7 @@ pub struct Band {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Para {
+    pub(crate) odt_direction: Option<&'static str>,
     pub(crate) odt_edges: crate::odt::Edges,
     pub(crate) odt_master: Option<usize>,
     pub(crate) odt_label: Option<crate::odt::labels::Label>,
@@ -178,6 +181,7 @@ pub struct Para {
 impl Default for Para {
     fn default() -> Self {
         Self {
+            odt_direction: None,
             odt_edges: Default::default(),
             odt_master: None,
             bookmark: String::new(),

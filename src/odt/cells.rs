@@ -2,10 +2,27 @@ use super::*;
 use table::CellBox;
 const SIDES: [&str; 4] = ["border-left", "border-right", "border-top", "border-bottom"];
 pub(super) fn read(cell: Node, styles: &Styles) -> Option<CellBox> {
-    let props = styles
-        .get(attr(cell, "style-name"))?
-        .children()
-        .find(|n| n.has_tag_name("table-cell-properties"))?;
+    let mut name = attr(cell, "style-name");
+    let mut direct = None;
+    let mut mode = None;
+    for _ in 0..16 {
+        let Some(style) = styles.get(name) else { break };
+        if let Some(n) = style
+            .children()
+            .find(|n| n.has_tag_name("table-cell-properties"))
+        {
+            direct.get_or_insert(n);
+            mode = writing_mode(n);
+            if mode.is_some() {
+                break;
+            }
+        }
+        name = attr(*style, "parent-style-name");
+        if name.is_empty() {
+            break;
+        }
+    }
+    let props = direct?;
     let padding = length(attr(props, "padding")).filter(|n| *n >= 0.);
     let side_padding = SIDES.map(|side| {
         length(attr(props, &side.replace("border", "padding")))
@@ -62,9 +79,7 @@ pub(super) fn read(cell: Node, styles: &Styles) -> Option<CellBox> {
         }
         Some((w, u32::from_str_radix(rgb, 16).ok()?, kind))
     });
-    let writing_mode = ["bt-lr", "tb-rl", "tb-rl90", "lr-tb", "rl-tb"]
-        .into_iter()
-        .find(|m| *m == attr(props, "writing-mode"));
+    let writing_mode = mode;
     (writing_mode.is_some()
         || side_padding.iter().any(Option::is_some)
         || padding.is_some()
@@ -240,4 +255,17 @@ fn vertical_columns_keep_independent_indents() {
     assert_eq!(saved.widths, row.widths);
     assert_eq!(saved.odt_left, row.odt_left);
     assert_eq!(saved.cells, row.cells);
+}
+
+#[test]
+fn inherited_direction_and_extension_precedence() {
+    let xml=Document::parse(r#"<r xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"><base><table-cell-properties style:writing-mode="tb-lr" loext:writing-mode="bt-lr"/></base><child parent-style-name="base"><table-cell-properties padding="2pt"/></child><c style-name="child"/></r>"#).unwrap();
+    let root = xml.root_element();
+    let styles = Styles {
+        named: root.children().map(|n| (n.tag_name().name(), n)).collect(),
+        faces: HashMap::new(),
+    };
+    let c = read(root.last_child().unwrap(), &styles).unwrap();
+    assert_eq!(c.writing_mode, Some("bt-lr"));
+    assert_eq!(c.padding, Some(2.));
 }

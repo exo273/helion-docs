@@ -144,6 +144,11 @@ fn font_style(f: &Font) -> String {
         f.size,
         format_args!("{:06x}", f.ink)
     );
+    if let Some((angle, fixed)) = f.odt_rotation {
+        let scale = if fixed { "fixed" } else { "line-height" };
+        s +=
+            &format!(r#" style:text-rotation-angle="{angle}" style:text-rotation-scale="{scale}""#);
+    }
     let edges = f.odt_edges.xml();
     if !edges.is_empty() {
         s += r#" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#;
@@ -598,6 +603,26 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
         &pics,
     )
 }
+fn writing_mode(n: Node) -> Option<&'static str> {
+    let extended = n.attribute((
+        "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0",
+        "writing-mode",
+    ));
+    let standard = n.attribute((
+        "urn:oasis:names:tc:opendocument:xmlns:style:1.0",
+        "writing-mode",
+    ));
+    ["bt-lr", "tb-rl90"]
+        .into_iter()
+        .find(|m| Some(*m) == extended)
+        .or_else(|| {
+            [
+                "lr-tb", "rl-tb", "tb-rl", "tb-lr", "lr", "rl", "tb", "page", "bt-lr", "tb-rl90",
+            ]
+            .into_iter()
+            .find(|m| *m == standard.unwrap_or_else(|| attr(n, "writing-mode")))
+        })
+}
 fn length(s: &str) -> Option<f64> {
     for (unit, factor) in [
         ("pt", 1.),
@@ -646,8 +671,27 @@ fn properties(styles: &Styles, n: Node, p: &mut Para, mut after: bool) -> bool {
                 .collect();
         }
         if prop.has_tag_name("paragraph-properties") {
+            if let Some(mode) = writing_mode(prop)
+                && !matches!(mode, "bt-lr" | "tb-rl90")
+            {
+                p.odt_direction = Some(mode);
+            }
             p.odt_edges.merge(prop);
         } else if prop.has_tag_name("text-properties") {
+            if let Ok(angle) = attr(prop, "text-rotation-angle")
+                .trim_end_matches("deg")
+                .parse::<i32>()
+            {
+                p.font.odt_rotation = Some((
+                    angle.rem_euclid(360) as u16,
+                    p.font.odt_rotation.is_some_and(|v| v.1),
+                ));
+            }
+            if let Some(rotation) = &mut p.font.odt_rotation
+                && let scale @ ("fixed" | "line-height") = attr(prop, "text-rotation-scale")
+            {
+                rotation.1 = scale == "fixed";
+            }
             p.font.odt_edges.merge(prop);
         }
         let f = &mut p.font;
@@ -1897,4 +1941,18 @@ fn inline_svg_keeps_vector_and_fallback() {
     assert!(copy.images.values().next().unwrap().odt_svg.is_some());
     let (_, xml) = unpack(&encode(&copy).unwrap(), "text").unwrap();
     assert!(xml.contains(".svg") && xml.contains(".png"));
+}
+
+#[test]
+fn vertical_text_roundtrip() {
+    let mut d = Doc::default();
+    d.paras[0].odt_direction = Some("tb-lr");
+    let f = Font {
+        odt_rotation: Some((270, true)),
+        ..Default::default()
+    };
+    d.append("Vertical", &f);
+    let b = exchange(&exchange(&d, "rotation.odt"), "rotation2.odt");
+    assert_eq!(b.paras[0].odt_direction, Some("tb-lr"));
+    assert_eq!(b.spans[0].style.odt_rotation, f.odt_rotation);
 }
