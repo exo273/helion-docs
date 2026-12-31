@@ -4,6 +4,10 @@ use super::*;
 enum Transform {
     Rotate(f64),
     Translate(f64, f64),
+    Scale(f64, f64),
+    SkewX(f64),
+    SkewY(f64),
+    Matrix([f64; 6]),
 }
 fn transforms(mut raw: &str) -> Option<Vec<Transform>> {
     let mut ops = vec![];
@@ -17,7 +21,7 @@ fn transforms(mut raw: &str) -> Option<Vec<Transform>> {
         let args: Vec<_> = args
             .split(|c: char| c.is_whitespace() || c == ',')
             .filter(|x| !x.is_empty())
-            .take(3)
+            .take(7)
             .collect();
         let dist = |v: &str| {
             if v == "0" {
@@ -26,24 +30,71 @@ fn transforms(mut raw: &str) -> Option<Vec<Transform>> {
                 length(v).filter(|d| d.is_finite() && d.abs() <= 1e6)
             }
         };
-        ops.push(match (name.trim(), args.as_slice()) {
-            ("rotate", [a]) => {
-                let angle = if let Some(v) = a.strip_suffix("deg") {
-                    v.parse::<f64>().ok()?.to_radians()
-                } else {
-                    a.strip_suffix("rad").unwrap_or(a).parse::<f64>().ok()?
-                };
-                if !angle.is_finite() {
-                    return None;
-                }
-                Transform::Rotate(angle)
+        let scalar = |s: &str| {
+            s.parse::<f64>()
+                .ok()
+                .filter(|x| x.is_finite() && x.abs() <= 1e6)
+        };
+        let angle = |s: &str| {
+            if let Some(deg) = s.strip_suffix("deg") {
+                Some(scalar(deg)?.to_radians())
+            } else {
+                scalar(s.strip_suffix("rad").unwrap_or(s))
             }
+        };
+        ops.push(match (name.trim(), args.as_slice()) {
+            ("rotate", [a]) => Transform::Rotate(angle(a)?),
+            ("scale", [a]) => Transform::Scale(scalar(a)?, scalar(a)?),
+            ("scale", [a, b]) => Transform::Scale(scalar(a)?, scalar(b)?),
+            ("skewX", [a]) => Transform::SkewX(angle(a)?),
+            ("skewY", [a]) => Transform::SkewY(angle(a)?),
+            ("matrix", [a, b, c, d, x, y]) => Transform::Matrix([
+                scalar(a)?,
+                scalar(b)?,
+                scalar(c)?,
+                scalar(d)?,
+                dist(x)?,
+                dist(y)?,
+            ]),
             ("translate", [x, y]) => Transform::Translate(dist(x)?, dist(y)?),
             ("translate", [x]) => Transform::Translate(dist(x)?, 0.),
             _ => return None,
         });
     }
+    // Reject singular or extreme transforms before they can poison the
+    // shared Cairo context for the rest of the page.
+    let mut combined = gtk::cairo::Matrix::identity();
+    for op in &ops {
+        combined = gtk::cairo::Matrix::multiply(&combined, &op.matrix());
+        if [
+            combined.xx(),
+            combined.xy(),
+            combined.yx(),
+            combined.yy(),
+            combined.x0(),
+            combined.y0(),
+        ]
+        .iter()
+        .any(|v| !v.is_finite() || v.abs() > 1e6)
+            || (combined.xx() * combined.yy() - combined.xy() * combined.yx()).abs() < 1e-10
+        {
+            return None;
+        }
+    }
     Some(ops)
+}
+impl Transform {
+    fn matrix(&self) -> gtk::cairo::Matrix {
+        use gtk::cairo::Matrix;
+        match *self {
+            Self::Matrix([a, b, c, d, x, y]) => Matrix::new(a, b, c, d, x, y),
+            Self::Scale(a, b) => Matrix::new(a, 0., 0., b, 0., 0.),
+            Self::Translate(x, y) => Matrix::new(1., 0., 0., 1., x, y),
+            Self::Rotate(a) => Matrix::new(a.cos(), -a.sin(), a.sin(), a.cos(), 0., 0.),
+            Self::SkewX(a) => Matrix::new(1., 0., -a.tan(), 1., 0., 0.),
+            Self::SkewY(a) => Matrix::new(1., -a.tan(), 0., 1., 0., 0.),
+        }
+    }
 }
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Shape {
@@ -145,10 +196,7 @@ impl Shape {
         );
         // ODF applies operations in document order. Cairo post-multiplies.
         for op in self.transform.iter().rev() {
-            match *op {
-                Transform::Rotate(a) => c.rotate(-a),
-                Transform::Translate(dx, dy) => c.translate(dx, dy),
-            }
+            c.transform(op.matrix());
         }
         c.translate(x, y);
         c.new_path();
@@ -413,6 +461,12 @@ pub(super) fn write(
             .transform
             .iter()
             .map(|op| match op {
+                Transform::Scale(x, y) => format!("scale ({x} {y})"),
+                Transform::SkewX(a) => format!("skewX ({a})"),
+                Transform::SkewY(a) => format!("skewY ({a})"),
+                Transform::Matrix([a, b, c, d, x, y]) => {
+                    format!("matrix ({a} {b} {c} {d} {x}pt {y}pt)")
+                }
                 Transform::Rotate(a) => format!("rotate ({a})"),
                 Transform::Translate(x, y) => format!("translate ({x}pt {y}pt)"),
             })
@@ -637,7 +691,7 @@ fn editable_table_in_rounded_frame() {
 #[test]
 fn rotated_graphics_keep_transform_order() {
     assert!(transforms("rotate (NaN)").is_none());
-    assert!(transforms("rotate (0.6) skewX (1)").is_none());
+    assert!(transforms("rotate (0.6) skewX (NaN)").is_none());
     let ops = transforms("rotate (30deg) translate (2cm, 18pt)").unwrap();
     assert_eq!(
         ops,
@@ -670,4 +724,21 @@ fn rotated_graphics_keep_transform_order() {
     let copy = exchange(&exchange(&d, "rotate1.odt"), "rotate2.odt");
     assert_eq!(copy.paras[0].odt_shapes, d.paras[0].odt_shapes);
     assert!(crate::layout::Book::new(&copy).pdf(&copy).is_ok());
+}
+
+#[test]
+fn affine_order_and_invalid_matrices() {
+    let ops = transforms("skewX (45deg) scale (2 3) matrix (1,0,0,1,20pt,5pt)").unwrap();
+    let (x, y) = ops
+        .iter()
+        .fold((8., 3.), |p, op| op.matrix().transform_point(p.0, p.1));
+    assert!((x - 30.).abs() < 1e-8 && (y - 14.).abs() < 1e-8);
+    for bad in [
+        "matrix (1 1 1 1 0 0)",
+        "scale (0)",
+        "skewY (90deg)",
+        "matrix (1 0 0 1 0 0 7)",
+    ] {
+        assert!(transforms(bad).is_none());
+    }
 }
