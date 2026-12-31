@@ -77,6 +77,7 @@ pub(super) fn read(
         .filter(|n| n.has_tag_name("page-layout"))
         .map(|n| (attr(n, "name"), n))
         .collect();
+    let paints = super::textbox::definitions(shared, shared);
     let mut result: Vec<_> = shared
         .descendants()
         .filter(|n| n.has_tag_name("master-page"))
@@ -93,7 +94,8 @@ pub(super) fn read(
             }
             if let Some(&layout) = layout_nodes.get(attr(n, "page-layout-name")) {
                 for (i, name) in ["header", "footer"].into_iter().enumerate() {
-                    bg.bands[i] = bands::read(shared, layout, n, &styles, name, z, budget)?;
+                    bg.bands[i] =
+                        bands::read(shared, layout, n, &styles, &paints, name, z, budget)?;
                 }
             }
             Ok((attr(n, "name").to_owned(), bg))
@@ -157,7 +159,8 @@ pub(super) fn write<'a>(
         if let Some(bg) = doc.odt_backgrounds.get(i) {
             for (name, band) in ["header", "footer"].into_iter().zip(&bg.bands) {
                 let Some(band) = band else { continue };
-                let (layout, items) = band.write(i, name, &doc.initial.paper, &mut canvases, pics);
+                let (layout, items) =
+                    band.write(i, name, &doc.initial.paper, &mut canvases, &mut defs, pics);
                 band_styles += &layout;
                 let start = format!("<style:{name}><text:p>");
                 if bands.contains(&start) {

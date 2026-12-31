@@ -19,6 +19,25 @@ pub(crate) struct Shape {
     pub(crate) z: u32,
 }
 impl Shape {
+    pub(super) fn background(w: f64, h: f64, tile: tile::Tile) -> Self {
+        Self {
+            outline: None,
+            tile: Some(tile),
+            avoid_overlap: false,
+            margins: Default::default(),
+            no_stroke: true,
+            page_x: false,
+            content_left: false,
+            parallel: false,
+            kind: "rect",
+            rect: [0., 0., w, h],
+            fill: "#ffffff".into(),
+            page_relative: false,
+            bottom: false,
+            behind: true,
+            z: 0,
+        }
+    }
     // Only resolve collisions for the simple page-anchored case. Other
     // anchors depend on text layout and still require Writer's extension.
     pub(super) fn separate(shapes: &mut [Shape], paper: &Paper) {

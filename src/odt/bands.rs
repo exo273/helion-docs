@@ -5,6 +5,7 @@ use std::sync::Arc;
 pub(super) struct Band {
     metrics: Vec<(&'static str, String)>,
     color: Option<u32>,
+    centered: Option<tile::Tile>,
     image: Option<Arc<[u8]>>,
     repeat: String,
     shapes: Vec<geometry::Shape>,
@@ -15,6 +16,7 @@ pub(super) fn read(
     layout: Node,
     master: Node,
     styles: &Styles,
+    paints: &HashMap<(&str, &str), Node>,
     name: &str,
     z: &mut Archive,
     budget: &mut usize,
@@ -57,6 +59,11 @@ pub(super) fn read(
     band.color = color
         .filter(|s| s.len() == 6)
         .and_then(|s| u32::from_str_radix(s, 16).ok());
+    // style:background-image always starts at top left in Writer. Only
+    // convert centered repeating patterns with a known printable area.
+    if attr(p, "fill-image-ref-point") == "center" && band.tile_area(name).is_some() {
+        band.centered = tile::Tile::read(p, paints, z, budget)?;
+    }
     let image = p
         .children()
         .find(|v| v.has_tag_name("background-image") && !attr(*v, "href").is_empty())
@@ -69,7 +76,9 @@ pub(super) fn read(
                 .descendants()
                 .find(|v| v.has_tag_name("fill-image") && attr(*v, "name") == id)
         });
-    if let Some(img) = image {
+    if band.centered.is_none()
+        && let Some(img) = image
+    {
         let path = attr(img, "href").trim_start_matches("./");
         if path.starts_with("Pictures/") && !path.contains("..") && z.index_for_name(path).is_some()
         {
@@ -96,19 +105,55 @@ pub(super) fn read(
         .descendants()
         .filter(|x| matches!(x.tag_name().name(), "custom-shape" | "rect" | "ellipse"))
     {
-        if let Some(item) = geometry::read(shape, styles, &Paper::default(), "") {
+        if let Some(mut item) = geometry::read(shape, styles, &Paper::default(), "") {
+            if let Some(prop) = styles.get(attr(shape, "style-name")).and_then(|node| {
+                node.children()
+                    .find(|v| v.has_tag_name("graphic-properties"))
+            }) {
+                item.tile = tile::Tile::read(prop, paints, z, budget)?;
+                if attr(shape, "style-name").starts_with("HelionTileBand")
+                    && item.tile.is_some()
+                    && band.tile_area(name).is_some()
+                {
+                    band.centered = item.tile;
+                    continue;
+                }
+            }
             band.shapes.push(item);
         }
     }
-    Ok((band.color.is_some() || band.image.is_some() || !band.shapes.is_empty()).then_some(band))
+    Ok((band.centered.is_some()
+        || band.color.is_some()
+        || band.image.is_some()
+        || !band.shapes.is_empty())
+    .then_some(band))
 }
 impl Band {
+    fn tile_area(&self, name: &str) -> Option<(f64, f64)> {
+        let metric = |key: &str| {
+            self.metrics
+                .iter()
+                .find(|(k, _)| *k == key)
+                .and_then(|(_, v)| length(v))
+        };
+        let h = metric("height").or_else(|| metric("min-height"))?
+            - metric(if name == "header" {
+                "margin-bottom"
+            } else {
+                "margin-top"
+            })
+            .unwrap_or_default();
+        let margins =
+            metric("margin-left").unwrap_or_default() + metric("margin-right").unwrap_or_default();
+        (h > 0.).then_some((margins, h))
+    }
     pub(super) fn write<'a>(
         &'a self,
         id: usize,
         name: &str,
         paper: &Paper,
         styles: &mut String,
+        defs: &mut String,
         pics: &mut Vec<(String, &'a [u8])>,
     ) -> (String, String) {
         let mut props = String::new();
@@ -134,6 +179,25 @@ impl Band {
             pics.push((file, data));
         }
         let mut body = String::new();
+        if let Some(tile) = &self.centered
+            && let Some((margins, h)) = self.tile_area(name)
+        {
+            let w = (paper.w - paper.margins[0] - paper.margins[2] - margins).max(1.);
+            let key = format!("HelionTileBand{name}{id}");
+            tile.define(&key, defs, pics);
+            geometry::write(
+                &geometry::Shape::background(w, h, tile.clone()),
+                paper,
+                &key,
+                &mut body,
+                styles,
+            );
+        }
+        for (j, shape) in self.shapes.iter().enumerate() {
+            if let Some(t) = &shape.tile {
+                t.define(&format!("Band{name}{id}_{j}"), defs, pics);
+            }
+        }
         let mut shapes = self.shapes.clone();
         geometry::Shape::separate(&mut shapes, paper);
         for (j, s) in shapes.iter().enumerate() {
@@ -167,4 +231,27 @@ fn distinct_band_paints_survive_two_saves() {
     d.odt_backgrounds = vec![bg];
     let copy = exchange(&exchange(&d, "band-paints"), "band-paints-again");
     assert_eq!(copy.odt_backgrounds, d.odt_backgrounds);
+}
+
+#[test]
+fn centered_header_and_footer_are_not_duplicated() {
+    let mut d = Doc::default();
+    let mut bg = masters::Background::default();
+    bg.bands = ["margin-bottom", "margin-top"].map(|side| {
+        Some(Band {
+            centered: Some(tile::centered_sample()),
+            metrics: vec![("min-height", "30pt".into()), (side, "12pt".into())],
+            ..Default::default()
+        })
+    });
+    d.odt_backgrounds = vec![bg];
+    let copy = exchange(&exchange(&d, "centered.odt"), "centered-again.odt");
+    for (name, b) in ["header", "footer"]
+        .into_iter()
+        .zip(&copy.odt_backgrounds[0].bands)
+    {
+        let b = b.as_ref().unwrap();
+        assert!(b.centered.is_some() && b.shapes.is_empty());
+        assert_eq!(b.tile_area(name), Some((0., 18.)));
+    }
 }

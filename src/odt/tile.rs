@@ -144,3 +144,14 @@ fn tiled_rectangle_keeps_pattern() {
     assert_eq!(t.size, tile.size);
     assert_eq!(t.bytes, tile.bytes);
 }
+
+#[cfg(test)]
+pub(super) fn centered_sample() -> Tile {
+    let bytes:Arc<[u8]>=glib::base64_decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=").into();
+    Tile {
+        png: bytes.clone(),
+        bytes,
+        origin: "center".into(),
+        size: Default::default(),
+    }
+}
