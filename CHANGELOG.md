@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased · Helion Suite RC31
+
+- Preserve separate header and footer colors, embedded PNG and JPEG backgrounds, margins and supported anchored shapes. Tiled backgrounds can still differ.
+- Keep editable tables inside standalone rounded Writer shapes and retain diamond geometry. Non-overlap and nested tables use Writer extensions.
+
 ## Unreleased · Helion Suite RC30
 
 Preserve color, gradient, hatch, bitmap and transparency settings on supported paragraph-anchored Writer frames. Tiled header and footer backgrounds can still differ.
