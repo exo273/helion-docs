@@ -255,6 +255,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
     let mut section_open = false;
     let mut toc_open = false;
     let mut start = 0;
+    let mut wrapper = None;
     for (i, line) in doc.text.split('\n').enumerate() {
         let p = doc.paras.get(i).ok_or("ODT · paragraph")?;
         let section = p
@@ -275,6 +276,31 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             }
             structure::section(sec, i, &mut styles, &mut body);
             section_open = true;
+        }
+        if wrapper.is_none()
+            && let Some(group) = &p.odt_container
+            && (i == 0
+                || doc.paras[i - 1]
+                    .odt_container
+                    .as_ref()
+                    .is_none_or(|c| c.id != group.id))
+        {
+            let end = i + doc.paras[i..]
+                .iter()
+                .take_while(|v| v.odt_container.as_ref().is_some_and(|c| c.id == group.id))
+                .count()
+                - 1;
+            // After edits, fall back to regular blocks rather than cutting through a table or section.
+            if !toc_open
+                && (p.table.is_none() || doc.table_start(i))
+                && (doc.paras[end].table.is_none() || doc.table_end(end))
+                && doc.paras[i..=end]
+                    .iter()
+                    .all(|v| v.section.is_none() && v.list == 0 && v.role != "toc")
+            {
+                lists.advance(&mut body, None, i);
+                wrapper = Some((body.len(), end));
+            }
         }
         let title = p.role == "toc" && p.table.is_none() && p.list == 0;
         if title {
@@ -463,6 +489,14 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
         }
         if title {
             body += "</text:index-title>";
+        }
+        if let Some((offset, end)) = wrapper
+            && i == end
+        {
+            if let Some(group) = &p.odt_container {
+                group.wrap(&mut body, offset, paper, i, &mut styles);
+            }
+            wrapper = None;
         }
         start += line.len() + 1;
     }
@@ -953,6 +987,7 @@ pub fn open(path: &Path) -> Result<Doc> {
         .find(|n| n.has_tag_name("default-style") && attr(*n, "family") == "graphic")
         .and_then(|n| n.children().find(|p| p.has_tag_name("graphic-properties")))
         .map_or("", |p| attr(p, "fill-color"));
+    let mut containers = std::collections::HashMap::new();
     let mut pending_break = false;
     for n in root
         .descendants()
@@ -1171,6 +1206,15 @@ pub fn open(path: &Path) -> Result<Doc> {
             }
             if d.text.len() > 4_000_000 {
                 return Err("ODT · 4 MB".into());
+            }
+            if let Some(x) = n.ancestors().find(|v| block_shape(*v)) {
+                p.odt_container = containers
+                    .entry(x.id())
+                    .or_insert_with(|| {
+                        geometry::Container::read(x, &styles, &d.initial.paper, default_fill)
+                            .map(std::sync::Arc::new)
+                    })
+                    .clone();
             }
             d.paras.push(p);
         }

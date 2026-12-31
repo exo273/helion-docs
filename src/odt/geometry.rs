@@ -2,6 +2,12 @@ use super::*;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Shape {
+    avoid_overlap: bool,
+    margins: [String; 4],
+    no_stroke: bool,
+    page_x: bool,
+    content_left: bool,
+    parallel: bool,
     kind: &'static str,
     rect: [f64; 4],
     fill: String,
@@ -36,6 +42,13 @@ impl Shape {
                 c.arc(1., 1., 1., 0., std::f64::consts::TAU);
                 let _ = c.restore();
             }
+            "diamond" => {
+                c.move_to(w * 0.5, 0.);
+                c.line_to(w, h * 0.5);
+                c.line_to(w * 0.5, h);
+                c.line_to(0., h * 0.5);
+                c.close_path();
+            }
             "isosceles-triangle" => {
                 c.move_to(w * 0.5, 0.);
                 c.line_to(w, h);
@@ -48,6 +61,11 @@ impl Shape {
         let channel = |shift: u32| ((rgb >> shift) & 255) as f64 / 255.;
         c.set_source_rgb(channel(16), channel(8), channel(0));
         let _ = c.fill_preserve();
+        if self.no_stroke {
+            c.new_path();
+            let _ = c.restore();
+            return;
+        }
         c.set_source_rgb(52. / 255., 101. / 255., 164. / 255.);
         c.set_line_width(0.5);
         let _ = c.stroke();
@@ -56,7 +74,8 @@ impl Shape {
 }
 fn path(kind: &str) -> Option<(&'static str, &'static str)> {
     Some(match kind {
-        "rectangle" => ("rectangle", "M 0 0 L 21600 0 21600 21600 0 21600 0 0 Z N"),
+        "rectangle" | "ooxml-rect" => ("rectangle", "M 0 0 L 21600 0 21600 21600 0 21600 0 0 Z N"),
+        "diamond" => ("diamond", "M 10800 0 L 21600 10800 10800 21600 0 10800 Z N"),
         "ellipse" => ("ellipse", "U 10800 10800 10800 10800 0 360 Z N"),
         "isosceles-triangle" => ("isosceles-triangle", "M 10800 0 L 21600 21600 0 21600 Z N"),
         _ => return None,
@@ -65,8 +84,9 @@ fn path(kind: &str) -> Option<(&'static str, &'static str)> {
 pub(super) fn read(n: Node, styles: &Styles, paper: &Paper, default_fill: &str) -> Option<Shape> {
     if attr(n, "anchor-type") != "paragraph"
         || !attr(n, "transform").is_empty()
-        || n.descendants()
-            .any(|v| v.is_text() && !v.text().unwrap_or("").trim().is_empty())
+        || (!block_shape(n)
+            && n.descendants()
+                .any(|v| v.is_text() && !v.text().unwrap_or("").trim().is_empty()))
     {
         return None;
     }
@@ -79,14 +99,18 @@ pub(super) fn read(n: Node, styles: &Styles, paper: &Paper, default_fill: &str) 
         }
     } else {
         let geo = n.children().find(|v| v.has_tag_name("enhanced-geometry"))?;
-        path(attr(geo, "type"))?.0
+        if block_shape(n) && attr(geo, "type") == "round-rectangle" {
+            "round-rectangle"
+        } else {
+            path(attr(geo, "type"))?.0
+        }
     };
     let prop = styles
         .get(attr(n, "style-name"))?
         .children()
         .find(|v| v.has_tag_name("graphic-properties"))?;
     let fill = attr(prop, "fill-color");
-    let fill = if primitive && fill.is_empty() {
+    let fill = if (primitive || block_shape(n)) && fill.is_empty() {
         default_fill
     } else {
         fill
@@ -114,6 +138,20 @@ pub(super) fn read(n: Node, styles: &Styles, paper: &Paper, default_fill: &str) 
         rect[1] -= paper.h - paper.margins[3];
     }
     Some(Shape {
+        avoid_overlap: attr(prop, "allow-overlap") == "false",
+        margins: ["margin-left", "margin-right", "margin-top", "margin-bottom"].map(|key| {
+            let v = attr(prop, key);
+            if length(v).is_some() {
+                v.to_string()
+            } else {
+                String::new()
+            }
+        }),
+        no_stroke: attr(prop, "stroke") == "none",
+        page_x: attr(prop, "horizontal-rel") == "page",
+        content_left: attr(prop, "horizontal-rel") == "page-content"
+            && attr(prop, "horizontal-pos") == "left",
+        parallel: attr(prop, "wrap") == "parallel",
         bottom: saved || reference == "page-content-bottom",
         page_relative: matches!(
             reference,
@@ -149,8 +187,46 @@ pub(super) fn write(
     } else {
         "paragraph"
     };
+    // Writer treats a text shape as a drawing without this parent and drops its table.
+    let parent = if shape.kind == "round-rectangle" {
+        r#" style:parent-style-name="Frame""#
+    } else {
+        ""
+    };
+    let mut extras = String::new();
+    if shape.avoid_overlap {
+        extras += r#" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" loext:allow-overlap="false" style:flow-with-text="false""#;
+    }
+    for (side, v) in ["left", "right", "top", "bottom"]
+        .into_iter()
+        .zip(&shape.margins)
+    {
+        if !v.is_empty() {
+            extras += &format!(r#" fo:margin-{side}="{}""#, esc(v));
+        }
+    }
+    if shape.kind == "round-rectangle" {
+        extras += r#" draw:textarea-horizontal-align="justify" draw:textarea-vertical-align="middle" draw:auto-grow-height="false""#;
+    }
+    let stroke = if shape.no_stroke {
+        r#"draw:stroke="none""#
+    } else {
+        r##"svg:stroke-color="#3465a4""##
+    };
+    let wrap = if shape.parallel {
+        "parallel"
+    } else {
+        "run-through"
+    };
+    let (rel, pos) = if shape.content_left {
+        ("page-content", "left")
+    } else if shape.page_x {
+        ("page", "from-left")
+    } else {
+        ("paragraph", "from-left")
+    };
     *styles += &format!(
-        r##"<style:style style:name="{key}" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="{}" svg:stroke-color="#3465a4" style:wrap="run-through" style:run-through="{layer}" style:vertical-pos="from-top" style:vertical-rel="{vertical}" style:horizontal-pos="from-left" style:horizontal-rel="paragraph"/></style:style>"##,
+        r##"<style:style style:name="{key}" style:family="graphic"{parent}><style:graphic-properties draw:fill="solid" draw:fill-color="{}" {stroke}{extras} style:wrap="{wrap}" style:run-through="{layer}" style:vertical-pos="from-top" style:vertical-rel="{vertical}" style:horizontal-pos="{pos}" style:horizontal-rel="{rel}"/></style:style>"##,
         shape.fill
     );
     if matches!(shape.kind, "rect" | "oval") {
@@ -161,6 +237,13 @@ pub(super) fn write(
         };
         *body += &format!(
             r#"<draw:{tag} draw:style-name="{key}" text:anchor-type="paragraph" draw:z-index="{}" svg:x="{x}pt" svg:y="{y}pt" svg:width="{w}pt" svg:height="{h}pt"><text:p/></draw:{tag}>"#,
+            shape.z
+        );
+        return;
+    }
+    if shape.kind == "round-rectangle" {
+        *body += &format!(
+            r#"<draw:custom-shape draw:style-name="{key}" text:anchor-type="paragraph" draw:z-index="{}" svg:x="{x}pt" svg:y="{y}pt" svg:width="{w}pt" svg:height="{h}pt">"#,
             shape.z
         );
         return;
@@ -177,13 +260,26 @@ pub(super) fn write(
 #[test]
 fn anchored_shapes_do_not_add_paragraphs() {
     let mut doc = Doc::default();
-    for kind in ["ellipse", "rectangle", "isosceles-triangle", "rect", "oval"] {
+    for kind in [
+        "diamond",
+        "ellipse",
+        "rectangle",
+        "isosceles-triangle",
+        "rect",
+        "oval",
+    ] {
         doc.paras[0].odt_shapes.push(Shape {
             kind,
             rect: [12., 5., 70., 40.],
             fill: "#129999".into(),
             bottom: false,
             page_relative: kind == "rect",
+            avoid_overlap: false,
+            margins: Default::default(),
+            no_stroke: false,
+            page_x: false,
+            content_left: false,
+            parallel: false,
             behind: false,
             z: 2,
         });
@@ -202,6 +298,12 @@ fn bottom_anchor_survives_paper_and_margin_changes() {
         fill: "#124812".into(),
         page_relative: true,
         bottom: true,
+        avoid_overlap: false,
+        margins: Default::default(),
+        no_stroke: false,
+        page_x: false,
+        content_left: false,
+        parallel: false,
         behind: false,
         z: 0,
     });
@@ -212,4 +314,121 @@ fn bottom_anchor_survives_paper_and_margin_changes() {
     let shape = &d.paras[0].odt_shapes[0];
     assert!(shape.bottom);
     assert!((shape.placed(&d.initial.paper).rect[1] - 722.).abs() < 0.01);
+}
+
+// Writer stores editable tables inside shapes in its extension namespace.
+// Retain only geometry vocabulary, never arbitrary foreign child XML.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Container {
+    pub(super) id: usize,
+    shape: Shape,
+    geometry: String,
+}
+impl Container {
+    pub(super) fn read(n: Node, styles: &Styles, paper: &Paper, fill: &str) -> Option<Self> {
+        let shape = read(n, styles, paper, fill)?;
+        if shape.kind != "round-rectangle" {
+            return None;
+        }
+        let geo = n.children().find(|x| x.has_tag_name("enhanced-geometry"))?;
+        let mut geometry = String::from(
+            r#"<draw:enhanced-geometry draw:type="round-rectangle" svg:viewBox="0 0 21600 21600""#,
+        );
+        let attrs = |dst: &mut String, node: Node, keys: &[&str]| {
+            for key in keys {
+                let val = attr(node, key);
+                if !val.is_empty() {
+                    *dst += &format!(r#" draw:{key}="{}""#, esc(val));
+                }
+            }
+        };
+        attrs(
+            &mut geometry,
+            geo,
+            &[
+                "modifiers",
+                "enhanced-path",
+                "path-stretchpoint-x",
+                "path-stretchpoint-y",
+                "text-areas",
+            ],
+        );
+        geometry.push('>');
+        for child in geo.children().filter(Node::is_element) {
+            match child.tag_name().name() {
+                "equation" => {
+                    geometry += "<draw:equation";
+                    attrs(&mut geometry, child, &["name", "formula"]);
+                }
+                "handle" => {
+                    geometry += "<draw:handle";
+                    attrs(
+                        &mut geometry,
+                        child,
+                        &[
+                            "handle-position",
+                            "handle-switched",
+                            "handle-range-x-minimum",
+                            "handle-range-x-maximum",
+                        ],
+                    );
+                }
+                _ => continue,
+            }
+            geometry += "/>";
+        }
+        geometry += "</draw:enhanced-geometry>";
+        Some(Self {
+            id: n.range().start,
+            shape,
+            geometry,
+        })
+    }
+    pub(super) fn wrap(
+        &self,
+        body: &mut String,
+        start: usize,
+        paper: &Paper,
+        i: usize,
+        styles: &mut String,
+    ) {
+        let blocks = body.split_off(start);
+        *body += r#"<text:p xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0">"#;
+        write(&self.shape, paper, &format!("Container{i}"), body, styles);
+        *body += &blocks
+            .replace("<table:", "<loext:")
+            .replace("</table:", "</loext:");
+        *body += &self.geometry;
+        *body += "</draw:custom-shape></text:p>";
+    }
+}
+
+#[test]
+fn editable_table_in_rounded_frame() {
+    let mut d = Doc::default();
+    let group=std::sync::Arc::new(Container{
+        id:1,
+        shape:Shape{
+        kind:"round-rectangle",rect:[1.,2.,200.,150.],fill:"#126434".into(),
+        avoid_overlap:false,margins:Default::default(),no_stroke:true,page_x:false,content_left:false,parallel:false,page_relative:false,bottom:false,behind:false,z:0},
+        geometry:r#"<draw:enhanced-geometry draw:type="round-rectangle" svg:viewBox="0 0 21600 21600" draw:modifiers="3600"><draw:equation draw:name="f0" draw:formula="45"/></draw:enhanced-geometry>"#.into(),
+    });
+    d.replace(0..0, "Intro\nA\tB\nFin", &Font::default());
+    d.paras = vec![
+        Para {
+            odt_container: Some(group.clone()),
+            ..Default::default()
+        };
+        3
+    ];
+    d.paras[1].table = Some(Default::default());
+    let mut c = exchange(&d, "round-table");
+    assert_eq!(d.text, c.text);
+    c.replace(8..9, "Test", &Font::default());
+    let copy = exchange(&c, "round-table-edit");
+    assert_eq!(copy.text, c.text);
+    assert!(copy.paras[1].table.is_some());
+    for p in &copy.paras {
+        assert_eq!(p.odt_container.as_ref().unwrap().geometry, group.geometry);
+    }
 }
