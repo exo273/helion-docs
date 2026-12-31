@@ -1,9 +1,12 @@
 use super::*;
 
-// Only retain the wrapper when the entire editable paragraph belongs to
-// one frame. Mixed content must stay outside the frame on export.
+// A leading frame ends at the first line break. Following text stays outside.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextBox {
+    pub(super) inline: bool,
+    parentless: bool,
+    pub(super) leading: bool,
+    paragraph: Option<(u8, f64, f64)>,
     dimensions: Vec<(&'static str, String)>,
     properties: Vec<(&'static str, String)>,
     minimum: Option<f64>,
@@ -14,14 +17,30 @@ pub(super) fn read(n: Node, styles: &Styles) -> Option<TextBox> {
         .children()
         .filter(|c| c.is_element() || c.text().is_some_and(|t| !t.trim().is_empty()));
     let frame = children.next()?;
+    let mut item = parse_frame(frame, styles)?;
     if children.next().is_some() {
-        return None;
+        let line = frame.descendants().find(|v| v.has_tag_name("p"))?;
+        if item.inline
+            || n.children().filter(|v| v.has_tag_name("frame")).count() != 1
+            || !line
+                .descendants()
+                .any(|v| v.is_text() && !v.text().unwrap_or("").trim().is_empty())
+            || line
+                .descendants()
+                .any(|v| v.has_tag_name("line-break") || v.has_tag_name("tab"))
+        {
+            return None;
+        }
+        let mut inner = Para::default();
+        apply(styles, attr(line, "style-name"), &mut inner, 0);
+        item.leading = true;
+        item.paragraph = Some((inner.align, inner.before, inner.after));
     }
-    parse_frame(frame, styles)
+    Some(item)
 }
-fn parse_frame(frame: Node, styles: &Styles) -> Option<TextBox> {
+pub(super) fn parse_frame(frame: Node, styles: &Styles) -> Option<TextBox> {
     if !frame.has_tag_name("frame")
-        || attr(frame, "anchor-type") != "paragraph"
+        || !matches!(attr(frame, "anchor-type"), "paragraph" | "as-char")
         || !attr(frame, "transform").is_empty()
     {
         return None;
@@ -74,6 +93,8 @@ fn parse_frame(frame: Node, styles: &Styles) -> Option<TextBox> {
                 "style:run-through",
                 "fo:background-color",
                 "style:background-transparency",
+                "draw:stroke",
+                "fo:min-height",
                 "draw:fill",
                 "draw:fill-color",
                 "draw:opacity",
@@ -122,6 +143,13 @@ fn parse_frame(frame: Node, styles: &Styles) -> Option<TextBox> {
         }
     }
     Some(TextBox {
+        parentless: attr(frame, "anchor-type") == "as-char"
+            && styles
+                .get(attr(frame, "style-name"))
+                .is_some_and(|v| attr(*v, "parent-style-name").is_empty()),
+        inline: attr(frame, "anchor-type") == "as-char",
+        leading: false,
+        paragraph: None,
         dimensions,
         properties,
         minimum,
@@ -162,16 +190,31 @@ impl TextBox {
         for paint in &self.paints {
             props += &format!(r#" draw:{}="Box{i}{}""#, paint.reference, paint.tag);
         }
+        let parent = if self.parentless {
+            ""
+        } else {
+            r#" style:parent-style-name="Frame""#
+        };
         *styles += &format!(
-            r#"<style:style style:name="Box{i}" style:family="graphic" style:parent-style-name="Frame"><style:graphic-properties xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"{}/></style:style>"#,
+            r#"<style:style style:name="Box{i}" style:family="graphic"{parent}><style:graphic-properties xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"{}/></style:style>"#,
             props
         );
         let min = self
             .minimum
             .map(|v| format!(r#" fo:min-height="{v}pt""#))
             .unwrap_or_default();
+        let anchor = if self.inline { "as-char" } else { "paragraph" };
+        let inner = if let Some((align, top, bottom)) = self.paragraph {
+            let a = ["start", "center", "end", "justify"][usize::from(align.min(3))];
+            *styles += &format!(
+                r#"<style:style style:name="Inner{i}" style:family="paragraph"><style:paragraph-properties fo:text-align="{a}" fo:margin-top="{top}pt" fo:margin-bottom="{bottom}pt"/></style:style>"#
+            );
+            format!(r#" text:style-name="Inner{i}""#)
+        } else {
+            String::new()
+        };
         *body += &format!(
-            r#"<draw:frame draw:style-name="Box{i}" text:anchor-type="paragraph"{}><draw:text-box{min}><text:p>"#,
+            r#"<draw:frame draw:style-name="Box{i}" text:anchor-type="{anchor}"{}><draw:text-box{min}><text:p{inner}>"#,
             attrs(&dimensions)
         );
     }
@@ -181,6 +224,10 @@ fn editable_frame() {
     let mut d = Doc::default();
     d.append("Texto", &Default::default());
     d.paras[0].odt_box_frame = Some(TextBox {
+        inline: false,
+        parentless: false,
+        leading: false,
+        paragraph: None,
         dimensions: vec![("svg:width", "3cm".into())],
         minimum: Some(25.),
         paints: vec![],
@@ -410,6 +457,10 @@ fn frame_paints_survive_two_saves() {
         ),
     ] {
         d.paras[0].odt_decorations.push(TextBox {
+            inline: false,
+            parentless: false,
+            leading: false,
+            paragraph: None,
             dimensions: vec![("svg:width", "2cm".into())],
             minimum: Some(24.),
             properties: vec![("draw:fill", tag.into())],
@@ -428,6 +479,10 @@ fn frame_paints_survive_two_saves() {
 #[test]
 fn page_relative_box_uses_section_height() {
     let b = TextBox {
+        inline: false,
+        parentless: false,
+        leading: false,
+        paragraph: None,
         dimensions: vec![
             ("style:rel-height", "20%".into()),
             ("svg:height", "10pt".into()),
@@ -444,4 +499,26 @@ fn page_relative_box_uses_section_height() {
     b.open(792., "test", &mut body, &mut styles);
     assert!(body.contains(r#"svg:height="158.4pt""#) && body.contains(r#"style:rel-width="40%""#));
     assert!(!body.contains("rel-height") && !styles.contains("loext:rel-"));
+}
+
+#[test]
+fn leading_frame_excludes_following_text() {
+    let path = std::env::temp_dir().join(format!("{}.odt", glib::uuid_string_random()));
+    let body = r#"<text:p><draw:frame text:anchor-type="paragraph" svg:width="8cm"><draw:text-box><text:p>Árbol</text:p></draw:text-box></draw:frame>Después</text:p>"#;
+    std::fs::write(
+        &path,
+        package(
+            "text",
+            content("text", "", body),
+            &paper_styles(&Section::default(), "en-US"),
+            &[],
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let doc = open(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let copy = exchange(&doc, "mixed-frame.odt");
+    assert_eq!(copy.text, "Árbol\u{2028}Después");
+    assert!(copy.paras[0].odt_box_frame.as_ref().unwrap().leading);
 }

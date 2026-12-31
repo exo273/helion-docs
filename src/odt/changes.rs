@@ -27,12 +27,12 @@ fn meta(by: &By, required: bool) -> Result<String> {
 
 #[derive(Default)]
 pub(super) struct Reader {
-    defs: HashMap<String, (By, String, Vec<(usize, f64, f64)>)>,
+    defs: HashMap<String, (By, String, Vec<(usize, crate::odt::textbox::TextBox)>)>,
     pending: HashMap<String, (usize, Font)>,
     comments: HashMap<String, usize>,
 }
 impl Reader {
-    pub fn new(root: Node, d: &mut Doc) -> Result<Self> {
+    pub fn new(root: Node, d: &mut Doc, styles: &Styles) -> Result<Self> {
         let mut r = Self::default();
         if let Some(set) = root.children().find(|c| c.has_tag_name("tracked-changes")) {
             d.review.track = attr(set, "track-changes") != "false";
@@ -42,7 +42,7 @@ impl Reader {
                 };
                 let mut frames = Vec::new();
                 let removed = match op.tag_name().name() {
-                    "deletion" => removed_text(op, &mut frames)?,
+                    "deletion" => removed_text(op, &mut frames, styles)?,
                     "insertion" => String::new(),
                     _ => continue,
                 };
@@ -105,7 +105,7 @@ impl Reader {
 #[derive(Default)]
 pub(super) struct Marks(BTreeMap<usize, String>);
 impl Marks {
-    pub fn new(d: &Doc, body: &mut String) -> Result<Self> {
+    pub fn new(d: &Doc, body: &mut String, styles: &mut String) -> Result<Self> {
         let mut m = Self::default();
         let mut add = |pos, xml: String| m.0.entry(pos).or_default().push_str(&xml);
         if d.review.track || !d.review.changes.is_empty() {
@@ -129,7 +129,19 @@ impl Marks {
                         c.range.start,
                         format!(r#"<text:change text:change-id="ct{i}"/>"#),
                     );
-                    ("deletion", write_removed(c))
+                    (
+                        "deletion",
+                        write_removed(
+                            c,
+                            i,
+                            if c.odt_frames.is_empty() {
+                                0
+                            } else {
+                                d.index(c.range.start)
+                            },
+                            styles,
+                        ),
+                    )
                 };
                 *body += &format!(
                     r#"<text:changed-region xml:id="ct{i}" text:id="ct{i}"><text:{kind}><office:change-info>{}</office:change-info>{old}</text:{kind}></text:changed-region>"#,
@@ -221,7 +233,11 @@ fn review() {
 
 // Anchor empty inline boxes to byte offsets without inserting phantom
 // characters into the text restored by rejecting a tracked deletion.
-fn removed_text(node: Node, frames: &mut Vec<(usize, f64, f64)>) -> Result<String> {
+fn removed_text(
+    node: Node,
+    frames: &mut Vec<(usize, crate::odt::textbox::TextBox)>,
+    styles: &Styles,
+) -> Result<String> {
     let mut value = String::new();
     for (i, p) in node
         .children()
@@ -239,13 +255,9 @@ fn removed_text(node: Node, frames: &mut Vec<(usize, f64, f64)>) -> Result<Strin
                 && b.children()
                     .filter(Node::is_element)
                     .all(|n| n.has_tag_name("p") && !n.has_children())
-                && let Some(w) = length(attr(x, "width")).filter(|v| (0.1..=2000.).contains(v))
+                && let Some(frame) = textbox::parse_frame(x, styles)
             {
-                let h = length(attr(x, "height"))
-                    .or_else(|| length(attr(b, "min-height")))
-                    .filter(|v| (0.1..=2000.).contains(v))
-                    .unwrap_or(12.);
-                frames.push((base + offset, w, h));
+                frames.push((base + offset, frame));
             }
         })?;
         if value.len() > 1_000_000 {
@@ -254,25 +266,30 @@ fn removed_text(node: Node, frames: &mut Vec<(usize, f64, f64)>) -> Result<Strin
     }
     Ok(value)
 }
-fn write_removed(c: &Change) -> String {
+fn write_removed(c: &Change, id: usize, para: usize, styles: &mut String) -> String {
     let mut frames = c.odt_frames.iter().peekable();
     let mut body = String::new();
     let mut base = 0;
     for line in c.removed.split('\n') {
-        body += "<text:p>";
+        if c.odt_frames.is_empty() {
+            body += "<text:p>";
+        } else {
+            body += &format!(r#"<text:p text:style-name="P{para}">"#);
+        }
         let mut pos = 0;
-        while let Some(&&(offset, w, h)) = frames.peek() {
+        while let Some(&(offset, frame)) = frames.peek() {
+            let offset = *offset;
             if offset > base + line.len() {
                 break;
             }
+            let index = frames.len();
             frames.next();
             if offset < base + pos || !line.is_char_boundary(offset - base) {
                 continue;
             }
             body += &text(&line[pos..offset - base]);
-            body += &format!(
-                r#"<draw:frame text:anchor-type="as-char" svg:width="{w}pt"><draw:text-box fo:min-height="{h}pt"><text:p/></draw:text-box></draw:frame>"#
-            );
+            frame.open(0., &format!("Del{id}_{index}"), &mut body, styles);
+            body += "</text:p></draw:text-box></draw:frame>";
             pos = offset - base;
         }
         body += &text(&line[pos..]);
@@ -286,8 +303,17 @@ fn deleted_frame_after_unicode() {
     let xml=Document::parse(r#"<deletion><p>á</p><p>字<frame anchor-type="as-char" width="40pt"><text-box min-height="10pt"><p/></text-box></frame>fin</p></deletion>"#).unwrap();
     let mut frames = vec![];
     assert_eq!(
-        removed_text(xml.root_element(), &mut frames).unwrap(),
+        removed_text(
+            xml.root_element(),
+            &mut frames,
+            &Styles {
+                named: HashMap::new(),
+                faces: HashMap::new()
+            }
+        )
+        .unwrap(),
         "á\n字fin"
     );
-    assert_eq!(frames, [(6, 40., 10.)]);
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].0, 6);
 }

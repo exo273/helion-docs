@@ -212,7 +212,7 @@ impl Lists {
 pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
     let mut styles = String::new();
     let mut body = String::new();
-    let mut marks = changes::Marks::new(doc, &mut body)?;
+    let mut marks = changes::Marks::new(doc, &mut body, &mut styles)?;
     let mut lists = Lists::default();
     labels::styles(doc, &mut styles);
     for kind in [1, 2] {
@@ -346,7 +346,10 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             p.first,
             structure::properties(p),
             // Empty paragraphs have no text run to carry their line metrics.
-            if line.is_empty() || p.odt_label.is_some() {
+            if line.is_empty()
+                || p.odt_label.is_some()
+                || p.odt_decorations.iter().any(|b| b.inline)
+            {
                 font_style(&p.font)
             } else {
                 String::new()
@@ -462,7 +465,14 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                     floating::write(pic, &mut body, &mut styles, &mut pics);
                 }
             }
-            let frame = p.odt_box_frame.as_ref().filter(|_| !table);
+            let frame = p
+                .odt_box_frame
+                .as_ref()
+                .filter(|b| !table && (!b.leading || cell.contains('\u{2028}')));
+            let boundary = frame
+                .filter(|b| b.leading)
+                .and_then(|_| cell.find('\u{2028}'))
+                .map(|n| pos + n);
             if let Some(frame) = frame {
                 frame.open(paper.h, &i.to_string(), &mut body, &mut styles);
             }
@@ -470,52 +480,64 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             if marked {
                 body += &format!(r#"<text:bookmark-start text:name="{}"/>"#, esc(&p.bookmark));
             }
-            for (range, f) in doc.runs(pos..pos + cell.len()) {
-                marks.emit(&mut body, range.start);
-                if let Some(field) = fields::write(f, &doc.text[range.clone()], range.start) {
-                    body += &field;
-                    continue;
+            let end = pos + cell.len();
+            for section in std::iter::once(pos..boundary.unwrap_or(end))
+                .chain(boundary.map(|b| b + '\u{2028}'.len_utf8()..end))
+            {
+                if let Some(at) = boundary
+                    && section.start > at
+                {
+                    marks.emit(&mut body, at);
+                    body += "</text:p></draw:text-box></draw:frame>";
                 }
-                let style = font_style(f);
-                let next = fonts.len();
-                let num = fonts.entry(style).or_insert(next);
-                if let Some(url) = &f.link {
-                    body += &format!(r#"<text:a xlink:type="simple" xlink:href="{}">"#, esc(url));
-                }
-                body += &format!("<text:span text:style-name=\"T{num}\">");
-                let mut at = range.start;
-                for (offset, pic) in doc.images.range(range.clone()) {
-                    marks.chunk(&mut body, doc, at, *offset);
-                    marks.emit(&mut body, *offset);
-                    let mut vector = String::new();
-                    if let Some(svg) = &pic.odt_svg
-                        && pic.crop == [0; 4]
-                    {
-                        let path = format!("Pictures/image{}.svg", pics.len());
-                        vector = format!(
-                            r#"<draw:image xlink:href="{path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#
-                        );
-                        pics.push((path, svg.as_ref()));
+                for (range, f) in doc.runs(section) {
+                    marks.emit(&mut body, range.start);
+                    if let Some(field) = fields::write(f, &doc.text[range.clone()], range.start) {
+                        body += &field;
+                        continue;
                     }
-                    let file = format!("Pictures/image{}.png", pics.len());
-                    body += &format!(
-                        r#"<draw:frame text:anchor-type="as-char" svg:width="{}pt" svg:height="{}pt">{vector}<draw:image xlink:href="{file}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
-                        pic.w, pic.h
-                    );
-                    pics.push((file, pic.png.as_slice()));
-                    at = offset + '\u{fffc}'.len_utf8();
-                }
-                marks.chunk(&mut body, doc, at, range.end);
-                body += "</text:span>";
-                if f.link.is_some() {
-                    body += "</text:a>";
+                    let style = font_style(f);
+                    let next = fonts.len();
+                    let num = fonts.entry(style).or_insert(next);
+                    if let Some(url) = &f.link {
+                        body +=
+                            &format!(r#"<text:a xlink:type="simple" xlink:href="{}">"#, esc(url));
+                    }
+                    body += &format!("<text:span text:style-name=\"T{num}\">");
+                    let mut at = range.start;
+                    for (offset, pic) in doc.images.range(range.clone()) {
+                        marks.chunk(&mut body, doc, at, *offset);
+                        marks.emit(&mut body, *offset);
+                        let mut vector = String::new();
+                        if let Some(svg) = &pic.odt_svg
+                            && pic.crop == [0; 4]
+                        {
+                            let path = format!("Pictures/image{}.svg", pics.len());
+                            vector = format!(
+                                r#"<draw:image xlink:href="{path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#
+                            );
+                            pics.push((path, svg.as_ref()));
+                        }
+                        let file = format!("Pictures/image{}.png", pics.len());
+                        body += &format!(
+                            r#"<draw:frame text:anchor-type="as-char" svg:width="{}pt" svg:height="{}pt">{vector}<draw:image xlink:href="{file}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
+                            pic.w, pic.h
+                        );
+                        pics.push((file, pic.png.as_slice()));
+                        at = offset + '\u{fffc}'.len_utf8();
+                    }
+                    marks.chunk(&mut body, doc, at, range.end);
+                    body += "</text:span>";
+                    if f.link.is_some() {
+                        body += "</text:a>";
+                    }
                 }
             }
             marks.emit(&mut body, pos + cell.len());
             if marked {
                 body += &format!(r#"<text:bookmark-end text:name="{}"/>"#, esc(&p.bookmark));
             }
-            if frame.is_some() {
+            if frame.is_some() && boundary.is_none() {
                 body += "</text:p></draw:text-box></draw:frame>";
             }
             body += &format!("</text:{tag}>");
@@ -708,12 +730,25 @@ fn inline(
     if depth > 64 {
         return Err("ODT · nesting".into());
     }
+    let has_frame = n.children().any(|v| v.has_tag_name("frame"));
     for x in n.children() {
         if d.text.len() > 4_000_000 {
             return Err("ODT · 4 MB".into());
         }
         let f = &p.font;
         if x.is_text() {
+            if x.text()
+                .is_some_and(|t| t.contains('\n') && t.trim().is_empty())
+                && has_frame
+            {
+                if x.prev_sibling()
+                    .is_some_and(|v| v.has_tag_name("frame") && attr(v, "anchor-type") == "as-char")
+                    && x.next_sibling().is_some_and(|v| v.has_tag_name("change"))
+                {
+                    d.append(" ", f);
+                }
+                continue;
+            }
             d.append(&x.text().unwrap_or("").replace(['\n', '\r', '\t'], " "), f);
             continue;
         }
@@ -760,9 +795,13 @@ fn inline(
                         if i > 0 {
                             d.append("\u{2028}", f);
                         }
-                        inline(line, d, p, z, styles, reader, depth + 1)?;
+                        let mut inner = p.clone();
+                        if p.odt_box_frame.as_ref().is_some_and(|b| b.leading) {
+                            apply(styles, attr(line, "style-name"), &mut inner, 0);
+                        }
+                        inline(line, d, &inner, z, styles, reader, depth + 1)?;
                     }
-                    if p.odt_box_frame.is_none()
+                    if p.odt_box_frame.as_ref().is_none_or(|b| b.leading)
                         && d.text.len() > start
                         && x.next_siblings()
                             .skip(1)
@@ -1038,7 +1077,7 @@ pub fn open(path: &Path) -> Result<Doc> {
         .and_then(|n| n.children().find(|x| x.has_tag_name("text")))
         .ok_or("ODT · office:text")?;
     d.page_images = floating::page_images(root, &mut z, &styles, &mut floating_budget)?;
-    let mut reader = changes::Reader::new(root, &mut d)?;
+    let mut reader = changes::Reader::new(root, &mut d, &styles)?;
     let mut structure = structure::Structure::default();
     let default_fill = shared
         .descendants()

@@ -37,7 +37,7 @@ pub struct Thread {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
-    pub(crate) odt_frames: Vec<(usize, f64, f64)>,
+    pub(crate) odt_frames: Vec<(usize, crate::odt::textbox::TextBox)>,
     pub source_id: Option<String>,
     pub range: Range<usize>,
     pub by: By,
