@@ -1962,3 +1962,51 @@ fn vertical_text_roundtrip() {
     assert_eq!(b.paras[0].odt_direction, Some("tb-lr"));
     assert_eq!(b.spans[0].style.odt_rotation, f.odt_rotation);
 }
+
+#[test]
+fn interleaved_picture_and_rotations_survive_two_saves() {
+    let mut doc = Doc::default();
+    doc.append("Inicio ", &Font::default());
+    let at = doc.text.len() + "Árbol ".len();
+    doc.append(
+        "Árbol \u{fffc} Norte",
+        &Font {
+            odt_rotation: Some((90, true)),
+            ..Font::default()
+        },
+    );
+    doc.append(" Final", &Font::default());
+    let surface = gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, 80, 40).unwrap();
+    let c = gtk::cairo::Context::new(&surface).unwrap();
+    c.set_source_rgb(0.12, 0.35, 0.9);
+    c.paint().unwrap();
+    c.set_source_rgb(1., 1., 1.);
+    c.move_to(10., 20.);
+    c.line_to(65., 20.);
+    c.move_to(51., 8.);
+    c.line_to(65., 20.);
+    c.line_to(51., 32.);
+    c.set_line_width(4.);
+    c.stroke().unwrap();
+    let mut png = vec![];
+    surface.write_to_png(&mut png).unwrap();
+    doc.images.insert(at, word::image(&png, 200.).unwrap());
+    let copy = exchange(&exchange(&doc, "mixed-first.odt"), "mixed.odt");
+    assert_eq!(copy.text, doc.text);
+    assert!(copy.images.contains_key(&at));
+    let b = crate::layout::Book::new(&copy);
+    let frame = b.frames(0).next().unwrap();
+    assert_eq!(frame.at, at);
+    assert!(frame.x > b.lines[0].cx(7));
+    assert!(b.lines[0].cx(copy.text.len()) > frame.x + frame.w);
+    assert!(b.pdf(&copy).is_ok());
+    doc.paras[0].odt_direction = Some("tb-lr");
+    for span in &mut doc.spans {
+        span.style.odt_rotation = None;
+    }
+    let vertical = exchange(&doc, "upright.odt");
+    let b = crate::layout::Book::new(&vertical);
+    let frame = b.frames(0).next().unwrap();
+    assert!((frame.w - 2. * frame.h).abs() < 0.1);
+    assert!((frame.y - b.lines[0].caret(at).1).abs() < 0.1);
+}
