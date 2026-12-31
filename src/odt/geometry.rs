@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Shape {
+    outline: Option<freeform::Outline>,
     pub(super) tile: Option<tile::Tile>,
     avoid_overlap: bool,
     margins: [String; 4],
@@ -74,6 +75,11 @@ impl Shape {
         c.translate(left + x, if self.page_relative { y } else { top + y });
         c.new_path();
         match self.kind {
+            "freeform" => {
+                if let Some(o) = &self.outline {
+                    o.draw(c, w, h)
+                }
+            }
             "ellipse" | "oval" => {
                 let _ = c.save();
                 c.scale(w * 0.5, h * 0.5);
@@ -101,7 +107,9 @@ impl Shape {
         if let Some(t) = &self.tile {
             t.source(c, w, h);
         }
-        let _ = c.fill_preserve();
+        if !self.outline.as_ref().is_some_and(|o| o.hollow) {
+            let _ = c.fill_preserve();
+        }
         if self.no_stroke {
             c.new_path();
             let _ = c.restore();
@@ -109,6 +117,15 @@ impl Shape {
         }
         c.set_source_rgb(52. / 255., 101. / 255., 164. / 255.);
         c.set_line_width(0.5);
+        if let Some(o) = &self.outline {
+            let v = u32::from_str_radix(&o.stroke[1..], 16).unwrap_or_default();
+            c.set_source_rgb(
+                ((v >> 16) & 255) as f64 / 255.,
+                ((v >> 8) & 255) as f64 / 255.,
+                (v & 255) as f64 / 255.,
+            );
+            c.set_line_width(o.width.max(0.1));
+        }
         let _ = c.stroke();
         let _ = c.restore();
     }
@@ -132,7 +149,9 @@ pub(super) fn read(n: Node, styles: &Styles, paper: &Paper, default_fill: &str) 
         return None;
     }
     let primitive = matches!(n.tag_name().name(), "rect" | "ellipse");
-    let kind = if primitive {
+    let kind = if matches!(n.tag_name().name(), "path" | "polygon" | "polyline") {
+        "freeform"
+    } else if primitive {
         if n.has_tag_name("rect") {
             "rect"
         } else {
@@ -150,7 +169,21 @@ pub(super) fn read(n: Node, styles: &Styles, paper: &Paper, default_fill: &str) 
         .get(attr(n, "style-name"))?
         .children()
         .find(|v| v.has_tag_name("graphic-properties"))?;
+    let outline = if kind == "freeform" {
+        Some(freeform::Outline::read(n, prop)?)
+    } else {
+        None
+    };
     let fill = attr(prop, "fill-color");
+    let fill = if kind == "freeform" && fill.is_empty() {
+        if default_fill.is_empty() {
+            "#ffffff"
+        } else {
+            default_fill
+        }
+    } else {
+        fill
+    };
     let fill = if attr(prop, "fill") == "bitmap" && fill.is_empty() {
         "#ffffff"
     } else if (primitive || block_shape(n)) && fill.is_empty() {
@@ -181,6 +214,7 @@ pub(super) fn read(n: Node, styles: &Styles, paper: &Paper, default_fill: &str) 
         rect[1] -= paper.h - paper.margins[3];
     }
     Some(Shape {
+        outline,
         tile: None,
         avoid_overlap: attr(prop, "allow-overlap") == "false",
         margins: ["margin-left", "margin-right", "margin-top", "margin-bottom"].map(|key| {
@@ -252,13 +286,25 @@ pub(super) fn write(
     if shape.kind == "round-rectangle" {
         extras += r#" draw:textarea-horizontal-align="justify" draw:textarea-vertical-align="middle" draw:auto-grow-height="false""#;
     }
-    let paint = shape
+    let mut paint = shape
         .tile
         .as_ref()
         .map(|t| t.properties(&key))
         .unwrap_or_else(|| format!(r#"draw:fill="solid" draw:fill-color="{}""#, shape.fill));
+    let mut line = String::new();
+    if let Some(o) = &shape.outline {
+        if o.hollow {
+            paint = r#"draw:fill="none""#.into();
+        }
+        line = format!(
+            r#"draw:stroke="solid" svg:stroke-color="{}" svg:stroke-width="{}pt""#,
+            o.stroke, o.width
+        );
+    }
     let stroke = if shape.no_stroke {
         r#"draw:stroke="none""#
+    } else if !line.is_empty() {
+        &line
     } else {
         r##"svg:stroke-color="#3465a4""##
     };
@@ -277,6 +323,10 @@ pub(super) fn write(
     *styles += &format!(
         r##"<style:style style:name="{key}" style:family="graphic"{parent}><style:graphic-properties {paint} {stroke}{extras} style:wrap="{wrap}" style:run-through="{layer}" style:vertical-pos="from-top" style:vertical-rel="{vertical}" style:horizontal-pos="{pos}" style:horizontal-rel="{rel}"/></style:style>"##
     );
+    if let Some(o) = &shape.outline {
+        *body += &o.element(&key, shape.z, [x, y, w, h]);
+        return;
+    }
     if matches!(shape.kind, "rect" | "oval") {
         let tag = if shape.kind == "rect" {
             "rect"
@@ -322,6 +372,7 @@ fn anchored_shapes_do_not_add_paragraphs() {
             fill: "#129999".into(),
             bottom: false,
             page_relative: kind == "rect",
+            outline: None,
             tile: None,
             avoid_overlap: false,
             margins: Default::default(),
@@ -347,6 +398,7 @@ fn bottom_anchor_survives_paper_and_margin_changes() {
         fill: "#124812".into(),
         page_relative: true,
         bottom: true,
+        outline: None,
         tile: None,
         avoid_overlap: false,
         margins: Default::default(),
@@ -458,7 +510,7 @@ fn editable_table_in_rounded_frame() {
     let mut d = Doc::default();
     let group=std::sync::Arc::new(Container{
         id:1,
-        shape:Shape{tile:None,
+        shape:Shape{outline:None,tile:None,
         kind:"round-rectangle",rect:[1.,2.,200.,150.],fill:"#126434".into(),
         avoid_overlap:false,margins:Default::default(),no_stroke:true,page_x:false,content_left:false,parallel:false,page_relative:false,bottom:false,behind:false,z:0},
         geometry:r#"<draw:enhanced-geometry draw:type="round-rectangle" svg:viewBox="0 0 21600 21600" draw:modifiers="3600"><draw:equation draw:name="f0" draw:formula="45"/></draw:enhanced-geometry>"#.into(),

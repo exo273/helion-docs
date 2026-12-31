@@ -4,6 +4,7 @@ mod changes;
 mod fields;
 pub(crate) mod floating;
 pub(crate) mod footer;
+mod freeform;
 pub(crate) mod geometry;
 pub(crate) mod labels;
 pub(crate) mod masters;
@@ -1205,10 +1206,12 @@ pub fn open(path: &Path) -> Result<Doc> {
             } else {
                 textbox::collect(n, &mut p, &styles, &paints, &mut z, &mut floating_budget)?;
                 p.odt_shapes.clear();
-                for v in n
-                    .children()
-                    .filter(|v| matches!(v.tag_name().name(), "custom-shape" | "rect" | "ellipse"))
-                {
+                for v in n.children().filter(|v| {
+                    matches!(
+                        v.tag_name().name(),
+                        "custom-shape" | "rect" | "ellipse" | "polygon" | "polyline" | "path"
+                    )
+                }) {
                     if let Some(mut shape) =
                         geometry::read(v, &styles, &d.initial.paper, default_fill)
                     {
