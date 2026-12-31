@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Helion Suite RC36
+
+Keep simple inline SVGs alongside PNG fallbacks. Resolve page-relative text box heights to points for strict ODF 1.3 output. The exported height stays fixed if the paper size changes after reopening.
+
 ## Unreleased · Helion Suite RC35
 
 Keep separate character and paragraph borders, padding and shadows on ODT round trips. Character borders use Writer extensions and may be omitted by other readers.
