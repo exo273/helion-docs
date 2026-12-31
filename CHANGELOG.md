@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.44
+
+Docs supports arbitrary text angles, simple lists and rectangular text tables in nested frames. Paragraph-relative frame heights now use standard ODF percentages. Cursor placement and selection follow oblique text in horizontal and vertical writing. Complex cell styles, formulas, merged cells and transformed frames remain limited.
+
 ## 1.0.0-rc.43
 
 Docs composes 90° and 270° runs with vertical writing, preserves headings and multiple paragraphs in text frames, and omits redundant LibreOffice attributes for paragraph-relative image dimensions. Frame support covers direct paragraphs and headings, including empty paragraphs, manual line breaks and text following the frame. Nested frames and internal lists or tables remain limited.
