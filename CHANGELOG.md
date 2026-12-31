@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.40
+
+ODT now preserves inherited vertical writing modes and text rotation on save. The editor and PDF renderer draw character borders and shadows. Full native vertical layout and reflow for border padding remain pending.
+
 ## 1.0.0-rc.39
 
 Numbered headings now keep the line break after the chapter label using the standard number suffix. Older Writer extension markers remain readable. The sample passed ODF 1.3 validation and matched in Writer 24.2.7 and LibreOfficeDev 26.8.
