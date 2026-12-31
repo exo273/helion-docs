@@ -143,6 +143,7 @@ pub struct Band {
 pub struct Para {
     pub(crate) odt_master: Option<usize>,
     pub(crate) odt_label: Option<crate::odt::labels::Label>,
+    pub(crate) odt_decorations: Vec<crate::odt::textbox::TextBox>,
     pub(crate) odt_box_frame: Option<crate::odt::textbox::TextBox>,
     pub(crate) odt_shapes: Vec<crate::odt::geometry::Shape>,
     pub(crate) floating: Vec<crate::odt::floating::Picture>,
@@ -193,6 +194,7 @@ impl Default for Para {
             page: false,
             level: 0,
             odt_label: None,
+            odt_decorations: Vec::new(),
             odt_box_frame: None,
             odt_shapes: Vec::new(),
             floating: Vec::new(),

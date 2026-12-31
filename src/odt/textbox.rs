@@ -7,14 +7,20 @@ pub(crate) struct TextBox {
     dimensions: Vec<(&'static str, String)>,
     properties: Vec<(&'static str, String)>,
     minimum: Option<f64>,
+    paints: Vec<Paint>,
 }
 pub(super) fn read(n: Node, styles: &Styles) -> Option<TextBox> {
     let mut children = n
         .children()
         .filter(|c| c.is_element() || c.text().is_some_and(|t| !t.trim().is_empty()));
     let frame = children.next()?;
-    if children.next().is_some()
-        || !frame.has_tag_name("frame")
+    if children.next().is_some() {
+        return None;
+    }
+    parse_frame(frame, styles)
+}
+fn parse_frame(frame: Node, styles: &Styles) -> Option<TextBox> {
+    if !frame.has_tag_name("frame")
         || attr(frame, "anchor-type") != "paragraph"
         || !attr(frame, "transform").is_empty()
     {
@@ -67,6 +73,24 @@ pub(super) fn read(n: Node, styles: &Styles) -> Option<TextBox> {
                 "style:wrap",
                 "style:run-through",
                 "fo:background-color",
+                "style:background-transparency",
+                "draw:fill",
+                "draw:fill-color",
+                "draw:opacity",
+                "draw:fill-hatch-solid",
+                "draw:fill-image-width",
+                "draw:fill-image-height",
+                "style:repeat",
+                "draw:fill-image-ref-point",
+                "draw:fill-image-ref-point-x",
+                "draw:fill-image-ref-point-y",
+                "draw:tile-repeat-offset",
+                "style:shadow",
+                "draw:shadow-opacity",
+                "fo:margin-left",
+                "fo:margin-right",
+                "fo:margin-top",
+                "fo:margin-bottom",
                 "fo:border",
                 "fo:padding",
                 "fo:padding-left",
@@ -101,19 +125,24 @@ pub(super) fn read(n: Node, styles: &Styles) -> Option<TextBox> {
         dimensions,
         properties,
         minimum,
+        paints: vec![],
     })
 }
 impl TextBox {
-    pub(super) fn open(&self, i: usize, body: &mut String, styles: &mut String) {
+    pub(super) fn open(&self, i: &str, body: &mut String, styles: &mut String) {
         let attrs = |values: &[(&str, String)]| {
             values
                 .iter()
                 .map(|(k, v)| format!(r#" {k}="{}""#, esc(v)))
                 .collect::<String>()
         };
+        let mut props = attrs(&self.properties);
+        for paint in &self.paints {
+            props += &format!(r#" draw:{}="Box{i}{}""#, paint.reference, paint.tag);
+        }
         *styles += &format!(
             r#"<style:style style:name="Box{i}" style:family="graphic" style:parent-style-name="Frame"><style:graphic-properties xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"{}/></style:style>"#,
-            attrs(&self.properties)
+            props
         );
         let min = self
             .minimum
@@ -132,6 +161,7 @@ fn editable_frame() {
     d.paras[0].odt_box_frame = Some(TextBox {
         dimensions: vec![("svg:width", "3cm".into())],
         minimum: Some(25.),
+        paints: vec![],
         properties: vec![
             ("fo:border", "1pt solid #000000".into()),
             ("loext:writing-mode", "bt-lr".into()),
@@ -140,4 +170,226 @@ fn editable_frame() {
     let copy = exchange(&d, "editable-frame");
     assert_eq!(copy.text, d.text);
     assert_eq!(copy.paras[0].odt_box_frame, d.paras[0].odt_box_frame);
+}
+
+// Rebuild named paints using only supported attributes and package-local
+// images. Never import an external URL or copy a raw XML subtree.
+#[derive(Clone, Debug, PartialEq)]
+struct Paint {
+    tag: &'static str,
+    reference: &'static str,
+    values: Vec<(&'static str, String)>,
+    image: Option<std::sync::Arc<[u8]>>,
+}
+const PAINTS: [(&str, &str); 4] = [
+    ("gradient", "fill-gradient-name"),
+    ("hatch", "fill-hatch-name"),
+    ("opacity", "opacity-name"),
+    ("fill-image", "fill-image-name"),
+];
+pub(super) fn definitions<'a>(
+    shared: &'a Document,
+    source: &'a Document,
+) -> HashMap<(&'a str, &'a str), Node<'a, 'a>> {
+    shared
+        .descendants()
+        .chain(source.descendants())
+        .filter(|x| PAINTS.iter().any(|(tag, _)| x.has_tag_name(*tag)))
+        .map(|x| ((x.tag_name().name(), attr(x, "name")), x))
+        .collect()
+}
+pub(super) fn collect(
+    n: Node,
+    p: &mut Para,
+    styles: &Styles,
+    defs: &HashMap<(&str, &str), Node>,
+    z: &mut Archive,
+    budget: &mut usize,
+) -> Result<()> {
+    p.odt_box_frame = read(n, styles);
+    p.odt_decorations.clear();
+    for frame in n.children().filter(|f| f.has_tag_name("frame")) {
+        let item = if let Some(item) = p.odt_box_frame.as_mut() {
+            item
+        } else {
+            if frame.descendants().any(|x| {
+                x.is_text() && !x.text().unwrap_or("").trim().is_empty()
+                    || x.has_tag_name("image")
+                    || x.has_tag_name("object")
+            }) {
+                continue;
+            }
+            let Some(item) = parse_frame(frame, styles) else {
+                continue;
+            };
+            p.odt_decorations.push(item);
+            p.odt_decorations.last_mut().unwrap()
+        };
+        let mut style = attr(frame, "style-name");
+        for _ in 0..16 {
+            let Some(node) = styles.get(style) else { break };
+            if let Some(prop) = node
+                .children()
+                .find(|x| x.has_tag_name("graphic-properties"))
+            {
+                for (tag, reference) in PAINTS {
+                    let name = attr(prop, reference);
+                    if name.is_empty() || item.paints.iter().any(|v| v.tag == tag) {
+                        continue;
+                    }
+                    let Some(&def) = defs.get(&(tag, name)) else {
+                        continue;
+                    };
+                    let mut paint = Paint {
+                        tag,
+                        reference,
+                        values: vec![],
+                        image: None,
+                    };
+                    if tag == "fill-image" {
+                        let path = attr(def, "href");
+                        let path = path.strip_prefix("./").unwrap_or(path);
+                        if !path.starts_with("Pictures/")
+                            || path.contains("..")
+                            || z.index_for_name(path).is_none()
+                        {
+                            continue;
+                        }
+                        let size = z.by_name(path).map_err(err)?.size() as usize;
+                        *budget = budget.checked_sub(size).ok_or("ODT · frame image budget")?;
+                        let bytes = part(z, path)?;
+                        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+                            && !bytes.starts_with(&[255, 216, 255])
+                        {
+                            continue;
+                        }
+                        paint.image = Some(bytes.into());
+                    } else {
+                        for key in [
+                            "style",
+                            "start-color",
+                            "end-color",
+                            "start-intensity",
+                            "end-intensity",
+                            "angle",
+                            "border",
+                            "cx",
+                            "cy",
+                            "color",
+                            "distance",
+                            "rotation",
+                            "start",
+                            "end",
+                        ] {
+                            let v = attr(def, key);
+                            if !v.is_empty() && v.len() <= 80 {
+                                let version = attr(def.document().root_element(), "version");
+                                paint.values.push((key, paint_value(version, key, v)));
+                            }
+                        }
+                    }
+                    item.paints.push(paint);
+                }
+            }
+            style = attr(*node, "parent-style-name");
+            if style.is_empty() {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+pub(super) fn write_paints<'a>(
+    doc: &'a Doc,
+    defs: &mut String,
+    pics: &mut Vec<(String, &'a [u8])>,
+) {
+    // ODF groups each definition kind contiguously. Existing page bitmaps
+    // come last in the shared styles, so append frame bitmaps first.
+    let mut groups = std::collections::BTreeMap::<&str, String>::new();
+    for (i, p) in doc.paras.iter().enumerate() {
+        for (id, item) in p.odt_box_frame.iter().map(|b| (i.to_string(), b)).chain(
+            p.odt_decorations
+                .iter()
+                .enumerate()
+                .map(|(j, b)| (format!("{i}_{j}"), b)),
+        ) {
+            for paint in &item.paints {
+                let tag = paint.tag;
+                let defs = groups.entry(tag).or_default();
+                *defs += &format!(r#"<draw:{tag} draw:name="Box{id}{tag}""#);
+                if let Some(data) = &paint.image {
+                    let ext = if data.starts_with(&[255, 216]) {
+                        "jpg"
+                    } else {
+                        "png"
+                    };
+                    let file = format!("Pictures/box{id}.{ext}");
+                    *defs += &format!(
+                        r#" xlink:href="{file}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad""#
+                    );
+                    pics.push((file, data));
+                }
+                for (key, value) in &paint.values {
+                    *defs += &format!(r#" draw:{key}="{}""#, esc(value));
+                }
+                *defs += "/>";
+            }
+        }
+    }
+    for group in groups.values() {
+        defs.push_str(group);
+    }
+}
+fn paint_value(version: &str, key: &str, v: &str) -> String {
+    // Older Writer documents store unitless gradient angles in tenths of a degree.
+    if matches!(version, "1.0" | "1.1" | "1.2")
+        && matches!(key, "angle" | "rotation")
+        && let Ok(tenths) = v.parse::<i32>()
+    {
+        return format!("{}deg", f64::from(tenths) / 10.);
+    }
+    v.into()
+}
+#[test]
+fn frame_paints_survive_two_saves() {
+    assert_eq!(paint_value("1.2", "angle", "600"), "60deg");
+    assert_eq!(paint_value("1.3", "angle", "60"), "60");
+    assert_eq!(paint_value("1.2", "angle", "60deg"), "60deg");
+    let mut d = Doc::default();
+    for (tag, reference, values) in [
+        (
+            "gradient",
+            "fill-gradient-name",
+            vec![
+                ("style", "linear"),
+                ("start-color", "#123456"),
+                ("end-color", "#abcdef"),
+                ("angle", "60deg"),
+            ],
+        ),
+        (
+            "hatch",
+            "fill-hatch-name",
+            vec![
+                ("style", "single"),
+                ("color", "#000000"),
+                ("distance", "1mm"),
+            ],
+        ),
+    ] {
+        d.paras[0].odt_decorations.push(TextBox {
+            dimensions: vec![("svg:width", "2cm".into())],
+            minimum: Some(24.),
+            properties: vec![("draw:fill", tag.into())],
+            paints: vec![Paint {
+                tag,
+                reference,
+                values: values.into_iter().map(|(k, v)| (k, v.into())).collect(),
+                image: None,
+            }],
+        });
+    }
+    let copy = exchange(&exchange(&d, "painted"), "painted-copy");
+    assert_eq!(copy.paras[0].odt_decorations, d.paras[0].odt_decorations);
 }

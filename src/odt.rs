@@ -41,7 +41,11 @@ fn document_styles<'a>(
         ""
     };
     let mut outline = String::new();
-    if doc.paras.iter().any(|p| p.odt_box_frame.is_some()) {
+    if doc
+        .paras
+        .iter()
+        .any(|p| p.odt_box_frame.is_some() || !p.odt_decorations.is_empty())
+    {
         // Writer applies the frame border and writing direction through this parent.
         outline += r#"<style:style style:name="Frame" style:family="graphic"/>"#;
     }
@@ -122,6 +126,7 @@ fn document_styles<'a>(
         outline += &defs;
         format!(r#"{layouts}</office:automatic-styles><office:master-styles>{masters}"#)
     };
+    textbox::write_paints(doc, &mut outline, pics);
     format!(
         r#"<office:document-styles xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles>{table_defaults}<style:default-style style:family="paragraph">{tabs}<style:text-properties{kern} fo:language="{lang}" fo:country="{region}"/></style:default-style><style:style style:name="Standard" style:family="paragraph"/>{outline}</office:styles><office:automatic-styles>{footer_styles}{layout_xml}</office:master-styles></office:document-styles>"#
     )
@@ -375,6 +380,10 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             };
             body += &format!("<text:{tag} text:style-name=\"P{i}\"{level}>");
             if j == 0 {
+                for (k, frame) in p.odt_decorations.iter().enumerate() {
+                    frame.open(&format!("{i}_{k}"), &mut body, &mut styles);
+                    body += "</text:p></draw:text-box></draw:frame>";
+                }
                 for (k, shape) in p.odt_shapes.iter().enumerate() {
                     geometry::write(
                         shape,
@@ -390,7 +399,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             }
             let frame = p.odt_box_frame.as_ref().filter(|_| !table);
             if let Some(frame) = frame {
-                frame.open(i, &mut body, &mut styles);
+                frame.open(&i.to_string(), &mut body, &mut styles);
             }
             let marked = pos == start && !p.bookmark.is_empty();
             if marked {
@@ -875,6 +884,7 @@ pub fn open(path: &Path) -> Result<Doc> {
         .map(|n| (attr(n, "name"), attr(n, "font-family")))
         .collect();
     let styles = Styles { named, faces };
+    let paints = textbox::definitions(&shared, &source);
     let mut base = Para {
         line: 1.,
         after: 0.,
@@ -1150,7 +1160,7 @@ pub fn open(path: &Path) -> Result<Doc> {
                     .normalized(count.max(1)),
                 )
             } else {
-                p.odt_box_frame = textbox::read(n, &styles);
+                textbox::collect(n, &mut p, &styles, &paints, &mut z, &mut floating_budget)?;
                 p.odt_shapes = n
                     .children()
                     .filter(|v| matches!(v.tag_name().name(), "custom-shape" | "rect" | "ellipse"))
