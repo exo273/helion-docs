@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.50
+
+Retested the existing hybrid ODT exporter on 38 documents. No changes to the Docs exporter in this build.
+
 ## 1.0.0-rc.49
 
 Writer recalculated all six previously failing conditional formulas with absolute and mixed references. Hybrid ODT uses standard text frames, rotated spans and simplified character borders. Keep your original for advanced formatting.
