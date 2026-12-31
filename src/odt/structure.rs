@@ -3,7 +3,8 @@ use super::*;
 pub(super) fn properties(p: &Para) -> String {
     let keep = |flag| if flag { "always" } else { "auto" };
     let widow = if p.widow { 2 } else { 1 };
-    let mut out = format!(
+    let mut out = p.odt_edges.xml();
+    out += &format!(
         r#" fo:line-height="{}%" fo:keep-with-next="{}" fo:keep-together="{}" fo:widows="{widow}" fo:orphans="{widow}">"#,
         p.line * 100.,
         keep(p.keep_next),

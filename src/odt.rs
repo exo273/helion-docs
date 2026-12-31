@@ -1,4 +1,6 @@
 mod bands;
+mod edges;
+pub(crate) use edges::Edges;
 mod cells;
 mod changes;
 mod fields;
@@ -141,6 +143,11 @@ fn font_style(f: &Font) -> String {
         f.size,
         format_args!("{:06x}", f.ink)
     );
+    let edges = f.odt_edges.xml();
+    if !edges.is_empty() {
+        s += r#" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#;
+        s += &edges;
+    }
     if f.bold {
         s += r#" fo:font-weight="bold""#
     }
@@ -604,6 +611,11 @@ fn properties(styles: &Styles, n: Node, p: &mut Para, mut after: bool) -> bool {
                 .filter_map(|x| length(attr(x, "position")))
                 .take(128)
                 .collect();
+        }
+        if prop.has_tag_name("paragraph-properties") {
+            p.odt_edges.merge(prop);
+        } else if prop.has_tag_name("text-properties") {
+            p.font.odt_edges.merge(prop);
         }
         let f = &mut p.font;
         for a in prop.attributes() {
