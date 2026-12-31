@@ -446,7 +446,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             body += &format!("<text:{tag} text:style-name=\"{key}\"{level}>");
             if j == 0 {
                 for (k, frame) in p.odt_decorations.iter().enumerate() {
-                    frame.open(&format!("{i}_{k}"), &mut body, &mut styles);
+                    frame.open(paper.h, &format!("{i}_{k}"), &mut body, &mut styles);
                     body += "</text:p></draw:text-box></draw:frame>";
                 }
                 for (k, shape) in p.odt_shapes.iter().enumerate() {
@@ -464,7 +464,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             }
             let frame = p.odt_box_frame.as_ref().filter(|_| !table);
             if let Some(frame) = frame {
-                frame.open(&i.to_string(), &mut body, &mut styles);
+                frame.open(paper.h, &i.to_string(), &mut body, &mut styles);
             }
             let marked = pos == start && !p.bookmark.is_empty();
             if marked {

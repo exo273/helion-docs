@@ -129,14 +129,36 @@ fn parse_frame(frame: Node, styles: &Styles) -> Option<TextBox> {
     })
 }
 impl TextBox {
-    pub(super) fn open(&self, i: &str, body: &mut String, styles: &mut String) {
+    pub(super) fn open(&self, page_height: f64, i: &str, body: &mut String, styles: &mut String) {
         let attrs = |values: &[(&str, String)]| {
             values
                 .iter()
                 .map(|(k, v)| format!(r#" {k}="{}""#, esc(v)))
                 .collect::<String>()
         };
-        let mut props = attrs(&self.properties);
+        let mut properties = self.properties.clone();
+        let mut dimensions = self.dimensions.clone();
+        // A paragraph anchor already makes percentage width relative to its
+        // paragraph. Resolve page percentages against this section on save.
+        let page_relative = properties
+            .iter()
+            .any(|(k, v)| *k == "loext:rel-height-rel" && v == "page");
+        if page_relative
+            && let Some(percent) = dimensions
+                .iter()
+                .find(|(k, _)| *k == "style:rel-height")
+                .and_then(|(_, v)| v.strip_suffix('%')?.parse::<u16>().ok())
+                .filter(|n| (1..=100).contains(n))
+        {
+            dimensions.retain(|(k, _)| !matches!(*k, "style:rel-height" | "svg:height"));
+            dimensions.push((
+                "svg:height",
+                format!("{}pt", page_height * f64::from(percent) / 100.),
+            ));
+            properties.retain(|(k, _)| *k != "loext:rel-height-rel");
+        }
+        properties.retain(|(k, v)| !(*k == "loext:rel-width-rel" && v == "paragraph"));
+        let mut props = attrs(&properties);
         for paint in &self.paints {
             props += &format!(r#" draw:{}="Box{i}{}""#, paint.reference, paint.tag);
         }
@@ -150,7 +172,7 @@ impl TextBox {
             .unwrap_or_default();
         *body += &format!(
             r#"<draw:frame draw:style-name="Box{i}" text:anchor-type="paragraph"{}><draw:text-box{min}><text:p>"#,
-            attrs(&self.dimensions)
+            attrs(&dimensions)
         );
     }
 }
@@ -401,4 +423,25 @@ fn frame_paints_survive_two_saves() {
     }
     let copy = exchange(&exchange(&d, "painted"), "painted-copy");
     assert_eq!(copy.paras[0].odt_decorations, d.paras[0].odt_decorations);
+}
+
+#[test]
+fn page_relative_box_uses_section_height() {
+    let b = TextBox {
+        dimensions: vec![
+            ("style:rel-height", "20%".into()),
+            ("svg:height", "10pt".into()),
+            ("style:rel-width", "40%".into()),
+        ],
+        properties: vec![
+            ("loext:rel-height-rel", "page".into()),
+            ("loext:rel-width-rel", "paragraph".into()),
+        ],
+        minimum: None,
+        paints: vec![],
+    };
+    let (mut body, mut styles) = (String::new(), String::new());
+    b.open(792., "test", &mut body, &mut styles);
+    assert!(body.contains(r#"svg:height="158.4pt""#) && body.contains(r#"style:rel-width="40%""#));
+    assert!(!body.contains("rel-height") && !styles.contains("loext:rel-"));
 }
