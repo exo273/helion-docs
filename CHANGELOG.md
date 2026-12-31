@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Helion Suite RC30
+
+Preserve color, gradient, hatch, bitmap and transparency settings on supported paragraph-anchored Writer frames. Tiled header and footer backgrounds can still differ.
+
 ## Unreleased · Helion Suite RC29
 
 Retain the frame around a standalone editable paragraph in ODT, including vertical writing and relative size. Mixed content and multi-paragraph frames are still flattened.
