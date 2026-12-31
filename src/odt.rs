@@ -433,11 +433,13 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                 } else {
                     String::new()
                 };
-                let values = p.table.as_ref()
+                let values = p
+                    .table
+                    .as_ref()
                     .and_then(|row| row.cells.get(j))
                     .and_then(|v| v.numeric.as_ref())
                     .map(|v| v.xml(cell))
-                    .unwrap_or_else(||r#" office:value-type="string""#.into());
+                    .unwrap_or_else(|| r#" office:value-type="string""#.into());
                 body += &format!("<table:table-cell{style}{merge}{values}>")
             }
             let tag = if p.level > 0 { "h" } else { "p" };
@@ -463,7 +465,13 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             body += &format!("<text:{tag} text:style-name=\"{key}\"{level}>");
             if j == 0 {
                 for (k, frame) in p.odt_decorations.iter().enumerate() {
-                    frame.open(paper.w, paper.h, &format!("{i}_{k}"), &mut body, &mut styles);
+                    frame.open(
+                        paper.w,
+                        paper.h,
+                        &format!("{i}_{k}"),
+                        &mut body,
+                        &mut styles,
+                    );
                     body += "</text:p></draw:text-box></draw:frame>";
                 }
                 for (k, shape) in p.odt_shapes.iter().enumerate() {
@@ -1447,7 +1455,10 @@ pub fn open(path: &Path) -> Result<Doc> {
                     }
                 }
                 p.floating = floating::read(n, &mut z, &styles, &mut floating_budget)?;
-                if p.floating.is_empty() && p.odt_box_frame.is_none() && p.odt_decorations.is_empty() {
+                if p.floating.is_empty()
+                    && p.odt_box_frame.is_none()
+                    && p.odt_decorations.is_empty()
+                {
                     let paper = p.section.as_ref().map_or(&d.initial.paper, |s| &s.paper);
                     geometry::Shape::resolve_group(&mut p.odt_shapes, paper);
                 }
@@ -1752,11 +1763,25 @@ fn audit_odf_corpus() {
         if path.extension().and_then(|v| v.to_str()) != Some("odt") {
             continue;
         }
-        if let Some(dir)=std::env::var_os("HELION_NATIVE_PDF"){
-            let d=open(&path).unwrap();
-            let pdf=crate::layout::Book::new(&d).pdf(&d).unwrap();
-            let dest=Path::new(&dir).join(path.file_name().unwrap()).with_extension("pdf");
-            std::fs::File::create_new(dest).unwrap().write_all(&pdf).unwrap();
+        if let Some(dir) = std::env::var_os("HELION_NATIVE_PDF") {
+            let d = open(&path).unwrap();
+            let pdf = crate::layout::Book::new(&d).pdf(&d).unwrap();
+            let dest = Path::new(&dir)
+                .join(path.file_name().unwrap())
+                .with_extension("pdf");
+            std::fs::File::create_new(dest)
+                .unwrap()
+                .write_all(&pdf)
+                .unwrap();
+        }
+        if let Some(dir) = std::env::var_os("HELION_VISUAL") {
+            let d = open(&path).unwrap();
+            let bytes = crate::files::visual(&crate::layout::Book::new(&d), &d).unwrap();
+            std::fs::write(
+                std::path::Path::new(&dir).join(path.file_name().unwrap()),
+                bytes,
+            )
+            .unwrap();
         }
         let result = (|| -> std::result::Result<Vec<u8>, String> { encode(&open(&path)?) })();
         let data = result.unwrap_or_else(|e| panic!("{} {e}", path.display()));

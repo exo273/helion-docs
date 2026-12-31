@@ -122,6 +122,39 @@ impl Ui {
             }
         });
     }
+    pub fn visual_copy(self: &Rc<Self>) {
+        let u = self.clone();
+        glib::spawn_future_local(async move {
+            let chooser = gtk::FileDialog::builder()
+                .title(tr("ODF estricto · Solo imagen"))
+                .initial_name("Helion.visual.odt")
+                .build();
+            let file = match chooser.save_future(Some(&u.win)).await {
+                Ok(f) => f,
+                Err(e) if e.matches(gtk::DialogError::Dismissed) => return,
+                Err(e) => return u.error(&e.to_string()),
+            };
+            let Some(mut path) = file.path() else {
+                return u.error(tr("Elige una carpeta local"));
+            };
+            if !path
+                .extension()
+                .is_some_and(|v| v.eq_ignore_ascii_case("odt"))
+            {
+                path.as_mut_os_string().push(".odt");
+            }
+            if path.exists() {
+                return u.error(tr("Elige un nombre nuevo"));
+            }
+            let result = {
+                let e = u.e.borrow();
+                visual(&e.book, &e.now.doc)
+            };
+            if let Err(err) = result.and_then(|b| checked_write(&path, &b, None)) {
+                u.error(&err)
+            }
+        });
+    }
     pub fn save(self: &Rc<Self>, ask: bool, pdf: bool, exit: bool) {
         let u = self.clone();
         glib::spawn_future_local(async move {
@@ -781,4 +814,14 @@ fn version_roundtrip() {
     fs::remove_file(path).unwrap();
     fs::remove_file(&list[0]).unwrap();
     fs::remove_dir(dir).unwrap();
+}
+
+pub(crate) fn visual(book: &crate::layout::Book, d: &Doc) -> Result<Vec<u8>> {
+    use helion_core::visual_odf::*;
+    let mut copy = CopyBook::new(Format::Text)?;
+    for n in 0..book.len() {
+        let p = book.paper(n);
+        copy.page(p.w, p.h, |c| book.paint(c, d, n, 0..0, None))?;
+    }
+    copy.finish()
 }
