@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.43
+
+Docs composes 90° and 270° runs with vertical writing, preserves headings and multiple paragraphs in text frames, and omits redundant LibreOffice attributes for paragraph-relative image dimensions. Frame support covers direct paragraphs and headings, including empty paragraphs, manual line breaks and text following the frame. Nested frames and internal lists or tables remain limited.
+
 ## 1.0.0-rc.42
 
 Horizontal lines now support 90° and 270° text runs. Vertical columns keep inline pictures upright. Paragraph frames use offsets, padding, solid fills and wrapping. Supported page-relative frame widths export as fixed points to avoid a Writer extension. Changing paper size later will not rescale those widths. Nested rotations and multi-paragraph frames remain limited.
