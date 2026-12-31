@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Helion Suite RC37
+
+All 38 ODT files retained their page count and word sequence. 57/59 printed pages matched. This validation round did not change Writer import or export.
+
 ## Unreleased · Helion Suite RC36
 
 Keep simple inline SVGs alongside PNG fallbacks. Resolve page-relative text box heights to points for strict ODF 1.3 output. The exported height stays fixed if the paper size changes after reopening.
