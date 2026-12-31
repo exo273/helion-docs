@@ -1124,8 +1124,9 @@ impl Book {
                     cw = cw.min(v.path.width.unwrap_or(cw));
                     if let Some((_, col, count)) = v.path.cell {
                         cw /= count as f64;
-                        dx += cw * col as f64 + 3.;
-                        cw = (cw - 6.).max(1.);
+                        let data = v.path.data.as_deref().unwrap();
+                        dx += cw * col as f64 + data.padding;
+                        cw = (cw * data.columns as f64 - 2. * data.padding).max(1.);
                     }
                     let space = (v.indent + v.path.inset).clamp(0., (cw - 1.).max(0.));
                     dx += space;
@@ -1337,12 +1338,13 @@ impl Book {
                         let bounds = row_bounds
                             .entry(cell.0)
                             .or_insert((inner_height, inner_height));
+                        let padding = block.unwrap().path.data.as_ref().unwrap().padding;
                         if previous_cell != Some(cell) {
-                            cell_cursor = bounds.0 + 3.;
+                            cell_cursor = bounds.0 + padding;
                         }
                         previous_cell = Some(cell);
                         cell_cursor += total;
-                        bounds.1 = bounds.1.max(cell_cursor + 3.);
+                        bounds.1 = bounds.1.max(cell_cursor + padding);
                         inner_height = bounds.1;
                     } else {
                         inner_height += total;
@@ -1582,12 +1584,17 @@ impl Book {
                                     + f.pad[0]
                                     + col as f64 * w;
                                 y = y0 + f.pad[2] + start;
-                                b.art(Art::Box(
-                                    [x, y, w, end - start],
-                                    None,
-                                    Some((0.5, 0x999999)),
-                                ));
-                                y += 3.;
+                                let data = block.unwrap().path.data.as_ref().unwrap();
+                                if !data.covered {
+                                    let bottom =
+                                        row_bounds.get(&data.last_row).map_or(end, |v| v.1);
+                                    b.art(Art::Box(
+                                        [x, y, w * data.columns as f64, bottom - start],
+                                        data.fill,
+                                        data.stroke,
+                                    ));
+                                }
+                                y += data.padding;
                             } else if cell.is_none()
                                 && let Some((id, _, _)) = last_cell
                             {

@@ -1,6 +1,8 @@
 use super::*;
 mod blocks;
+mod cell;
 pub(super) use blocks::lines;
+pub(super) use cell::refresh_sums;
 
 // Keep paragraph separators distinct from soft line breaks. Styles live on
 // the frame, while text and character spans remain in the editor buffer.
@@ -234,6 +236,18 @@ pub(crate) struct BoxArea<'a> {
     pub wrap: bool,
 }
 impl TextBox {
+    pub(super) fn with_edits(&self, text: &str) -> std::borrow::Cow<'_, Self> {
+        let mut result = std::borrow::Cow::Borrowed(self);
+        for (i, (block, value)) in self.blocks.iter().zip(text.split('\u{2029}')).enumerate() {
+            if block.path.data.as_ref().is_some_and(|v| v.numeric()) && value.len() <= 128 {
+                std::sync::Arc::make_mut(&mut result.to_mut().blocks)[i]
+                    .path
+                    .edit = Some(value.into());
+            }
+        }
+        result
+    }
+
     pub(crate) fn boundary(&self, text: &str) -> Option<usize> {
         if !self.leading {
             return None;

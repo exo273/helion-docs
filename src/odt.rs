@@ -216,6 +216,8 @@ impl Lists {
     }
 }
 pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
+    let refreshed=textbox::refresh_sums(doc);
+    let doc=refreshed.as_ref();
     let mut styles = String::new();
     let mut body = String::new();
     let mut marks = changes::Marks::new(doc, &mut body, &mut styles)?;
@@ -474,7 +476,9 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             let frame = p
                 .odt_box_frame
                 .as_ref()
-                .filter(|b| !table && (!b.leading || b.boundary(cell).is_some()));
+                .filter(|b| !table && (!b.leading || b.boundary(cell).is_some()))
+                .map(|b| b.with_edits(cell));
+            let frame = frame.as_deref();
             let boundary = frame
                 .filter(|b| b.leading)
                 .and_then(|b| b.boundary(cell))

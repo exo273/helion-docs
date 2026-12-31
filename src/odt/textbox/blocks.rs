@@ -10,7 +10,7 @@ pub(super) enum Kind {
     Table(usize),
     Headers,
     Row,
-    Cell,
+    Cell(bool),
 }
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Group {
@@ -20,12 +20,20 @@ pub(super) struct Group {
 #[derive(Default, Debug, Clone, PartialEq)]
 pub(crate) struct Path {
     groups: Vec<Arc<Group>>,
+    pub data: Option<Arc<cell::Cell>>,
+    pub edit: Option<String>,
     pub marker: Option<String>,
     pub cell: Option<(usize, usize, usize)>,
     pub inset: f64,
     pub width: Option<f64>,
 }
 impl Path {
+    pub(super) fn table_id(&self) -> Option<usize> {
+        self.groups
+            .iter()
+            .find(|g| matches!(g.kind, Kind::Table(_)))
+            .map(|g| g.id)
+    }
     fn common(&self, other: Option<&Path>) -> usize {
         other.map_or(0, |p| {
             self.groups
@@ -48,7 +56,13 @@ impl Path {
                 }
                 Kind::Row => out += "<table:table-row>",
                 Kind::Headers => out += "<table:table-header-rows>",
-                Kind::Cell => out += r#"<table:table-cell office:value-type="string">"#,
+                Kind::Cell(_) => {
+                    out += &self
+                        .data
+                        .as_ref()
+                        .unwrap()
+                        .open(&name, styles, self.edit.as_deref())
+                }
                 Kind::List(None) => out += "<text:list>",
                 Kind::List(Some(numbered)) => {
                     *styles += &format!(r#"<text:list-style style:name="{name}">"#);
@@ -81,7 +95,8 @@ impl Path {
                 Kind::Table(_) => "</table:table>",
                 Kind::Headers => "</table:table-header-rows>",
                 Kind::Row => "</table:table-row>",
-                Kind::Cell => "</table:table-cell>",
+                Kind::Cell(false) => "</table:table-cell>",
+                Kind::Cell(true) => "</table:covered-table-cell>",
             }
         }
         out
@@ -109,7 +124,7 @@ fn visit<'a>(
     let cells = parent.has_tag_name("table-row").then(|| {
         parent
             .children()
-            .filter(|n| n.has_tag_name("table-cell"))
+            .filter(|n| matches!(n.tag_name().name(), "table-cell" | "covered-table-cell"))
             .count()
     });
     for (index, node) in parent.children().filter(Node::is_element).enumerate() {
@@ -191,7 +206,7 @@ fn visit<'a>(
                 let row = node.descendants().find(|n| n.has_tag_name("table-row"))?;
                 let cols = row
                     .children()
-                    .filter(|n| n.has_tag_name("table-cell"))
+                    .filter(|n| matches!(n.tag_name().name(), "table-cell" | "covered-table-cell"))
                     .count();
                 if !(1..=256).contains(&cols) || p.cell.is_some() {
                     return None;
@@ -201,18 +216,18 @@ fn visit<'a>(
             "table-column" | "table-columns" => continue,
             "table-header-rows" => Kind::Headers,
             "table-row" if matches!(attr(node, "number-rows-repeated"), "" | "1") => Kind::Row,
-            "table-cell" if matches!(attr(node, "number-columns-repeated"), "" | "1") => {
-                if !matches!(attr(node, "value-type"), "" | "string")
-                    || !attr(node, "formula").is_empty()
-                {
-                    return None;
-                }
+            "table-cell" | "covered-table-cell"
+                if matches!(attr(node, "number-columns-repeated"), "" | "1") =>
+            {
                 let count = cells?;
                 if !p.groups.iter().any(|g| g.kind == Kind::Table(count)) {
                     return None;
                 }
                 p.cell = Some((parent.range().start, index, count));
-                Kind::Cell
+                let data = cell::Cell::read(node, styles, index, count)?;
+                let covered = data.covered;
+                p.data = Some(Arc::new(data));
+                Kind::Cell(covered)
             }
             _ => return None,
         };
@@ -223,7 +238,7 @@ fn visit<'a>(
         }));
         visit(child, styles, &p, out)?;
         if start == out.len() {
-            if node.has_tag_name("table-cell") {
+            if node.has_tag_name("table-cell") || node.has_tag_name("covered-table-cell") {
                 out.push((node, p));
             } else {
                 return None;
