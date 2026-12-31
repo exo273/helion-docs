@@ -474,10 +474,10 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             let frame = p
                 .odt_box_frame
                 .as_ref()
-                .filter(|b| !table && (!b.leading || cell.contains('\u{2028}')));
+                .filter(|b| !table && (!b.leading || b.boundary(cell).is_some()));
             let boundary = frame
                 .filter(|b| b.leading)
-                .and_then(|_| cell.find('\u{2028}'))
+                .and_then(|b| b.boundary(cell))
                 .map(|n| pos + n);
             if let Some(frame) = frame {
                 frame.open(paper.w, paper.h, &i.to_string(), &mut body, &mut styles);
@@ -487,14 +487,32 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                 body += &format!(r#"<text:bookmark-start text:name="{}"/>"#, esc(&p.bookmark));
             }
             let end = pos + cell.len();
-            for section in std::iter::once(pos..boundary.unwrap_or(end))
-                .chain(boundary.map(|b| b + '\u{2028}'.len_utf8()..end))
-            {
-                if let Some(at) = boundary
-                    && section.start > at
+            let mut last_block = 0;
+            let inner_end = boundary.unwrap_or(end);
+            let mut sections = vec![];
+            let mut from = pos;
+            if frame.is_some_and(|b| !b.blocks.is_empty()) {
+                for (at, _) in doc.text[pos..inner_end].match_indices('\u{2029}') {
+                    sections.push(from..pos + at);
+                    from = pos + at + 3;
+                }
+            }
+            sections.push(from..inner_end);
+            if let Some(at) = boundary {
+                sections.push(at + 3..end);
+            }
+            for (k, section) in sections.into_iter().enumerate() {
+                if k > 0
+                    && let Some(b) = frame
                 {
-                    marks.emit(&mut body, at);
-                    body += "</text:p></draw:text-box></draw:frame>";
+                    marks.emit(&mut body, section.start - 3);
+                    body += b.end_tag(k - 1);
+                    if boundary.is_some_and(|at| section.start > at) {
+                        body += "</draw:text-box></draw:frame>";
+                    } else {
+                        body += &b.start_tag(&i.to_string(), k, &mut styles);
+                        last_block = k;
+                    }
                 }
                 for (range, f) in doc.runs(section) {
                     marks.emit(&mut body, range.start);
@@ -543,8 +561,11 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             if marked {
                 body += &format!(r#"<text:bookmark-end text:name="{}"/>"#, esc(&p.bookmark));
             }
-            if frame.is_some() && boundary.is_none() {
-                body += "</text:p></draw:text-box></draw:frame>";
+            if let Some(b) = frame
+                && boundary.is_none()
+            {
+                body += b.end_tag(last_block);
+                body += "</draw:text-box></draw:frame>";
             }
             body += &format!("</text:{tag}>");
             if table {
@@ -832,27 +853,35 @@ fn inline(
                     if !d.text.is_empty() && !d.text.ends_with(['\n', '\t', '\u{2028}']) {
                         d.append("\u{2028}", f);
                     }
+                    let multi = p
+                        .odt_box_frame
+                        .as_ref()
+                        .is_some_and(|b| !b.blocks.is_empty());
+                    let sep = if multi { "\u{2029}" } else { "\u{2028}" };
                     for (i, line) in box_node
                         .children()
                         .filter(|v| v.has_tag_name("p") || v.has_tag_name("h"))
                         .enumerate()
                     {
                         if i > 0 {
-                            d.append("\u{2028}", f);
+                            d.append(sep, f);
                         }
                         let mut inner = p.clone();
-                        if p.odt_box_frame.as_ref().is_some_and(|b| b.leading) {
+                        if p.odt_box_frame
+                            .as_ref()
+                            .is_some_and(|b| b.leading || !b.blocks.is_empty())
+                        {
                             apply(styles, attr(line, "style-name"), &mut inner, 0);
                         }
                         inline(line, d, &inner, z, styles, reader, depth + 1)?;
                     }
                     if p.odt_box_frame.as_ref().is_none_or(|b| b.leading)
-                        && d.text.len() > start
+                        && (multi || d.text.len() > start)
                         && x.next_siblings()
                             .skip(1)
                             .any(|n| n.is_element() || n.is_text())
                     {
-                        d.append("\u{2028}", f);
+                        d.append(sep, f);
                     }
                 }
             }

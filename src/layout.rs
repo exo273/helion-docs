@@ -1034,17 +1034,32 @@ impl Book {
                 .filter(|f| {
                     para.table.is_none()
                         && floating.is_none()
-                        && (!f.leading || text.contains('\u{2028}'))
+                        && (!f.leading || f.boundary(text).is_some())
                 })
                 .map(|f| f.area(paper, width - indent));
-            let split =
-                frame_area.is_some() && para.odt_box_frame.as_ref().is_some_and(|f| f.leading);
-            let cells: Vec<_> = if split {
-                text.splitn(2, '\u{2028}').collect()
+            let box_info = para.odt_box_frame.as_ref().filter(|_| frame_area.is_some());
+            let boundary = box_info.and_then(|b| b.boundary(text));
+            let split = boundary.is_some();
+            let cells: Vec<_> = if let Some(b) = box_info {
+                let inside = &text[..boundary.unwrap_or(text.len())];
+                let mut chunks = if b.blocks.is_empty() {
+                    vec![inside]
+                } else {
+                    inside.split('\u{2029}').collect()
+                };
+                if let Some(at) = boundary {
+                    chunks.push(&text[at + 3..]);
+                }
+                chunks
             } else if para.table.is_some() {
                 text.split('\t').collect()
             } else {
                 vec![text]
+            };
+            let n_inner = if box_info.is_some() {
+                cells.len() - usize::from(split)
+            } else {
+                0
             };
             let row = para.table.as_ref().map(|r| r.normalized(cells.len()));
             if row.is_some() && d.table_start(i) {
@@ -1058,9 +1073,22 @@ impl Book {
             let pad = if para.table.is_some() { 5. } else { 0. };
             let mut max_h: f64 = 0.;
             let mut frame_height = 0.;
+            let mut inner_height = 0.;
             let mut beside = false;
             for (j, cell) in cells.into_iter().enumerate() {
-                let frame = frame_area.filter(|_| j == 0);
+                let frame = frame_area.filter(|_| j < n_inner);
+                let block = box_info
+                    .and_then(|b| b.blocks.get(j))
+                    .filter(|_| frame.is_some());
+                let inner = block.map(|v| {
+                    let mut next = para.clone();
+                    next.align = v.align;
+                    next.line = v.line;
+                    next.first = v.first;
+                    next.odt_direction = v.direction;
+                    next
+                });
+                let para = inner.as_ref().unwrap_or(para);
                 let (mut dx, mut cw) = if let Some(f) = frame {
                     (f.x + f.pad[0], (f.w - f.pad[0] - f.pad[1]).max(1.))
                 } else if let Some(f) = frame_area
@@ -1076,9 +1104,15 @@ impl Book {
                 } else {
                     geom[if split { 0 } else { j }]
                 };
+                if let Some(v) = block {
+                    let space = v.indent.clamp(0., (cw - 1.).max(0.));
+                    dx += space;
+                    cw -= space;
+                }
                 let mode = row
                     .as_ref()
                     .and_then(|r| r.cells[j].odt_box.as_ref()?.writing_mode)
+                    .or(block.and_then(|v| v.direction))
                     .or(frame.and_then(|v| v.mode))
                     .or(para.odt_direction)
                     .unwrap_or("");
@@ -1236,16 +1270,19 @@ impl Book {
                 }
                 if vertical {
                     // A short standalone vertical paragraph only consumes its actual inline extent.
-                    let extent =
-                        if frame.is_none() && row.is_none() && para.align == 0 && col.len() == 1 {
-                            let l = &col[0];
-                            let right = border_space(d, l.start..l.end, 256.)[1];
-                            (l.column.unwrap().offset + unit(l.line.extents().1.width()) + right)
-                                .max(l.h)
-                                .min(extent)
-                        } else {
-                            extent
-                        };
+                    let extent = if (frame.is_none() || n_inner > 1)
+                        && row.is_none()
+                        && para.align == 0
+                        && col.len() == 1
+                    {
+                        let l = &col[0];
+                        let right = border_space(d, l.start..l.end, 256.)[1];
+                        (l.column.unwrap().offset + unit(l.line.extents().1.width()) + right)
+                            .max(l.h)
+                            .min(extent)
+                    } else {
+                        extent
+                    };
                     let width = cw;
                     let across = (width - 2. * pad).max(1.);
                     let mut used = 0.;
@@ -1273,18 +1310,20 @@ impl Book {
                     }
                 }
                 if let Some(f) = frame {
-                    frame_height = (height + f.pad[2] + f.pad[3])
+                    inner_height +=
+                        height + block.map_or(0., |b| b.before.max(0.) + b.after.max(0.));
+                    frame_height = (inner_height + f.pad[2] + f.pad[3])
                         .max(f.h.unwrap_or(0.))
                         .min((limit - top).max(1.));
                     height = frame_height + f.y;
                 }
-                max_h = if split && !beside {
+                max_h = if frame.is_none() && split && !beside {
                     max_h + height
                 } else {
                     max_h.max(height)
                 };
                 cols.push(col);
-                start += cell.len() + if split { 3 } else { 1 };
+                start += cell.len() + if box_info.is_some() { 3 } else { 1 };
             }
             let row_h = (max_h + 2. * pad).max(row.as_ref().map_or(0., |r| r.height));
             let mut min = if let Some(r) = &row {
@@ -1490,15 +1529,24 @@ impl Book {
                         f.stroke,
                     ));
                     y = y0 + f.pad[2];
-                    for mut line in cols.remove(0) {
-                        if !line.continuation() && y + line.h > limit && y > top {
-                            advance!();
+                    for (j, group) in cols.drain(..n_inner).enumerate() {
+                        let block = box_info.and_then(|b| b.blocks.get(j));
+                        if let Some(b) = block {
+                            y += b.before.max(0.);
                         }
-                        line.page = b.len() - 1;
-                        line.x += column as f64 * stride;
-                        line.place(&mut y);
-                        b.pages[line.page].lines.push(b.lines.len());
-                        b.lines.push(line);
+                        for mut line in group {
+                            if !line.continuation() && y + line.h > limit && y > top {
+                                advance!();
+                            }
+                            line.page = b.len() - 1;
+                            line.x += column as f64 * stride;
+                            line.place(&mut y);
+                            b.pages[line.page].lines.push(b.lines.len());
+                            b.lines.push(line);
+                        }
+                        if let Some(b) = block {
+                            y += b.after.max(0.);
+                        }
                     }
                     if (b.len(), column) == (anchor.0, anchor.1) {
                         y = y.max(y0 + frame_height);

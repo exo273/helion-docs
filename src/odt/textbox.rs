@@ -1,11 +1,24 @@
 use super::*;
 
-// A leading frame ends at the first line break. Following text stays outside.
+// Keep paragraph separators distinct from soft line breaks. Styles live on
+// the frame, while text and character spans remain in the editor buffer.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Inner {
+    pub align: u8,
+    pub before: f64,
+    pub after: f64,
+    pub indent: f64,
+    pub first: f64,
+    pub line: f64,
+    pub direction: Option<&'static str>,
+    level: Option<u8>,
+}
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextBox {
     pub(super) inline: bool,
     parentless: bool,
     pub(crate) leading: bool,
+    pub(crate) blocks: std::sync::Arc<[Inner]>,
     paragraph: Option<(u8, f64, f64)>,
     dimensions: Vec<(&'static str, String)>,
     properties: Vec<(&'static str, String)>,
@@ -17,11 +30,17 @@ pub(super) fn read(n: Node, styles: &Styles) -> Option<TextBox> {
         .children()
         .filter(|c| c.is_element() || c.text().is_some_and(|t| !t.trim().is_empty()));
     let frame = children.next()?;
-    let mut item = parse_frame(frame, styles)?;
+    let mut item = parse_box(frame, styles, true)?;
     if children.next().is_some() {
+        if n.children().filter(|v| v.has_tag_name("frame")).count() != 1 {
+            return None;
+        }
+        if !item.blocks.is_empty() {
+            item.leading = true;
+            return Some(item);
+        }
         let line = frame.descendants().find(|v| v.has_tag_name("p"))?;
         if item.inline
-            || n.children().filter(|v| v.has_tag_name("frame")).count() != 1
             || !line
                 .descendants()
                 .any(|v| v.is_text() && !v.text().unwrap_or("").trim().is_empty())
@@ -39,6 +58,9 @@ pub(super) fn read(n: Node, styles: &Styles) -> Option<TextBox> {
     Some(item)
 }
 pub(super) fn parse_frame(frame: Node, styles: &Styles) -> Option<TextBox> {
+    parse_box(frame, styles, false)
+}
+fn parse_box(frame: Node, styles: &Styles, allow_blocks: bool) -> Option<TextBox> {
     if !frame.has_tag_name("frame")
         || !matches!(attr(frame, "anchor-type"), "paragraph" | "as-char")
         || !attr(frame, "transform").is_empty()
@@ -46,12 +68,48 @@ pub(super) fn parse_frame(frame: Node, styles: &Styles) -> Option<TextBox> {
         return None;
     }
     let container = frame.children().find(|x| x.has_tag_name("text-box"))?;
-    let mut lines = container.children().filter(|x| x.is_element());
-    if !lines.next()?.has_tag_name("p")
-        || lines.next().is_some()
+    let lines: Vec<_> = container
+        .children()
+        .filter(|x| x.is_element())
+        .take(4097)
+        .collect();
+    if lines.is_empty()
+        || lines.len() > 4096
+        || !lines
+            .iter()
+            .all(|n| n.has_tag_name("p") || n.has_tag_name("h"))
         || container.descendants().any(|x| x.has_tag_name("frame"))
     {
         return None;
+    }
+    let mut blocks = vec![];
+    if lines.len() > 1 || lines[0].has_tag_name("h") {
+        if !allow_blocks {
+            return None;
+        }
+        for n in lines {
+            let mut p = Para {
+                after: 0.,
+                line: 1.,
+                ..Para::default()
+            };
+            apply(styles, attr(n, "style-name"), &mut p, 0);
+            blocks.push(Inner {
+                align: p.align,
+                before: p.before,
+                after: p.after,
+                indent: p.indent,
+                first: p.first,
+                line: p.line,
+                direction: p.odt_direction,
+                level: n.has_tag_name("h").then(|| {
+                    attr(n, "outline-level")
+                        .parse::<u8>()
+                        .unwrap_or(1)
+                        .clamp(1, 10)
+                }),
+            });
+        }
     }
     let mut dimensions = Vec::new();
     for key in [
@@ -161,6 +219,7 @@ pub(super) fn parse_frame(frame: Node, styles: &Styles) -> Option<TextBox> {
                 .is_some_and(|v| attr(*v, "parent-style-name").is_empty()),
         inline: attr(frame, "anchor-type") == "as-char",
         leading: false,
+        blocks: blocks.into(),
         paragraph: None,
         dimensions,
         properties,
@@ -181,6 +240,50 @@ pub(crate) struct BoxArea<'a> {
     pub wrap: bool,
 }
 impl TextBox {
+    pub(crate) fn boundary(&self, text: &str) -> Option<usize> {
+        if !self.leading {
+            return None;
+        }
+        if self.blocks.is_empty() {
+            text.find('\u{2028}')
+        } else {
+            text.match_indices('\u{2029}')
+                .nth(self.blocks.len() - 1)
+                .map(|v| v.0)
+        }
+    }
+    pub(super) fn end_tag(&self, j: usize) -> &'static str {
+        if self.blocks.get(j).is_some_and(|b| b.level.is_some()) {
+            "</text:h>"
+        } else {
+            "</text:p>"
+        }
+    }
+    pub(super) fn start_tag(&self, i: &str, j: usize, styles: &mut String) -> String {
+        let Some(b) = self.blocks.get(j) else {
+            return "<text:p>".into();
+        };
+        let key = format!("Inner{i}_{j}");
+        let align = ["start", "center", "end", "justify"][usize::from(b.align.min(3))];
+        let mode = b
+            .direction
+            .map(|m| format!(r#" style:writing-mode="{m}""#))
+            .unwrap_or_default();
+        *styles += &format!(
+            r#"<style:style style:name="{key}" style:family="paragraph"><style:paragraph-properties fo:text-align="{align}" fo:margin-top="{}pt" fo:margin-bottom="{}pt" fo:margin-left="{}pt" fo:text-indent="{}pt" fo:line-height="{}%"{mode}/></style:style>"#,
+            b.before,
+            b.after,
+            b.indent,
+            b.first,
+            b.line * 100.
+        );
+        if let Some(level) = b.level {
+            format!(r#"<text:h text:style-name="{key}" text:outline-level="{level}">"#)
+        } else {
+            format!(r#"<text:p text:style-name="{key}">"#)
+        }
+    }
+
     pub(crate) fn area(&self, paper: &Paper, available: f64) -> BoxArea<'_> {
         let get = |key| {
             self.dimensions
@@ -356,17 +459,19 @@ impl TextBox {
             .map(|v| format!(r#" fo:min-height="{v}pt""#))
             .unwrap_or_default();
         let anchor = if self.inline { "as-char" } else { "paragraph" };
-        let inner = if let Some((align, top, bottom)) = self.paragraph {
+        let inner = if !self.blocks.is_empty() {
+            self.start_tag(i, 0, styles)
+        } else if let Some((align, top, bottom)) = self.paragraph {
             let a = ["start", "center", "end", "justify"][usize::from(align.min(3))];
             *styles += &format!(
                 r#"<style:style style:name="Inner{i}" style:family="paragraph"><style:paragraph-properties fo:text-align="{a}" fo:margin-top="{top}pt" fo:margin-bottom="{bottom}pt"/></style:style>"#
             );
-            format!(r#" text:style-name="Inner{i}""#)
+            format!(r#"<text:p text:style-name="Inner{i}">"#)
         } else {
-            String::new()
+            "<text:p>".into()
         };
         *body += &format!(
-            r#"<draw:frame draw:style-name="Box{i}" text:anchor-type="{anchor}"{}><draw:text-box{min}><text:p{inner}>"#,
+            r#"<draw:frame draw:style-name="Box{i}" text:anchor-type="{anchor}"{}><draw:text-box{min}>{inner}"#,
             attrs(&dimensions)
         );
     }
@@ -379,6 +484,7 @@ fn editable_frame() {
         inline: false,
         parentless: false,
         leading: false,
+        blocks: Default::default(),
         paragraph: None,
         dimensions: vec![("svg:width", "3cm".into())],
         minimum: Some(25.),
@@ -624,6 +730,7 @@ fn frame_paints_survive_two_saves() {
             inline: false,
             parentless: false,
             leading: false,
+            blocks: Default::default(),
             paragraph: None,
             dimensions: vec![("svg:width", "2cm".into())],
             minimum: Some(24.),
@@ -646,6 +753,7 @@ fn page_relative_box_uses_section_height() {
         inline: false,
         parentless: false,
         leading: false,
+        blocks: Default::default(),
         paragraph: None,
         dimensions: vec![
             ("style:rel-height", "20%".into()),
@@ -699,6 +807,7 @@ fn floating_frame_resolves_width_without_moving_the_following_text() {
         inline: false,
         parentless: false,
         leading: true,
+        blocks: Default::default(),
         paragraph: None,
         dimensions: vec![
             ("svg:x", "8pt".into()),
@@ -732,4 +841,42 @@ fn floating_frame_resolves_width_without_moving_the_following_text() {
     let last = book.lines.last().unwrap();
     assert!(last.x < book.lines[1].x);
     assert_eq!(last.end, d.text.len());
+}
+
+#[test]
+fn multiple_paragraphs_stay_inside_frame() {
+    let path = std::env::temp_dir().join(format!("{}.odt", glib::uuid_string_random()));
+    let styles = r#"<style:style style:name="Centered" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:margin-bottom="6pt"/></style:style>"#;
+    let body = r#"<text:p><draw:frame text:anchor-type="paragraph" svg:width="8cm"><draw:text-box><text:h text:outline-level="2" text:style-name="Centered">Árbol</text:h><text:p>Uno<text:line-break/>Dos</text:p><text:p/><text:p>Final</text:p></draw:text-box></draw:frame>Fuera</text:p>"#;
+    std::fs::write(
+        &path,
+        package(
+            "text",
+            content("text", styles, body),
+            &paper_styles(&Section::default(), "en-US"),
+            &[],
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let d = open(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let copy = exchange(&exchange(&d, "multi1.odt"), "multi2.odt");
+    assert_eq!(
+        copy.text,
+        "Árbol\u{2029}Uno\u{2028}Dos\u{2029}\u{2029}Final\u{2029}Fuera"
+    );
+    let frame = copy.paras[0].odt_box_frame.as_ref().unwrap();
+    assert_eq!(frame.blocks.len(), 4);
+    assert_eq!(frame.blocks[0].level, Some(2));
+    assert_eq!(frame.blocks[0].align, 1);
+    assert!(frame.leading);
+    assert_eq!(frame.blocks[1].after, 0.);
+    let b = crate::layout::Book::new(&copy);
+    assert!(b.lines[0].x > b.lines[1].x);
+    assert_eq!(
+        b.lines.last().unwrap().start,
+        copy.text.find("Fuera").unwrap()
+    );
+    assert!(b.pdf(&copy).is_ok());
 }
