@@ -80,7 +80,11 @@ pub(super) fn writer_formula(formula: &str) -> Option<String> {
             "MAX" => "max",
             _ => "",
         };
-        if !op.is_empty() {
+        if !op.is_empty()
+            && !args.contains(['(', ';'])
+            && args.contains(':')
+            && args.ends_with("])")
+        {
             let range = args
                 .strip_suffix(')')?
                 .trim()
@@ -97,14 +101,68 @@ pub(super) fn writer_formula(formula: &str) -> Option<String> {
     }
     let mut s = raw;
     let mut out = String::from("ooow:");
-    let mut depth = 0usize;
+    // Writer can silently flatten nested argument lists. Lower scalar
+    // SUM to addition and refuse nested Writer aggregate calls.
+    enum Group {
+        Parenthesis,
+        Sum,
+        Aggregate,
+    }
+    let mut groups = Vec::new();
     let mut operand = true;
     let mut reference = false;
     while let Some(&c) = s.as_bytes().first() {
         match c {
+            b'A'..=b'Z' | b'a'..=b'z' if operand && groups.len() < 32 => {
+                let (name, args) = s.split_once('(')?;
+                let name = name.trim().to_ascii_uppercase();
+                if name == "SUM" && !args.split(')').next()?.contains(':') {
+                    groups.push(Group::Sum);
+                    out.push('(');
+                } else {
+                    if groups.iter().any(|g| matches!(g, Group::Aggregate)) {
+                        return None;
+                    }
+                    out += match name.as_str() {
+                        "SUM" => "sum (",
+                        "AVERAGE" => "mean (",
+                        "MIN" => "min (",
+                        "MAX" => "max (",
+                        _ => return None,
+                    };
+                    groups.push(Group::Aggregate);
+                }
+                s = args.trim_start();
+                continue;
+            }
+            b';' if !operand => {
+                out.push(match groups.last()? {
+                    Group::Sum => '+',
+                    Group::Aggregate => '|',
+                    Group::Parenthesis => return None,
+                });
+                operand = true;
+                s = s[1..].trim_start();
+                continue;
+            }
             b'[' if operand => {
                 let (key, tail) = s[1..].split_once(']')?;
-                out += &format!("<{}>", local(key)?);
+                if let Some((a, b)) = key.split_once(':') {
+                    if !matches!(groups.last(), Some(Group::Aggregate))
+                        || !out.ends_with('(')
+                        || !tail.trim_start().starts_with(')')
+                    {
+                        return None;
+                    }
+                    let (a, b) = (local(a)?, local(b)?);
+                    let (start, end) = (address(&a)?, address(&b)?);
+                    if start.0 > end.0 || start.1 > end.1 {
+                        return None;
+                    }
+                    out += &format!("<{a}:{b}>");
+                } else {
+                    out += &format!("<{}>", local(key)?);
+                }
                 s = tail.trim_start();
                 operand = false;
                 reference = true;
@@ -117,19 +175,28 @@ pub(super) fn writer_formula(formula: &str) -> Option<String> {
                 operand = false;
                 continue;
             }
-            b'(' if operand && depth < 32 => depth += 1,
-            b')' if !operand => depth = depth.checked_sub(1)?,
+            b'(' if operand && groups.len() < 32 => groups.push(Group::Parenthesis),
+            b')' if !operand => {
+                groups.pop()?;
+            }
             b'+' | b'-' | b'*' | b'/' if !operand => operand = true,
             _ => return None,
         }
         out.push(c as char);
         s = s[1..].trim_start();
     }
-    (depth == 0 && !operand && reference).then_some(out)
+    (groups.is_empty() && !operand && reference).then_some(out)
 }
 
 #[test]
 fn writer_subset() {
+    let nested = writer_formula("of:=SUM(MAX([.A1];[.B1]);MIN([.A1];[.B1]))").unwrap();
+    assert_eq!(nested, "ooow:(max (<A1>|<B1>)+min (<A1>|<B1>))");
+    let mut g = Grid::default();
+    g.add((0, 0), 0..1, "6", "2", "2", "");
+    g.add((0, 1), 2..3, "4", "4", "4", "");
+    g.add((1, 0), 4..5, "0", "0", "0", &nested);
+    assert_eq!(g.value((1, 0), 0, &mut 100), Some((10., true)));
     assert_eq!(
         writer_formula("of:=SUM([.A1:.B1])").as_deref(),
         Some("ooow:sum <A1:B1>")
@@ -139,6 +206,7 @@ fn writer_subset() {
         Some("ooow:(<A2>+<B1>)/2")
     );
     for expr in [
+        "of:=MAX(MIN([.A1];[.B1]);SUM([.A1:.B1]))",
         "of:=[Sheet.A1]",
         "of:=[.$A$2]",
         "of:=SUM([.B3:.A1])",
@@ -498,8 +566,23 @@ fn dependencies_ranges_and_guards() {
 
 #[test]
 fn changed_numeric_dependencies_survive_two_saves() {
-    for (name, writer) in [("writer", true), ("openformula", false)] {
-        let (sum, derived) = if writer {
+    for (name, writer) in [
+        ("writer", true),
+        ("openformula", false),
+        ("nested", false),
+        ("absolute", false),
+    ] {
+        let (sum, derived) = if name == "nested" {
+            (
+                "of:=SUM(MAX([.A1];[.B1]);MIN([.A1];[.B1]))",
+                "of:=AVERAGE([.A2];[.B1])",
+            )
+        } else if name == "absolute" {
+            (
+                "of:=IF([.$A$1]&gt;[.B$1];SUM([.$A1:.B$1]);[.B1]+[.$A$1])",
+                "of:=([.$A$2]+[.B$1])/2",
+            )
+        } else if writer {
             ("ooow:sum &lt;A1:B1&gt;", "ooow:(&lt;A2&gt;+&lt;B1&gt;)/2")
         } else {
             ("of:=SUM([.A1:.B1])", "of:=([.A2]+[.B1])/2")
@@ -623,7 +706,7 @@ fn conditional_and_mixed_references() {
         ("of:=IF([.A1]>0;1;SUM([.A1:.A999999999]))", Some(1.)),
         ("of:=IF([.A1]>0;SUM([.A1:.B1]);0)", Some(10.)),
         ("of:=[.A+1]", None),
-        ("of:=MAX(MIN([.A1];[.B1]);SUM([.A1:.B1]))", Some(10.)),
+        ("of:=SUM(MAX([.A1];[.B1]);MIN([.A1];[.B1]))", Some(10.)),
     ]
     .into_iter()
     .enumerate()
