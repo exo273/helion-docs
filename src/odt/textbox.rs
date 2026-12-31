@@ -431,7 +431,9 @@ impl TextBox {
             ));
             properties.retain(|(k, _)| *k != "loext:rel-height-rel");
         }
-        properties.retain(|(k, v)| !(*k == "loext:rel-width-rel" && v == "paragraph"));
+        properties.retain(|(k, v)| {
+            !(matches!(*k, "loext:rel-width-rel" | "loext:rel-height-rel") && v == "paragraph")
+        });
         if page_width > 0.
             && properties
                 .iter()
@@ -449,6 +451,11 @@ impl TextBox {
             ));
             properties.retain(|(k, _)| *k != "loext:rel-width-rel");
         }
+        let ns = if properties.iter().any(|(k, _)| k.starts_with("loext:")) {
+            r#" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#
+        } else {
+            ""
+        };
         let mut props = attrs(&properties);
         for paint in &self.paints {
             props += &format!(r#" draw:{}="Box{i}{}""#, paint.reference, paint.tag);
@@ -459,7 +466,7 @@ impl TextBox {
             r#" style:parent-style-name="Frame""#
         };
         *styles += &format!(
-            r#"<style:style style:name="Box{i}" style:family="graphic"{parent}><style:graphic-properties xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"{}/></style:style>"#,
+            r#"<style:style style:name="Box{i}" style:family="graphic"{parent}><style:graphic-properties{ns}{}/></style:style>"#,
             props
         );
         let min = self
@@ -928,4 +935,30 @@ fn nested_frame_lists_and_table_survive_editing() {
     assert!(b.lines[3].x < b.lines[5].x);
     assert!(b.lines[6].y > b.lines[4].y);
     assert!(b.pdf(&copy).is_ok());
+}
+
+#[test]
+fn paragraph_height_needs_no_extension() {
+    let mut doc = Doc::default();
+    doc.append("Marco", &Font::default());
+    doc.paras[0].odt_box_frame = Some(TextBox {
+        inline: false,
+        parentless: false,
+        leading: false,
+        blocks: Default::default(),
+        paragraph: None,
+        dimensions: vec![
+            ("svg:width", "120pt".into()),
+            ("style:rel-height", "35%".into()),
+        ],
+        properties: vec![("loext:rel-height-rel", "paragraph".into())],
+        minimum: None,
+        paints: vec![],
+    });
+    let copy = exchange(&doc, "standard-height.odt");
+    let frame = copy.paras[0].odt_box_frame.as_ref().unwrap();
+    let (mut body, mut styles) = (String::new(), String::new());
+    frame.open(600., 800., "1", &mut body, &mut styles);
+    assert!(body.contains(r#"style:rel-height="35%""#));
+    assert!(!styles.contains("loext"));
 }
