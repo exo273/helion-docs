@@ -132,7 +132,17 @@ fn border_space(d: &Doc, r: Range<usize>, h: f64) -> [f64; 4] {
     }
     space
 }
+// Keep Pango byte indices in inline coordinates. Painting, selection, links and
+// pointer hits use the same quarter turn about the column's physical origin.
+#[derive(Clone, Copy)]
+struct Column {
+    up: bool,
+    thickness: f64,
+    offset: f64,
+    continuation: bool,
+}
 pub struct Line {
+    column: Option<Column>,
     inset: f64,
     ink_height: f64,
     pub page: usize,
@@ -147,6 +157,71 @@ pub struct Line {
     _layout: Layout,
 }
 impl Line {
+    fn thickness(&self) -> f64 {
+        self.column.map_or(self.h, |v| v.thickness)
+    }
+    fn transform(&self, c: &cairo::Context) {
+        if let Some(v) = self.column {
+            c.translate(self.x, self.y);
+            if v.up {
+                c.translate(0., self.h - v.offset)
+            } else {
+                c.translate(v.thickness, v.offset)
+            }
+            c.rotate(if v.up {
+                -std::f64::consts::FRAC_PI_2
+            } else {
+                std::f64::consts::FRAC_PI_2
+            });
+            c.translate(-self.x, -self.y);
+        }
+    }
+    fn paint(&self, c: &cairo::Context, d: &Doc, dx: f64, dy: f64) {
+        let _ = c.save();
+        c.translate(dx, dy);
+        self.transform(c);
+        self.paint_edges(c, d, 0., 0.);
+        c.move_to(self.x, self.y + self.baseline);
+        pc::show_layout_line(c, &self.line);
+        let _ = c.restore();
+    }
+    fn inline(&self, x: f64, y: f64) -> f64 {
+        self.column.map_or(x, |v| {
+            self.x
+                + (if v.up {
+                    self.h - (y - self.y)
+                } else {
+                    y - self.y
+                })
+                - v.offset
+        })
+    }
+    pub fn caret(&self, pos: usize) -> (f64, f64, f64, f64) {
+        let a = self.cx(pos);
+        if let Some(v) = self.column {
+            let advance = a - self.x + v.offset;
+            (
+                self.x,
+                self.y + if v.up { self.h - advance } else { advance },
+                v.thickness,
+                1.1,
+            )
+        } else {
+            (a, self.y, 1.1, self.h)
+        }
+    }
+    fn continuation(&self) -> bool {
+        self.column.is_some_and(|v| v.continuation)
+    }
+    fn place(&mut self, y: &mut f64) {
+        if self.continuation() {
+            self.y = *y - self.h
+        } else {
+            self.y = *y;
+            *y += self.h
+        }
+    }
+
     fn paint_edges(&self, c: &cairo::Context, d: &Doc, dx: f64, dy: f64) {
         let mut runs = d.runs(self.start..self.end).peekable();
         while let Some((mut range, font)) = runs.next() {
@@ -405,6 +480,11 @@ impl Book {
             .map(|&i| &self.lines[i])
             .min_by(|a, b| {
                 let dist = |l: &Line| {
+                    if let Some(v) = l.column {
+                        let dx = x - x.clamp(l.x, l.x + v.thickness);
+                        let dy = y - l.caret(l.at(l.inline(x, y))).1;
+                        return dx * dx * 100. + dy * dy;
+                    }
                     let dx = l.cx(l.at(x)) - x;
                     let dy = y - y.clamp(l.y, l.y + l.h);
                     dx * dx + dy * dy * 100.
@@ -413,7 +493,7 @@ impl Book {
             })
             .map_or_else(
                 || target.map_or(self.start(n), |t| t.range.start),
-                |l| l.at(x),
+                |l| l.at(l.inline(x, y)),
             )
     }
     pub fn number_at(&self, at: usize) -> u32 {
@@ -602,6 +682,12 @@ impl Book {
         )
     }
     fn flow(d: &Doc, reserve: &[f64], mut b: Self, reuse: Option<(usize, Tail)>) -> Self {
+        let east = std::cell::LazyCell::new(|| {
+            let ctx = context();
+            ctx.set_base_gravity(p::Gravity::East);
+            ctx.set_gravity_hint(p::GravityHint::Natural);
+            ctx
+        });
         let ctx = context();
         let mut sec = &d.initial;
         let mut top = sec.paper.margins[1];
@@ -768,6 +854,38 @@ impl Book {
             let mut max_h: f64 = 0.;
             for (j, cell) in cells.into_iter().enumerate() {
                 let (dx, cw) = geom[j];
+                let frame = para
+                    .odt_box_frame
+                    .as_ref()
+                    .and_then(|f| f.vertical_metrics());
+                let mode = row
+                    .as_ref()
+                    .and_then(|r| r.cells[j].odt_box.as_ref()?.writing_mode)
+                    .or(frame.map(|v| v.0))
+                    .or(para.odt_direction)
+                    .unwrap_or("");
+                let vertical = matches!(mode, "bt-lr" | "tb-rl90" | "tb-lr" | "tb-rl" | "tb")
+                    && floating.is_none()
+                    && d.images.range(start..start + cell.len()).next().is_none();
+                let up = mode == "bt-lr";
+                let rtl = matches!(mode, "tb-rl" | "tb" | "tb-rl90");
+                let available = (limit - top - 2. * pad).max(10.);
+                let extent = row
+                    .as_ref()
+                    .map(|r| r.height - 2. * pad)
+                    .or(frame.and_then(|v| v.1))
+                    .filter(|&h| h >= 10.)
+                    .unwrap_or(if row.is_some() {
+                        cw.min(available)
+                    } else {
+                        available
+                    })
+                    .clamp(10., available);
+                let column_ctx = if vertical && matches!(mode, "tb-rl" | "tb-lr" | "tb") {
+                    &*east
+                } else {
+                    &ctx
+                };
                 let mut col = vec![];
                 let mut height = 0.;
                 let mut base = start;
@@ -775,11 +893,15 @@ impl Book {
                 loop {
                     let range = base..start + cell.len();
                     let [before, after, ..] = border_space(d, range.clone(), 256.);
-                    let wrap =
-                        (cw - 2. * pad - if narrow { side } else { 0. } - before - after).max(1.);
+                    let inline_width = if vertical {
+                        extent
+                    } else {
+                        cw - 2. * pad - if narrow { side } else { 0. }
+                    };
+                    let wrap = (inline_width - before - after).max(1.);
                     let shape = || {
                         typeset(
-                            &ctx,
+                            column_ctx,
                             d,
                             range.clone(),
                             para,
@@ -789,7 +911,8 @@ impl Book {
                                 .and_then(|r| r.look.paint(i - first, j, d.table_end(i)).1),
                         )
                     };
-                    let l = if row.is_some()
+                    let l = if vertical
+                        || row.is_some()
                         || floating.is_some()
                         || cell.contains('\x0b')
                         || d.images.range(range.clone()).next().is_some()
@@ -838,6 +961,12 @@ impl Book {
                         let ink_height = h;
                         let h = h + inset + below;
                         col.push(Line {
+                            column: vertical.then_some(Column {
+                                up,
+                                thickness: h,
+                                offset: before + unit(rect.x()),
+                                continuation: false,
+                            }),
                             inset,
                             ink_height,
                             page: 0,
@@ -865,6 +994,44 @@ impl Book {
                     }
                     if complete {
                         break;
+                    }
+                }
+                if vertical {
+                    // A short standalone vertical paragraph only consumes its actual inline extent.
+                    let extent =
+                        if frame.is_none() && row.is_none() && para.align == 0 && col.len() == 1 {
+                            let l = &col[0];
+                            let right = border_space(d, l.start..l.end, 256.)[1];
+                            (l.column.unwrap().offset + unit(l.line.extents().1.width()) + right)
+                                .max(l.h)
+                                .min(extent)
+                        } else {
+                            extent
+                        };
+                    let width = frame.and_then(|v| v.2).unwrap_or(cw).min(cw);
+                    let across = (width - 2. * pad).max(1.);
+                    let mut used = 0.;
+                    height = 0.;
+                    for l in &mut col {
+                        let v = l.column.as_mut().unwrap();
+                        if used + v.thickness > across {
+                            used = 0.;
+                        }
+                        v.continuation = used > 0.;
+                        if !v.continuation {
+                            height += extent;
+                        }
+                        l.x = left
+                            + indent
+                            + dx
+                            + pad
+                            + if rtl {
+                                (across - used - v.thickness).max(0.)
+                            } else {
+                                used
+                            };
+                        l.h = extent;
+                        used += v.thickness;
                     }
                 }
                 max_h = max_h.max(height);
@@ -999,14 +1166,13 @@ impl Book {
                     for (col, k) in cols.iter_mut().zip(&mut indices) {
                         let mut yy = y + pad;
                         while let Some(line) = col.get_mut(*k) {
-                            if yy + line.h + pad > limit && yy > y + pad {
+                            if !line.continuation() && yy + line.h + pad > limit && yy > y + pad {
                                 done = false;
                                 break;
                             }
                             line.page = location.0;
                             line.x += dx;
-                            line.y = yy;
-                            yy += line.h;
+                            line.place(&mut yy);
                             *k += 1;
                         }
                         height = height.max(yy + pad - y);
@@ -1060,18 +1226,18 @@ impl Book {
                 let mut lines = cols.remove(0).into_iter().peekable();
                 let mut placed = 0;
                 while let Some(mut line) = lines.next() {
-                    let stranded = para.widow
+                    let stranded = line.column.is_none()
+                        && para.widow
                         && placed >= 2
                         && lines.len() == 1
                         && y + line.h + lines.peek().unwrap().h > limit;
-                    if (stranded || y + line.h > limit) && y > top {
+                    if !line.continuation() && (stranded || y + line.h > limit) && y > top {
                         advance!();
                         placed = 0;
                     }
                     line.page = b.len() - 1;
                     line.x += column as f64 * stride;
-                    line.y = y;
-                    y += line.h;
+                    line.place(&mut y);
                     placed += 1;
                     bottom_used = bottom_used.max(y);
                     b.pages[line.page].lines.push(b.lines.len());
@@ -1175,9 +1341,7 @@ impl Book {
                 Art::Repeat(ids, dx, dy) => {
                     for i in ids.clone() {
                         let l = &self.lines[i];
-                        l.paint_edges(c, _d, *dx, *dy);
-                        c.move_to(l.x + dx, l.y + dy + l.baseline);
-                        pc::show_layout_line(c, &l.line)
+                        l.paint(c, _d, *dx, *dy)
                     }
                 }
                 Art::Cell(t) => {
@@ -1211,9 +1375,7 @@ impl Book {
         for &idx in &self.pages[n].lines {
             let l = &self.lines[idx];
             c.set_source_rgb(0., 0., 0.);
-            l.paint_edges(c, _d, 0., 0.);
-            c.move_to(l.x, l.y + l.baseline);
-            pc::show_layout_line(c, &l.line);
+            l.paint(c, _d, 0., 0.);
         }
         draw_shapes(false);
         let _ = c.restore();
@@ -1229,6 +1391,8 @@ impl Book {
         let caret = cursor.map(|pos| self.index(pos));
         for &idx in &self.pages[n].lines {
             let l = &self.lines[idx];
+            let _ = c.save();
+            l.transform(c);
             if !sel.is_empty() && sel.start < l.end && sel.end > l.start {
                 c.set_source_rgba(0.16, 0.44, 0.97, 0.25);
                 for pair in l
@@ -1240,7 +1404,12 @@ impl Book {
                     .as_chunks::<2>()
                     .0
                 {
-                    c.rectangle(l.x + unit(pair[0]), l.y, unit(pair[1] - pair[0]), l.h);
+                    c.rectangle(
+                        l.x + unit(pair[0]),
+                        l.y,
+                        unit(pair[1] - pair[0]),
+                        l.thickness(),
+                    );
                     let _ = c.fill();
                 }
             }
@@ -1248,9 +1417,10 @@ impl Book {
                 && caret == Some(idx)
             {
                 c.set_source_rgb(0.1, 0.32, 0.88);
-                c.rectangle(l.cx(pos), l.y, 1.1, l.h);
+                c.rectangle(l.cx(pos), l.y, 1.1, l.thickness());
                 let _ = c.fill();
             }
+            let _ = c.restore();
         }
         let _ = c.restore();
     }
@@ -1295,15 +1465,15 @@ impl Book {
                 let l = &self.lines[i];
                 for (r, f) in d.runs(l.start..l.end) {
                     if let Some(dest) = f.link.as_ref().and_then(|url| destinations.get(url)) {
-                        let a = l.cx(r.start);
-                        let z = l.cx(r.end);
+                        let (a, b, w, h) = l.caret(r.start);
+                        let (x, y, ..) = l.caret(r.end);
                         let attrs = format!(
                             "{} rect=[{} {} {} {}]",
                             dest,
-                            a.min(z),
-                            l.y,
-                            (a - z).abs().max(1.),
-                            l.h
+                            a.min(x),
+                            b.min(y),
+                            (a - x).abs().max(w),
+                            (b - y).abs().max(h)
                         );
                         c.tag_begin("Link", &attrs);
                         c.tag_end("Link");

@@ -1618,3 +1618,44 @@ fn complex_reflow_matches_fresh_layout() {
         }
     }
 }
+
+#[test]
+fn vertical_cell_hit_testing_and_pdf() {
+    for mode in ["bt-lr", "tb-rl90", "tb-lr", "tb-rl"] {
+        let mut d = Doc::default();
+        d.append("Árbol de colores y más palabras", &Font::default());
+        let mut row = table::GridRow {
+            height: 68.,
+            ..Default::default()
+        }.normalized(1);
+        row.cells[0].odt_box = Some(table::CellBox {
+            writing_mode: Some(mode),
+            ..Default::default()
+        });
+        d.paras[0].table = Some(row);
+        let b = Book::new(&d);
+        assert!(b.lines.len() >= 2);
+        let l = &b.lines[0];
+        let (x, y, w, h) = l.caret(2);
+        assert!(w > h);
+        assert_eq!(y < l.caret(0).1, mode == "bt-lr");
+        assert_eq!(b.hit(0, x + w / 2., y), 2);
+        assert_eq!(l.x > b.lines[1].x, mode.starts_with("tb-rl"));
+        assert_eq!(l.y, b.lines[1].y);
+        assert!(b.pdf(&d).is_ok());
+    }
+}
+
+#[test]
+fn vertical_paragraph_wraps_across_pages() {
+    let mut d = Doc::default();
+    d.initial.paper.margins = [20.; 4];
+    d.initial.paper.w = 105.;
+    d.initial.paper.h = 140.;
+    d.append(&"abc ".repeat(120), &Font::default());
+    d.paras[0].odt_direction = Some("tb-rl");
+    let b = Book::new(&d);
+    assert!(b.len() > 1);
+    assert!(b.lines.iter().all(|l| l.y >= 20. && l.y + l.h <= 120.01));
+    assert_eq!(b.lines.last().unwrap().end, d.text.len());
+}

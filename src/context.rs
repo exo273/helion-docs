@@ -94,9 +94,10 @@ impl Ui {
             let l = &e.book.lines[e.book.index(s.pos)];
             let k = self.scale();
             let n = e.page();
+            let (x, y, _, h) = l.caret(s.pos);
             (
-                self.left(e.book.paper(n).w) + k * l.cx(s.pos),
-                e.book.origin(n, k) + k * (l.y + l.h),
+                self.left(e.book.paper(n).w) + k * x,
+                e.book.origin(n, k) + k * (y + h),
             )
         });
         let mut items = vec![];

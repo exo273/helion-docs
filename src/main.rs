@@ -380,16 +380,17 @@ impl Ui {
         }
         self.update_format(&e);
         let line = &b.lines[b.index(e.now.pos)];
-        let x = self.left(b.paper(page).w) + line.cx(e.now.pos) * k;
-        let y = b.origin(page, k) + line.y * k;
+        let (cx, cy, cw, ch) = line.caret(e.now.pos);
+        let x = self.left(b.paper(page).w) + cx * k;
+        let y = b.origin(page, k) + cy * k;
         self.im.set_cursor_location(&gdk::Rectangle::new(
             x as i32,
             y as i32,
-            2,
-            (line.h * k) as i32,
+            (cw * k).max(2.) as i32,
+            (ch * k).max(2.) as i32,
         ));
         let w = Rc::downgrade(self);
-        let lh = line.h * k;
+        let lh = ch * k;
         glib::idle_add_local_once(move || {
             if let Some(u) = w.upgrade() {
                 for (adj, a, z) in [

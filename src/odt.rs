@@ -1690,6 +1690,12 @@ fn audit_odf_corpus() {
         if path.extension().and_then(|v| v.to_str()) != Some("odt") {
             continue;
         }
+        if let Some(dir)=std::env::var_os("HELION_NATIVE_PDF"){
+            let d=open(&path).unwrap();
+            let pdf=crate::layout::Book::new(&d).pdf(&d).unwrap();
+            let dest=Path::new(&dir).join(path.file_name().unwrap()).with_extension("pdf");
+            std::fs::File::create_new(dest).unwrap().write_all(&pdf).unwrap();
+        }
         let result = (|| -> std::result::Result<Vec<u8>, String> { encode(&open(&path)?) })();
         let data = result.unwrap_or_else(|e| panic!("{} {e}", path.display()));
         use std::io::Write as _;

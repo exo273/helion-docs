@@ -169,6 +169,24 @@ pub(super) fn parse_frame(frame: Node, styles: &Styles) -> Option<TextBox> {
     })
 }
 impl TextBox {
+    pub(crate) fn vertical_metrics(&self) -> Option<(&str, Option<f64>, Option<f64>)> {
+        if self.leading {
+            return None;
+        }
+        let mode = self
+            .properties
+            .iter()
+            .find(|(k, _)| k.ends_with(":writing-mode"))?
+            .1
+            .as_str();
+        let dim = |key| {
+            self.dimensions
+                .iter()
+                .find(|(k, _)| *k == key)
+                .and_then(|(_, v)| length(v))
+        };
+        Some((mode, dim("svg:height").or(self.minimum), dim("svg:width")))
+    }
     pub(super) fn open(&self, page_height: f64, i: &str, body: &mut String, styles: &mut String) {
         let attrs = |values: &[(&str, String)]| {
             values
@@ -255,6 +273,14 @@ fn editable_frame() {
         ("style:writing-mode", "tb-lr".into());
     let standard = exchange(&d, "vertical-frame.odt");
     assert_eq!(standard.paras[0].odt_box_frame, d.paras[0].odt_box_frame);
+    for (doc, up) in [(&copy, true), (&standard, false)] {
+        let book = crate::layout::Book::new(doc);
+        let line = &book.lines[0];
+        let (x, y, w, h) = line.caret(1);
+        assert!(w > h);
+        assert_eq!(y < line.caret(0).1, up);
+        assert_eq!(book.hit(0, x + w / 2., y), 1);
+    }
 }
 
 // Rebuild named paints using only supported attributes and package-local
