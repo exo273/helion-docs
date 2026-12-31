@@ -221,9 +221,10 @@ impl<'a> Grid<'a> {
             rest: raw.trim(),
             grid: self,
             changed: false,
+            skip: false,
             budget,
         };
-        let v = parser.expr(0, depth + 1)?;
+        let v = parser.comparison(depth + 1)?;
         if !parser.rest.is_empty() || !v.is_finite() {
             return None;
         }
@@ -263,11 +264,11 @@ fn address(s: &str) -> Option<Key> {
             return None;
         }
     }
-    let row = digits
-        .strip_prefix('$')
-        .unwrap_or(digits)
-        .parse::<usize>()
-        .ok()?;
+    let digits = digits.strip_prefix('$').unwrap_or(digits);
+    if !digits.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let row = digits.parse::<usize>().ok()?;
     Some((row.checked_sub(1)?, col.checked_sub(1)?))
 }
 struct Parser<'s, 'g, 'a> {
@@ -275,6 +276,7 @@ struct Parser<'s, 'g, 'a> {
     grid: &'g mut Grid<'a>,
     changed: bool,
     budget: &'g mut usize,
+    skip: bool,
 }
 impl Parser<'_, '_, '_> {
     fn eat(&mut self, c: char) -> bool {
@@ -300,16 +302,40 @@ impl Parser<'_, '_, '_> {
         (a.0 <= b.0 && a.1 <= b.1).then_some((a, b))
     }
     fn read(&mut self, key: Key, depth: usize) -> Option<f64> {
+        if self.skip {
+            return Some(0.);
+        }
         let (v, changed) = self.grid.value(key, depth, self.budget)?;
         self.changed |= changed;
         Some(v)
+    }
+    // Comparisons bind less tightly than arithmetic. Keep Writer's
+    // angle-bracket references distinct from OpenFormula comparisons.
+    fn comparison(&mut self, depth: usize) -> Option<f64> {
+        let x = self.expr(0, depth)?;
+        for op in ["<>", ">=", "<=", "=", ">", "<"] {
+            if let Some(tail) = self.rest.strip_prefix(op) {
+                self.rest = tail.trim_start();
+                let y = self.expr(0, depth)?;
+                let b = match op {
+                    "<>" => x != y,
+                    ">=" => x >= y,
+                    "<=" => x <= y,
+                    "=" => x == y,
+                    ">" => x > y,
+                    _ => x < y,
+                };
+                return Some(u8::from(b) as f64);
+            }
+        }
+        Some(x)
     }
     fn expr(&mut self, min: u8, depth: usize) -> Option<f64> {
         if depth > 32 {
             return None;
         }
         let mut x = if self.eat('(') {
-            let v = self.expr(0, depth + 1)?;
+            let v = self.comparison(depth + 1)?;
             self.eat(')').then_some(v)?
         } else if self.eat('-') {
             -self.expr(3, depth + 1)?
@@ -344,6 +370,10 @@ impl Parser<'_, '_, '_> {
             }
             self.eat(op);
             let y = self.expr(power + 1, depth + 1)?;
+            if self.skip {
+                x = 0.;
+                continue;
+            }
             x = match op {
                 '+' => x + y,
                 '-' => x - y,
@@ -368,13 +398,35 @@ impl Parser<'_, '_, '_> {
         let op = self.rest[..len].to_ascii_uppercase();
         self.rest = self.rest[len..].trim_start();
         let parens = self.eat('(');
+        if parens && op == "IF" {
+            let condition = self.comparison(depth + 1)? != 0.;
+            if !self.eat(';') {
+                return None;
+            }
+            // Parse both branches but do not visit dependencies, expand
+            // ranges or evaluate arithmetic in the unselected branch.
+            let outer = self.skip;
+            self.skip = outer || !condition;
+            let yes = self.comparison(depth + 1)?;
+            if !self.eat(';') {
+                return None;
+            }
+            self.skip = outer || condition;
+            let no = self.comparison(depth + 1)?;
+            self.skip = outer;
+            return self.eat(')').then_some(if condition { yes } else { no });
+        }
         let mut values = vec![];
         loop {
             let saved = self.rest;
             if let Some((a, b)) = self.reference().filter(|(a, b)| a != b || !parens) {
-                for row in a.0..=b.0 {
-                    for col in a.1..=b.1 {
-                        values.push(self.read((row, col), depth)?);
+                if self.skip {
+                    values.push(0.)
+                } else {
+                    for row in a.0..=b.0 {
+                        for col in a.1..=b.1 {
+                            values.push(self.read((row, col), depth)?);
+                        }
                     }
                 }
             } else {
@@ -382,7 +434,7 @@ impl Parser<'_, '_, '_> {
                     return None;
                 }
                 self.rest = saved;
-                values.push(self.expr(0, depth + 1)?);
+                values.push(self.comparison(depth + 1)?);
             }
             if !parens || !(self.eat(';') || self.eat('|')) {
                 break;
@@ -393,6 +445,13 @@ impl Parser<'_, '_, '_> {
         }
         let sum = || values.iter().sum::<f64>();
         Some(match op.as_str() {
+            "AND" => u8::from(values.iter().all(|x| *x != 0.)) as f64,
+            "OR" => u8::from(values.iter().any(|x| *x != 0.)) as f64,
+            "NOT" if values.len() == 1 => u8::from(values[0] == 0.) as f64,
+            "ROUND" if values.len() == 2 && values[1].fract() == 0. && values[1].abs() <= 15. => {
+                let scale = 10f64.powi(values[1] as i32);
+                (values[0] * scale).round() / scale
+            }
             "SUM" => sum(),
             "MEAN" | "AVERAGE" => sum() / values.len() as f64,
             "COUNT" => values.len() as f64,
@@ -542,4 +601,35 @@ fn live_result_before_input_tracks_caret_and_manual_override() {
         s.replace("0")
     });
     assert_eq!(e.now.doc.text, "77\t200");
+}
+
+#[test]
+fn conditional_and_mixed_references() {
+    let mut g = Grid::default();
+    g.add((0, 0), 0..1, "6", "2", "2", "");
+    g.add((0, 1), 2..3, "4", "4", "4", "");
+    for (i, (expr, want)) in [
+        (
+            "of:=IF(AND([.$A$1]>=6;[.B$1]<>0);ROUND(MAX(SUM([.$A1:.B$1]);3)/3;2);1/0)",
+            Some(3.33),
+        ),
+        (
+            "of:=IF(OR([.A1]<0;NOT([.B1]=4));[.A3];IF([.A1]>[.B1];[.$A$2];0))",
+            Some(3.33),
+        ),
+        ("of:=IF([.A1]<=6;[.A4];1)", None),
+        ("of:=IF([.A1]=6;1/0;2)", None),
+        ("of:=IF([.A1]>0;1;)", None),
+        ("of:=IF([.A1]>0;1;SUM([.A1:.A999999999]))", Some(1.)),
+        ("of:=IF([.A1]>0;SUM([.A1:.B1]);0)", Some(10.)),
+        ("of:=[.A+1]", None),
+        ("of:=MAX(MIN([.A1];[.B1]);SUM([.A1:.B1]))", Some(10.)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let k = (i + 1, 0);
+        g.add(k, 4..5, "0", "0", "0", expr);
+        assert_eq!(g.value(k, 0, &mut 100), want.map(|v| (v, true)), "{expr}");
+    }
 }
