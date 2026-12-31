@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.51
+
+Retested the unchanged hybrid exporter on 38 ODT files.
+
 ## 1.0.0-rc.50
 
 Retested the existing hybrid ODT exporter on 38 documents. No changes to the Docs exporter in this build.
