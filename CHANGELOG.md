@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Helion Suite RC35
+
+Keep separate character and paragraph borders, padding and shadows on ODT round trips. Character borders use Writer extensions and may be omitted by other readers.
+
 ## Unreleased · Helion Suite RC33
 
 - Preserve explicit column widths and cell indents in supported left-aligned tables with vertical and horizontal text.
