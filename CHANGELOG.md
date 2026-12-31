@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Helion Suite RC38
+
+Keep the editable title frame separate from following paragraph text and retain inline boxes in tracked deletions. All 59 printed ODT pages matched on the validation sample.
+
 ## Unreleased · Helion Suite RC37
 
 All 38 ODT files retained their page count and word sequence. 57/59 printed pages matched. This validation round did not change Writer import or export.
