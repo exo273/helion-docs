@@ -212,7 +212,7 @@ pub(super) fn page_images(
                         .ok()?;
                     let base = graphic(styles, frame, &format!("rel-{axis}-rel"));
                     ((1..=1000).contains(&percent) && matches!(base, "" | "page" | "paragraph"))
-                        .then_some((percent, base != "paragraph"))
+                        .then_some((percent, base == "page"))
                 }),
                 adjustments: ADJUST.map(|key| {
                     graphic(styles, frame, key)
@@ -252,15 +252,17 @@ pub(super) fn write_pages<'a>(
         let file = format!("Pictures/page{i}.png");
         let mut size = String::new();
         let mut props = String::new();
-        if relative.iter().any(Option::is_some) {
+        if relative.iter().any(|v| matches!(v, Some((_, true)))) {
             props += r#" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#;
         }
         let vertical = if image.top { "top" } else { "from-top" };
         for (axis, val) in ["width", "height"].into_iter().zip(relative) {
             if let Some((percent, page)) = val {
                 size += &format!(r#" style:rel-{axis}="{percent}%""#);
-                let origin = if page { "page" } else { "paragraph" };
-                props += &format!(r#" loext:rel-{axis}-rel="{origin}""#);
+                // Writer defaults to the paragraph for a standard percentage.
+                if page {
+                    props += &format!(r#" loext:rel-{axis}-rel="page""#);
+                }
             }
         }
         for (key, n) in ADJUST.into_iter().zip(image.adjustments) {
@@ -306,10 +308,26 @@ fn relative_page_frame() {
         &mut Vec::new(),
     );
     assert!(styles.contains(r#"loext:rel-width-rel="page""#));
-    assert!(styles.contains(r#"loext:rel-height-rel="paragraph""#));
+    assert!(!styles.contains("loext:rel-height-rel"));
     assert!(styles.contains(r#"style:parent-style-name="Graphics""#));
     assert_eq!(
         exchange(&doc, "relative-frame").page_images,
+        doc.page_images
+    );
+    doc.page_images[0].relative = [Some((75, false)), Some((80, false))];
+    styles.clear();
+    body.clear();
+    write_pages(
+        &doc.page_images,
+        &doc.initial.paper,
+        &mut body,
+        &mut styles,
+        &mut Vec::new(),
+    );
+    assert!(!styles.contains("loext:"));
+    assert!(body.contains(r#"style:rel-width="75%""#));
+    assert_eq!(
+        exchange(&doc, "standard-percent.odt").page_images,
         doc.page_images
     );
     doc.page_images[0].relative = [Some((100, true)); 2];
