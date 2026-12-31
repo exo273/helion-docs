@@ -134,6 +134,27 @@ pub struct Line {
     _layout: Layout,
 }
 impl Line {
+    fn paint_edges(&self, c: &cairo::Context, d: &Doc, dx: f64, dy: f64) {
+        let mut runs = d.runs(self.start..self.end).peekable();
+        while let Some((mut range, font)) = runs.next() {
+            if !font.odt_edges.visible() {
+                continue;
+            }
+            while let Some((next, _)) =
+                runs.next_if(|(r, f)| r.start == range.end && f.odt_edges == font.odt_edges)
+            {
+                range.end = next.end;
+            }
+            let (left, right) = (self.cx(range.start), self.cx(range.end));
+            font.odt_edges.draw(
+                c,
+                left.min(right) + dx,
+                self.y + dy,
+                (left - right).abs(),
+                self.h,
+            );
+        }
+    }
     pub fn cx(&self, pos: usize) -> f64 {
         self.x
             + unit(
@@ -1123,6 +1144,7 @@ impl Book {
                 Art::Repeat(ids, dx, dy) => {
                     for i in ids.clone() {
                         let l = &self.lines[i];
+                        l.paint_edges(c, _d, *dx, *dy);
                         c.move_to(l.x + dx, l.y + dy + l.baseline);
                         pc::show_layout_line(c, &l.line)
                     }
@@ -1158,6 +1180,7 @@ impl Book {
         for &idx in &self.pages[n].lines {
             let l = &self.lines[idx];
             c.set_source_rgb(0., 0., 0.);
+            l.paint_edges(c, _d, 0., 0.);
             c.move_to(l.x, l.y + l.baseline);
             pc::show_layout_line(c, &l.line);
         }
