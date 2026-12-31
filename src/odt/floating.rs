@@ -206,6 +206,17 @@ pub(super) fn page_images(
                     {
                         return Some((100, true));
                     }
+                    if name.starts_with("PageFrame")
+                        && attr(frame, &format!("rel-{axis}")).is_empty()
+                        && let Some(percent) = name.split('_').find_map(|part| {
+                            part.strip_prefix(&format!("Helion{axis}"))?
+                                .parse::<u16>()
+                                .ok()
+                        })
+                        && (1..=1000).contains(&percent)
+                    {
+                        return Some((percent, true));
+                    }
                     let percent = attr(frame, &format!("rel-{axis}"))
                         .strip_suffix('%')?
                         .parse::<u16>()
@@ -238,30 +249,25 @@ pub(super) fn write_pages<'a>(
 ) {
     for (i, image) in images.iter().enumerate() {
         let [x, y, mut w, mut h] = image.rect;
-        // ODF 1.3 cannot specify a page origin for percent dimensions.
-        // Resolve a full sheet against its current paper before writing.
-        let full = image.relative == [Some((100, true)); 2];
-        let key = if full {
-            w = paper.w;
-            h = paper.h;
-            format!("PageFrame{i}_HelionFullPage")
-        } else {
-            format!("PageFrame{i}")
-        };
-        let relative = if full { [None; 2] } else { image.relative };
+        // Resolve each page-relative axis independently. Other ODF readers
+        // get the current physical size. Keep the original percentages in the
+        // generated style name for paper-size changes on reopening in Docs.
+        let mut key = format!("PageFrame{i}");
         let file = format!("Pictures/page{i}.png");
         let mut size = String::new();
         let mut props = String::new();
-        if relative.iter().any(|v| matches!(v, Some((_, true)))) {
-            props += r#" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#;
-        }
         let vertical = if image.top { "top" } else { "from-top" };
-        for (axis, val) in ["width", "height"].into_iter().zip(relative) {
+        for ((axis, base, dimension), val) in
+            [("width", paper.w, &mut w), ("height", paper.h, &mut h)]
+                .into_iter()
+                .zip(image.relative)
+        {
             if let Some((percent, page)) = val {
-                size += &format!(r#" style:rel-{axis}="{percent}%""#);
-                // Writer defaults to the paragraph for a standard percentage.
                 if page {
-                    props += &format!(r#" loext:rel-{axis}-rel="page""#);
+                    *dimension = base * (f64::from(percent) / 100.);
+                    key += &format!("_Helion{axis}{percent}");
+                } else {
+                    size += &format!(r#" style:rel-{axis}="{percent}%""#);
                 }
             }
         }
@@ -307,12 +313,23 @@ fn relative_page_frame() {
         &mut styles,
         &mut Vec::new(),
     );
-    assert!(styles.contains(r#"loext:rel-width-rel="page""#));
+    assert!(!styles.contains("loext:"));
+    assert!(body.contains(r#"style:rel-height="80%""#));
+    assert!(!body.contains("style:rel-width"));
     assert!(!styles.contains("loext:rel-height-rel"));
     assert!(styles.contains(r#"style:parent-style-name="Graphics""#));
+    let mut expected = doc.page_images.clone();
+    expected[0].rect[2] = doc.initial.paper.w;
+    assert_eq!(exchange(&doc, "relative-frame").page_images, expected);
+    let mut tall = doc.clone();
+    tall.page_images[0].relative = [Some((75, false)), Some((80, true))];
+    let mut copy = exchange(&tall, "tall-frame.odt");
+    copy.initial.paper.h = 720.;
+    let resized = exchange(&copy, "resized-frame.odt");
+    assert_eq!(resized.page_images[0].rect[3], 576.);
     assert_eq!(
-        exchange(&doc, "relative-frame").page_images,
-        doc.page_images
+        resized.page_images[0].relative,
+        tall.page_images[0].relative
     );
     doc.page_images[0].relative = [Some((75, false)), Some((80, false))];
     styles.clear();
