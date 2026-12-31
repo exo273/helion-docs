@@ -62,7 +62,7 @@ fn document_styles<'a>(
         outline.push_str(r#"<text:outline-style style:name="Outline">"#);
         for l in levels {
             let properties = if l.newline {
-                r#"<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" text:label-followed-by="listtab" loext:label-followed-by="newline"/></style:list-level-properties>"#
+                r#"<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="nothing"/></style:list-level-properties>"#
             } else {
                 r#"<style:list-level-properties text:min-label-width="18pt"/>"#
             };
@@ -71,7 +71,8 @@ fn document_styles<'a>(
                 l.level,
                 l.kind,
                 esc(&l.prefix),
-                esc(&l.suffix),
+                // A character reference survives XML attribute normalization.
+                esc(&l.suffix) + if l.newline { "&#10;" } else { "" },
                 l.start,
                 l.display
             );
@@ -1785,18 +1786,26 @@ impl OutlineLevel {
             {
                 continue;
             }
-            levels.push(Self {
-                newline: n.descendants().any(|child| {
+            let suffix = attr(n, "num-suffix");
+            let split = suffix.strip_suffix('\n').filter(|_| {
+                n.descendants().any(|child| {
                     child.has_tag_name("list-level-label-alignment")
+                        && attr(child, "label-followed-by") == "nothing"
+                })
+            });
+            levels.push(Self {
+                newline: split.is_some()
+                    || n.descendants().any(|child| {
+                        child.has_tag_name("list-level-label-alignment")
                         && child.attribute((
                             "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0",
                             "label-followed-by",
                         )) == Some("newline")
-                }),
+                    }),
                 level,
                 kind: fmt.chars().next().unwrap(),
                 prefix: attr(n, "num-prefix").into(),
-                suffix: attr(n, "num-suffix").into(),
+                suffix: split.unwrap_or(suffix).into(),
                 start: attr(n, "start-value").parse().unwrap_or(1),
                 display: attr(n, "display-levels")
                     .parse()
@@ -1822,7 +1831,19 @@ fn outline_roundtrip() {
     });
     assert_eq!(exchange(&doc, "outline").outline, doc.outline);
     doc.outline[0].newline = true;
-    assert_eq!(exchange(&doc, "outline-newline").outline, doc.outline);
+    let xml = document_styles(
+        &doc.initial,
+        &doc.language,
+        None,
+        None,
+        &doc.outline,
+        &doc,
+        &mut vec![],
+    );
+    assert!(xml.contains(r#"style:num-suffix=")&#10;""#) && !xml.contains("loext:"));
+    let copy = exchange(&doc, "outline-newline");
+    assert_eq!(copy.outline, doc.outline);
+    assert_eq!(exchange(&copy, "outline-again").outline, doc.outline);
 }
 
 fn block_shape(n: Node) -> bool {
