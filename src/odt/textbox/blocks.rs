@@ -172,7 +172,11 @@ fn visit<'a>(
                             .any(|x| x.has_tag_name("list-level-style-number"))
                     },
                 );
-                p.inset += 18.;
+                p.inset += if attr(node, "style-name").is_empty() {
+                    36.
+                } else {
+                    18.
+                };
                 Kind::List((!attr(node, "style-name").is_empty()).then_some(numbered))
             }
             "list-item" => {

@@ -270,12 +270,19 @@ impl TextBox {
             .direction
             .map(|m| format!(r#" style:writing-mode="{m}""#))
             .unwrap_or_default();
+        // Explicit zero margins override the list's inherited marker position.
+        let indent = if b.path.marker.is_some() && b.indent == 0. && b.first == 0. {
+            String::new()
+        } else {
+            format!(
+                r#" fo:margin-left="{}pt" fo:text-indent="{}pt""#,
+                b.indent, b.first
+            )
+        };
         *styles += &format!(
-            r#"<style:style style:name="{key}" style:family="paragraph"><style:paragraph-properties fo:text-align="{align}" fo:margin-top="{}pt" fo:margin-bottom="{}pt" fo:margin-left="{}pt" fo:text-indent="{}pt" fo:line-height="{}%"{mode}/></style:style>"#,
+            r#"<style:style style:name="{key}" style:family="paragraph"><style:paragraph-properties fo:text-align="{align}" fo:margin-top="{}pt" fo:margin-bottom="{}pt"{indent} fo:line-height="{}%"{mode}/></style:style>"#,
             b.before,
             b.after,
-            b.indent,
-            b.first,
             b.line * 100.
         );
         let prefix = b.path.open(
@@ -930,6 +937,13 @@ fn nested_frame_lists_and_table_survive_editing() {
     let blocks = &copy.paras[0].odt_box_frame.as_ref().unwrap().blocks;
     assert_eq!(blocks[2].path.marker.as_deref(), Some("2."));
     assert_eq!(blocks[5].path.cell.unwrap().1, 1);
+    let mut generated = String::new();
+    copy.paras[0]
+        .odt_box_frame
+        .as_ref()
+        .unwrap()
+        .start_tag("test", 2, &mut generated);
+    assert!(!generated.contains("fo:text-indent"));
     let b = crate::layout::Book::new(&copy);
     assert_eq!(b.lines[3].y, b.lines[5].y);
     assert!(b.lines[3].x < b.lines[5].x);
