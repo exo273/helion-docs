@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.39
+
+Numbered headings now keep the line break after the chapter label using the standard number suffix. Older Writer extension markers remain readable. The sample passed ODF 1.3 validation and matched in Writer 24.2.7 and LibreOfficeDev 26.8.
+
 ## 1.0.0-rc.38
 
 Writer documents retain editable titles inside frames, the paragraph after each title and inline frames in tracked deletions. ODT round trips also preserve character borders, vector images with PNG fallbacks and more page layouts. All 59 printed pages matched, up from 47 in RC27. Page-relative box heights are resolved against the current paper size. Editing the first line break can change the extent of a leading frame.
