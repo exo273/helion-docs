@@ -11,6 +11,10 @@ pub(crate) struct Numeric {
     display: String,
 }
 impl Numeric {
+    pub(super) fn set_result(&mut self, v: &str) {
+        self.raw = v.into();
+        self.display = v.into();
+    }
     pub(super) fn read(n: Node) -> Option<Self> {
         if attr(n, "value-type") != "float" {
             return None;
@@ -90,6 +94,11 @@ impl<'a> Grid<'a> {
                     range,
                 },
             );
+        }
+    }
+    pub(super) fn observe(&mut self, key: Key, prev: Option<&str>, current: &str) {
+        if let Some(c) = self.cells.get_mut(&key) {
+            c.changed |= prev.is_some_and(|s| s != current);
         }
     }
     fn value(&mut self, key: Key, depth: usize, budget: &mut usize) -> ResultValue {
@@ -368,6 +377,25 @@ fn changed_numeric_dependencies_survive_two_saves() {
             .unwrap();
             let mut doc = open(&path).unwrap();
             std::fs::remove_file(path).unwrap();
+            let mut editor = crate::editor::Editor::new(doc.clone());
+            for (input, total, mean) in
+                [("106", "136", "83"), ("12", "42", "36"), ("10", "40", "35")]
+            {
+                editor.change(false, |s| {
+                    s.anchor = 0;
+                    s.pos = s.doc.text.split_whitespace().next().unwrap().len();
+                    s.replace(input)
+                });
+                assert_eq!(
+                    editor.now.doc.text.split_whitespace().collect::<Vec<_>>(),
+                    [input, "30", total, mean]
+                );
+                assert_eq!(editor.now.pos, input.len());
+            }
+            editor.history(false);
+            assert_eq!(editor.now.doc.text, doc.text);
+            editor.history(true);
+            assert!(editor.now.doc.text.ends_with("35"));
             doc.replace(0..2, "106", &doc.font(0));
             let first = exchange(&doc, &format!("{name}-{frame}-1.odt"));
             let mut second = exchange(&first, &format!("{name}-{frame}-2.odt"));

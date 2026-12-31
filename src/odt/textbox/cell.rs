@@ -184,19 +184,33 @@ impl Cell {
 }
 
 pub(in crate::odt) fn refresh_formulas(doc: &Doc) -> std::borrow::Cow<'_, Doc> {
+    let changes = formula_changes(doc, None);
+    let mut result = std::borrow::Cow::Borrowed(doc);
+    for (r, v) in changes.into_iter().rev() {
+        result.to_mut().replace(r.clone(), &v, &doc.font(r.start));
+    }
+    result
+}
+
+fn formula_changes(doc: &Doc, previous: Option<&Doc>) -> Vec<(std::ops::Range<usize>, String)> {
     let mut changes = vec![];
+    let mut prior = previous.into_iter().flat_map(|d| d.text.split('\n'));
     let mut budget = 262144;
     let mut base = 0;
     let mut grid = calc::Grid::default();
     let mut row = 0;
     for (i, (para, text)) in doc.paras.iter().zip(doc.text.split('\n')).enumerate() {
+        let old = prior.next();
         let mut at = base;
         base += text.len() + 1;
         if let Some(data) = &para.table {
+            let mut prior_cells = old.into_iter().flat_map(|s| s.split('\t'));
             let mut col = 0;
             for (c, current) in data.cells.iter().zip(text.split('\t')) {
+                let prev = prior_cells.next();
                 if let Some(n) = &c.numeric {
                     grid.number((row, col), at..at + current.len(), current, n);
+                    grid.observe((row, col), prev, current);
                 }
                 at += current.len() + 1;
                 col += c.span;
@@ -214,7 +228,9 @@ pub(in crate::odt) fn refresh_formulas(doc: &Doc) -> std::borrow::Cow<'_, Doc> {
         };
         let mut grids = std::collections::BTreeMap::new();
         let mut rows = HashMap::new();
+        let mut prior_cells = old.into_iter().flat_map(|s| s.split('\u{2029}'));
         for (block, value) in frame.blocks.iter().zip(text.split('\u{2029}')) {
+            let prev = prior_cells.next();
             let range = at..at + value.len();
             at = range.end + 3;
             let path = &block.path;
@@ -227,14 +243,9 @@ pub(in crate::odt) fn refresh_formulas(doc: &Doc) -> std::borrow::Cow<'_, Doc> {
             let index = indices.len();
             let index = *indices.entry(row).or_insert(index);
             if let Some((raw, display)) = &cell.number {
-                grids.entry(table).or_insert_with(calc::Grid::default).add(
-                    (index, col),
-                    range,
-                    value,
-                    display,
-                    raw,
-                    &cell.formula,
-                );
+                let grid = grids.entry(table).or_insert_with(calc::Grid::default);
+                grid.add((index, col), range, value, display, raw, &cell.formula);
+                grid.observe((index, col), prev, value);
             }
         }
         for grid in grids.values_mut() {
@@ -242,11 +253,48 @@ pub(in crate::odt) fn refresh_formulas(doc: &Doc) -> std::borrow::Cow<'_, Doc> {
         }
     }
     changes.sort_by_key(|(r, _)| r.start);
-    let mut result = std::borrow::Cow::Borrowed(doc);
-    for (r, v) in changes.into_iter().rev() {
-        result.to_mut().replace(r.clone(), &v, &doc.font(r.start));
+    changes.retain(|(r, v)| &doc.text[r.clone()] != v);
+    changes
+}
+
+// Commit calculated values in the same undo snapshot as the input edit.
+pub(crate) fn recalculate(state: &mut crate::editor::State, old: &Doc) {
+    if !state
+        .doc
+        .paras
+        .iter()
+        .any(|p| p.table.is_some() || p.odt_box_frame.is_some())
+        || state.doc.text == old.text
+    {
+        return;
     }
-    result
+    let changes = formula_changes(&state.doc, Some(old));
+    for (r, v) in changes.into_iter().rev() {
+        for cursor in [&mut state.pos, &mut state.anchor] {
+            if *cursor >= r.end {
+                *cursor = *cursor - r.len() + v.len()
+            } else if *cursor > r.start {
+                *cursor = (*cursor).min(r.start + v.len())
+            }
+        }
+        let d = state.doc();
+        let i = d.index(r.start);
+        let line = &d.text[d.paragraph(r.start).start..r.start];
+        let p = &mut d.paras[i];
+        // Move the baseline only for computed results. A typed override
+        // remains distinguishable from a result written by the evaluator.
+        if let Some(t) = &mut p.table {
+            let j = line.matches('\t').count();
+            let n = std::sync::Arc::make_mut(t.cells[j].numeric.as_mut().unwrap());
+            n.set_result(&v);
+        } else if let Some(frame) = &mut p.odt_box_frame {
+            let j = line.matches('\u{2029}').count();
+            let block = &mut std::sync::Arc::make_mut(&mut frame.blocks)[j];
+            let cell = std::sync::Arc::make_mut(block.path.data.as_mut().unwrap());
+            cell.number = Some((v.clone(), v.clone()));
+        }
+        d.replace(r.clone(), &v, &d.font(r.start));
+    }
 }
 
 #[test]

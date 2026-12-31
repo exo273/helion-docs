@@ -232,6 +232,7 @@ impl Editor {
             self.last = None;
             return;
         }
+        crate::odt::textbox::recalculate(&mut self.now, &old.doc);
         self.book
             .reflow(&old.doc, &self.now.doc, old.selection().start);
         if !typing || self.last.is_none_or(|t| t.elapsed().as_millis() > 800) {

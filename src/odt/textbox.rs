@@ -2,6 +2,7 @@ use super::*;
 mod blocks;
 mod cell;
 pub(super) use blocks::lines;
+pub(crate) use cell::recalculate;
 pub(super) use cell::refresh_formulas;
 
 // Keep paragraph separators distinct from soft line breaks. Styles live on
