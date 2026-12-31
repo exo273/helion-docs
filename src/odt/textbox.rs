@@ -5,7 +5,7 @@ use super::*;
 pub(crate) struct TextBox {
     pub(super) inline: bool,
     parentless: bool,
-    pub(super) leading: bool,
+    pub(crate) leading: bool,
     paragraph: Option<(u8, f64, f64)>,
     dimensions: Vec<(&'static str, String)>,
     properties: Vec<(&'static str, String)>,
@@ -168,26 +168,130 @@ pub(super) fn parse_frame(frame: Node, styles: &Styles) -> Option<TextBox> {
         paints: vec![],
     })
 }
+#[derive(Clone, Copy)]
+pub(crate) struct BoxArea<'a> {
+    pub mode: Option<&'a str>,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: Option<f64>,
+    pub pad: [f64; 4],
+    pub fill: Option<u32>,
+    pub stroke: Option<(f64, u32)>,
+    pub wrap: bool,
+}
 impl TextBox {
-    pub(crate) fn vertical_metrics(&self) -> Option<(&str, Option<f64>, Option<f64>)> {
-        if self.leading {
-            return None;
-        }
-        let mode = self
-            .properties
-            .iter()
-            .find(|(k, _)| k.ends_with(":writing-mode"))?
-            .1
-            .as_str();
-        let dim = |key| {
+    pub(crate) fn area(&self, paper: &Paper, available: f64) -> BoxArea<'_> {
+        let get = |key| {
             self.dimensions
                 .iter()
+                .chain(&self.properties)
                 .find(|(k, _)| *k == key)
-                .and_then(|(_, v)| length(v))
+                .map(|(_, v)| v.as_str())
+                .unwrap_or("")
         };
-        Some((mode, dim("svg:height").or(self.minimum), dim("svg:width")))
+        let dim = |k| length(get(k)).unwrap_or(0.);
+        let pct = |key, base: f64| {
+            get(key)
+                .strip_suffix('%')?
+                .parse::<u16>()
+                .ok()
+                .filter(|n| (1..=100).contains(n))
+                .map(|n| base * f64::from(n) / 100.)
+        };
+        let w = pct(
+            "style:rel-width",
+            if get("loext:rel-width-rel") == "page" {
+                paper.w
+            } else {
+                available
+            },
+        )
+        .unwrap_or_else(|| dim("svg:width"))
+        .clamp(1., available.max(1.));
+        let h = pct(
+            "style:rel-height",
+            if get("loext:rel-height-rel") == "page" {
+                paper.h
+            } else {
+                paper.h - paper.margins[1] - paper.margins[3]
+            },
+        )
+        .or_else(|| length(get("svg:height")))
+        .or(self.minimum);
+        let room = (available - w).max(0.);
+        let x = if self.inline {
+            0.
+        } else {
+            match get("style:horizontal-pos") {
+                "center" => room / 2.,
+                "right" => room,
+                "left" => 0.,
+                _ => (dim("svg:x")
+                    - if get("style:horizontal-rel") == "page" {
+                        paper.margins[0]
+                    } else {
+                        0.
+                    })
+                .clamp(0., room),
+            }
+        };
+        let y = if self.inline {
+            0.
+        } else {
+            dim("svg:y").max(0.)
+        };
+        let pad = [
+            "fo:padding-left",
+            "fo:padding-right",
+            "fo:padding-top",
+            "fo:padding-bottom",
+        ]
+        .map(|k| {
+            length(get(k))
+                .unwrap_or_else(|| dim("fo:padding"))
+                .clamp(0., w / 3.)
+        });
+        let color = |v: &str| {
+            v.strip_prefix('#')
+                .filter(|v| v.len() == 6)
+                .and_then(|v| u32::from_str_radix(v, 16).ok())
+        };
+        let fill = color(get("fo:background-color")).or_else(|| {
+            (get("draw:fill") == "solid")
+                .then(|| color(get("draw:fill-color")))
+                .flatten()
+        });
+        let mut line = get("fo:border").split_whitespace();
+        let stroke = line.next().and_then(length).filter(|n| *n > 0.).zip(
+            line.next()
+                .filter(|v| *v != "none")
+                .and_then(|_| color(line.next()?)),
+        );
+        BoxArea {
+            mode: self
+                .properties
+                .iter()
+                .find(|(k, _)| k.ends_with(":writing-mode"))
+                .map(|(_, v)| v.as_str()),
+            x,
+            y,
+            w,
+            h,
+            pad,
+            fill,
+            stroke,
+            wrap: matches!(get("style:wrap"), "parallel" | "dynamic" | "left" | "right"),
+        }
     }
-    pub(super) fn open(&self, page_height: f64, i: &str, body: &mut String, styles: &mut String) {
+    pub(super) fn open(
+        &self,
+        page_width: f64,
+        page_height: f64,
+        i: &str,
+        body: &mut String,
+        styles: &mut String,
+    ) {
         let attrs = |values: &[(&str, String)]| {
             values
                 .iter()
@@ -202,6 +306,7 @@ impl TextBox {
             .iter()
             .any(|(k, v)| *k == "loext:rel-height-rel" && v == "page");
         if page_relative
+            && page_height > 0.
             && let Some(percent) = dimensions
                 .iter()
                 .find(|(k, _)| *k == "style:rel-height")
@@ -216,6 +321,23 @@ impl TextBox {
             properties.retain(|(k, _)| *k != "loext:rel-height-rel");
         }
         properties.retain(|(k, v)| !(*k == "loext:rel-width-rel" && v == "paragraph"));
+        if page_width > 0.
+            && properties
+                .iter()
+                .any(|(k, v)| *k == "loext:rel-width-rel" && v == "page")
+            && let Some(percent) = dimensions
+                .iter()
+                .find(|(k, _)| *k == "style:rel-width")
+                .and_then(|(_, v)| v.strip_suffix('%')?.parse::<u16>().ok())
+                .filter(|n| (1..=100).contains(n))
+        {
+            dimensions.retain(|(k, _)| !matches!(*k, "style:rel-width" | "svg:width"));
+            dimensions.push((
+                "svg:width",
+                format!("{}pt", page_width * f64::from(percent) / 100.),
+            ));
+            properties.retain(|(k, _)| *k != "loext:rel-width-rel");
+        }
         let mut props = attrs(&properties);
         for paint in &self.paints {
             props += &format!(r#" draw:{}="Box{i}{}""#, paint.reference, paint.tag);
@@ -538,7 +660,7 @@ fn page_relative_box_uses_section_height() {
         paints: vec![],
     };
     let (mut body, mut styles) = (String::new(), String::new());
-    b.open(792., "test", &mut body, &mut styles);
+    b.open(612., 792., "test", &mut body, &mut styles);
     assert!(body.contains(r#"svg:height="158.4pt""#) && body.contains(r#"style:rel-width="40%""#));
     assert!(!body.contains("rel-height") && !styles.contains("loext:rel-"));
 }
@@ -563,4 +685,51 @@ fn leading_frame_excludes_following_text() {
     let copy = exchange(&doc, "mixed-frame.odt");
     assert_eq!(copy.text, "Árbol\u{2028}Después");
     assert!(copy.paras[0].odt_box_frame.as_ref().unwrap().leading);
+    let book = crate::layout::Book::new(&copy);
+    assert_eq!(book.lines[1].start, "Árbol\u{2028}".len());
+    assert!(book.lines[1].y >= book.lines[0].y + book.lines[0].h);
+}
+
+#[test]
+fn floating_frame_resolves_width_without_moving_the_following_text() {
+    let mut d = Doc::default();
+    d.initial.paper.w = 600.;
+    d.append("Título\u{2028}Exterior", &Font::default());
+    d.paras[0].odt_box_frame = Some(TextBox {
+        inline: false,
+        parentless: false,
+        leading: true,
+        paragraph: None,
+        dimensions: vec![
+            ("svg:x", "8pt".into()),
+            ("svg:y", "12pt".into()),
+            ("svg:width", "50pt".into()),
+            ("style:rel-width", "25%".into()),
+        ],
+        properties: vec![
+            ("loext:rel-width-rel", "page".into()),
+            ("style:wrap", "parallel".into()),
+            ("fo:padding", "3pt".into()),
+        ],
+        minimum: Some(55.),
+        paints: vec![],
+    });
+    let copy = exchange(&d, "side-frame.odt");
+    let f = copy.paras[0].odt_box_frame.as_ref().unwrap();
+    assert!(!f.properties.iter().any(|(k, _)| k.starts_with("loext:")));
+    assert!(f.dimensions.contains(&("svg:width", "150pt".into())));
+    for doc in [&d, &copy] {
+        let b = crate::layout::Book::new(doc);
+        let [x, y, ..] = doc.initial.paper.margins;
+        assert!((b.lines[0].x - x - 11.).abs() < 0.01);
+        assert!((b.lines[0].y - y - 15.).abs() < 0.01);
+        assert!(b.lines[1].x >= x + 158.);
+        assert_eq!(b.lines[1].start, "Título\u{2028}".len());
+        assert!(b.pdf(doc).is_ok());
+    }
+    d.append(&" Palabra".repeat(150), &Font::default());
+    let book = crate::layout::Book::new(&d);
+    let last = book.lines.last().unwrap();
+    assert!(last.x < book.lines[1].x);
+    assert_eq!(last.end, d.text.len());
 }

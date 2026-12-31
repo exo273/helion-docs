@@ -453,6 +453,7 @@ struct Header {
     location: (usize, usize),
 }
 enum Art {
+    Box([f64; 4], Option<u32>, Option<(f64, u32)>),
     Repeat(Range<usize>, f64, f64),
     Mark(String, f64, f64, f64, f64),
     Cell(Tile),
@@ -793,9 +794,9 @@ impl Book {
             || old.paras != d.paras
             || !old.images.is_empty()
             || !d.images.is_empty()
-            || d.paras
-                .iter()
-                .any(|p| p.section.is_some() || p.table.is_some() || p.list != 0)
+            || d.paras.iter().any(|p| {
+                p.section.is_some() || p.table.is_some() || p.odt_box_frame.is_some() || p.list != 0
+            })
             || old
                 .spans
                 .iter()
@@ -1001,7 +1002,20 @@ impl Book {
             });
             let mut cols = vec![];
             let mut start = offset;
-            let cells: Vec<_> = if para.table.is_some() {
+            let frame_area = para
+                .odt_box_frame
+                .as_ref()
+                .filter(|f| {
+                    para.table.is_none()
+                        && floating.is_none()
+                        && (!f.leading || text.contains('\u{2028}'))
+                })
+                .map(|f| f.area(paper, width - indent));
+            let split =
+                frame_area.is_some() && para.odt_box_frame.as_ref().is_some_and(|f| f.leading);
+            let cells: Vec<_> = if split {
+                text.splitn(2, '\u{2028}').collect()
+            } else if para.table.is_some() {
                 text.split('\t').collect()
             } else {
                 vec![text]
@@ -1017,16 +1031,29 @@ impl Book {
             );
             let pad = if para.table.is_some() { 5. } else { 0. };
             let mut max_h: f64 = 0.;
+            let mut frame_height = 0.;
+            let mut beside = false;
             for (j, cell) in cells.into_iter().enumerate() {
-                let (dx, cw) = geom[j];
-                let frame = para
-                    .odt_box_frame
-                    .as_ref()
-                    .and_then(|f| f.vertical_metrics());
+                let frame = frame_area.filter(|_| j == 0);
+                let (mut dx, mut cw) = if let Some(f) = frame {
+                    (f.x + f.pad[0], (f.w - f.pad[0] - f.pad[1]).max(1.))
+                } else if let Some(f) = frame_area
+                    .filter(|f| f.wrap && split && (width - indent - f.x - f.w).max(f.x) > 78.)
+                {
+                    beside = true;
+                    let right = width - indent - f.x - f.w;
+                    if right >= f.x {
+                        (f.x + f.w + 10., right - 10.)
+                    } else {
+                        (0., f.x - 10.)
+                    }
+                } else {
+                    geom[if split { 0 } else { j }]
+                };
                 let mode = row
                     .as_ref()
                     .and_then(|r| r.cells[j].odt_box.as_ref()?.writing_mode)
-                    .or(frame.map(|v| v.0))
+                    .or(frame.and_then(|v| v.mode))
                     .or(para.odt_direction)
                     .unwrap_or("");
                 let vertical = matches!(mode, "bt-lr" | "tb-rl90" | "tb-lr" | "tb-rl" | "tb")
@@ -1037,7 +1064,7 @@ impl Book {
                 let extent = row
                     .as_ref()
                     .map(|r| r.height - 2. * pad)
-                    .or(frame.and_then(|v| v.1))
+                    .or(frame.and_then(|v| v.h.map(|h| h - v.pad[2] - v.pad[3])))
                     .filter(|&h| h >= 10.)
                     .unwrap_or(if row.is_some() {
                         cw.min(available)
@@ -1054,6 +1081,9 @@ impl Book {
                 let mut height = 0.;
                 let mut base = start;
                 let mut narrow = side > 0.;
+                let mut wrap_end = frame_area
+                    .filter(|_| beside && !vertical)
+                    .map(|f| f.y + frame_height);
                 loop {
                     let range = base..start + cell.len();
                     let [before, after, ..] = border_space(d, range.clone(), 256.);
@@ -1120,6 +1150,12 @@ impl Book {
                         let rect = it.line_extents().1;
                         let h = unit(rect.height()).max(1.) * para.line;
                         let a = base + line.start_index() as usize;
+                        if wrap_end.is_some_and(|end| height >= end) {
+                            wrap_end = None;
+                            (dx, cw) = geom[0];
+                            base = a;
+                            break;
+                        }
                         if narrow && height >= floating.unwrap().0.h + 6. {
                             base = a;
                             narrow = false;
@@ -1184,7 +1220,7 @@ impl Book {
                         } else {
                             extent
                         };
-                    let width = frame.and_then(|v| v.2).unwrap_or(cw).min(cw);
+                    let width = cw;
                     let across = (width - 2. * pad).max(1.);
                     let mut used = 0.;
                     height = 0.;
@@ -1210,9 +1246,19 @@ impl Book {
                         used += v.thickness;
                     }
                 }
-                max_h = max_h.max(height);
+                if let Some(f) = frame {
+                    frame_height = (height + f.pad[2] + f.pad[3])
+                        .max(f.h.unwrap_or(0.))
+                        .min((limit - top).max(1.));
+                    height = frame_height + f.y;
+                }
+                max_h = if split && !beside {
+                    max_h + height
+                } else {
+                    max_h.max(height)
+                };
                 cols.push(col);
-                start += cell.len() + 1;
+                start += cell.len() + if split { 3 } else { 1 };
             }
             let row_h = (max_h + 2. * pad).max(row.as_ref().map_or(0., |r| r.height));
             let mut min = if let Some(r) = &row {
@@ -1270,6 +1316,9 @@ impl Book {
             }
             if let Some((f, _)) = floating {
                 min = (min + above).max(f.h + 8.)
+            }
+            if let Some(f) = frame_area {
+                min = min.max(f.y + frame_height);
             }
             if top > paper.margins[1] && top + min > limit {
                 column = sec.columns - 1;
@@ -1401,7 +1450,39 @@ impl Book {
                     b.lines.push(line)
                 }
             } else {
-                let mut lines = cols.remove(0).into_iter().peekable();
+                if let Some(f) = frame_area {
+                    let anchor = (b.len(), column, y);
+                    let y0 = y + f.y.min((limit - y - frame_height).max(0.));
+                    b.art(Art::Box(
+                        [
+                            left + indent + column as f64 * stride + f.x,
+                            y0,
+                            f.w,
+                            frame_height,
+                        ],
+                        f.fill,
+                        f.stroke,
+                    ));
+                    y = y0 + f.pad[2];
+                    for mut line in cols.remove(0) {
+                        if !line.continuation() && y + line.h > limit && y > top {
+                            advance!();
+                        }
+                        line.page = b.len() - 1;
+                        line.x += column as f64 * stride;
+                        line.place(&mut y);
+                        b.pages[line.page].lines.push(b.lines.len());
+                        b.lines.push(line);
+                    }
+                    if (b.len(), column) == (anchor.0, anchor.1) {
+                        y = y.max(y0 + frame_height);
+                        if beside {
+                            floor = Some((anchor.0, anchor.1, y));
+                            y = anchor.2;
+                        }
+                    }
+                }
+                let mut lines = cols.pop().unwrap_or_default().into_iter().peekable();
                 let mut placed = 0;
                 while let Some(mut line) = lines.next() {
                     let stranded = line.column.is_none()
@@ -1552,6 +1633,25 @@ impl Book {
                 Art::Mark(t, x, y, s, w) => {
                     c.set_source_rgb(0.1, 0.1, 0.1);
                     label(c, t, *x, *y, *w, *s, false)
+                }
+                Art::Box([x, y, w, h], fill, stroke) => {
+                    let _ = c.save();
+                    let set = |n| {
+                        let (r, g, b) = rgb(n);
+                        c.set_source_rgb(r as f64 / 65535., g as f64 / 65535., b as f64 / 65535.);
+                    };
+                    c.rectangle(*x, *y, *w, *h);
+                    if let Some(n) = fill {
+                        set(*n);
+                        let _ = c.fill_preserve();
+                    }
+                    if let Some((width, n)) = stroke {
+                        set(*n);
+                        c.set_line_width(*width);
+                        let _ = c.stroke();
+                    }
+                    c.new_path();
+                    let _ = c.restore();
                 }
                 Art::Picture(pic, f) => {
                     let _ = c.save();

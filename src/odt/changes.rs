@@ -288,7 +288,7 @@ fn write_removed(c: &Change, id: usize, para: usize, styles: &mut String) -> Str
                 continue;
             }
             body += &text(&line[pos..offset - base]);
-            frame.open(0., &format!("Del{id}_{index}"), &mut body, styles);
+            frame.open(0., 0., &format!("Del{id}_{index}"), &mut body, styles);
             body += "</text:p></draw:text-box></draw:frame>";
             pos = offset - base;
         }
