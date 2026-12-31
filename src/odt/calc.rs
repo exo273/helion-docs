@@ -1,0 +1,386 @@
+// Numeric ODT table expressions only. No external references, scripts or I/O.
+use super::*;
+use std::ops::Range;
+type Key = (usize, usize);
+type ResultValue = Option<(f64, bool)>;
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Numeric {
+    formula: String,
+    raw: String,
+    display: String,
+}
+impl Numeric {
+    pub(super) fn read(n: Node) -> Option<Self> {
+        if attr(n, "value-type") != "float" {
+            return None;
+        }
+        let raw = attr(n, "value");
+        if !raw.parse::<f64>().ok()?.is_finite() {
+            return None;
+        }
+        Some(Self {
+            formula: attr(n, "formula").into(),
+            raw: raw.into(),
+            display: n
+                .descendants()
+                .filter(Node::is_text)
+                .filter_map(|t| t.text())
+                .collect(),
+        })
+    }
+    pub(super) fn xml(&self, text: &str) -> String {
+        let ns = if self.formula.starts_with("ooow:") {
+            r#" xmlns:ooow="http://openoffice.org/2004/writer""#
+        } else {
+            ""
+        };
+        let formula = if self.formula.is_empty() {
+            String::new()
+        } else {
+            format!(r#" table:formula="{}""#, esc(&self.formula))
+        };
+        let v = if text != self.display && text.parse::<f64>().is_ok_and(f64::is_finite) {
+            text
+        } else {
+            &self.raw
+        };
+        format!(
+            r#"{ns}{formula} office:value-type="float" office:value="{}""#,
+            esc(v)
+        )
+    }
+}
+struct Input<'a> {
+    expr: &'a str,
+    value: f64,
+    changed: bool,
+    range: Range<usize>,
+}
+#[derive(Default)]
+pub(super) struct Grid<'a> {
+    cells: HashMap<Key, Input<'a>>,
+    // A pending or unsupported result must never feed a dependent expression.
+    memo: HashMap<Key, ResultValue>,
+}
+impl<'a> Grid<'a> {
+    pub(super) fn add(
+        &mut self,
+        key: Key,
+        range: Range<usize>,
+        current: &str,
+        display: &str,
+        raw: &str,
+        expr: &'a str,
+    ) {
+        if display.parse::<f64>().ok() != raw.parse::<f64>().ok()
+            || (!expr.is_empty() && current != display)
+        {
+            return;
+        }
+        if let Ok(value) = current.parse::<f64>()
+            && value.is_finite()
+        {
+            self.cells.insert(
+                key,
+                Input {
+                    expr,
+                    value,
+                    changed: current != display,
+                    range,
+                },
+            );
+        }
+    }
+    fn value(&mut self, key: Key, depth: usize, budget: &mut usize) -> ResultValue {
+        *budget = budget.checked_sub(1)?;
+        if depth > 32 {
+            return None;
+        }
+        if let Some(v) = self.memo.get(&key) {
+            return *v;
+        }
+        let cell = self.cells.get(&key)?;
+        if cell.expr.is_empty() {
+            return Some((cell.value, cell.changed));
+        }
+        let expr = cell.expr;
+        self.memo.insert(key, None);
+        let raw = expr
+            .strip_prefix("of:=")
+            .or_else(|| expr.strip_prefix("ooow:"))?;
+        if raw.len() > 4096 || !raw.is_ascii() {
+            return None;
+        }
+        let mut parser = Parser {
+            rest: raw.trim(),
+            grid: self,
+            changed: false,
+            budget,
+        };
+        let v = parser.expr(0, depth + 1)?;
+        if !parser.rest.is_empty() || !v.is_finite() {
+            return None;
+        }
+        let answer = Some((v, parser.changed));
+        self.memo.insert(key, answer);
+        answer
+    }
+    pub(super) fn collect(
+        &mut self,
+        changes: &mut Vec<(Range<usize>, String)>,
+        budget: &mut usize,
+    ) {
+        let mut keys: Vec<_> = self
+            .cells
+            .iter()
+            .filter(|(_, c)| !c.expr.is_empty())
+            .map(|(k, _)| *k)
+            .collect();
+        keys.sort_unstable();
+        for key in keys {
+            if let Some((v, true)) = self.value(key, 0, budget) {
+                changes.push((self.cells[&key].range.clone(), v.to_string()));
+            }
+        }
+    }
+}
+
+fn address(s: &str) -> Option<Key> {
+    let s = s.strip_prefix('.').unwrap_or(s);
+    let s = s.strip_prefix('$').unwrap_or(s);
+    let split = s.find(|c: char| !c.is_ascii_alphabetic())?;
+    let (letters, digits) = s.split_at(split);
+    let mut col = 0;
+    for c in letters.bytes() {
+        col = 26 * col + usize::from(c.to_ascii_uppercase() - b'A' + 1);
+        if col > 512 {
+            return None;
+        }
+    }
+    let row = digits
+        .strip_prefix('$')
+        .unwrap_or(digits)
+        .parse::<usize>()
+        .ok()?;
+    Some((row.checked_sub(1)?, col.checked_sub(1)?))
+}
+struct Parser<'s, 'g, 'a> {
+    rest: &'s str,
+    grid: &'g mut Grid<'a>,
+    changed: bool,
+    budget: &'g mut usize,
+}
+impl Parser<'_, '_, '_> {
+    fn eat(&mut self, c: char) -> bool {
+        if let Some(r) = self.rest.strip_prefix(c) {
+            self.rest = r.trim_start();
+            true
+        } else {
+            false
+        }
+    }
+    fn reference(&mut self) -> Option<(Key, Key)> {
+        let end = if self.eat('<') {
+            '>'
+        } else if self.eat('[') {
+            ']'
+        } else {
+            return None;
+        };
+        let (refstr, tail) = self.rest.split_once(end)?;
+        self.rest = tail.trim_start();
+        let (a, b) = refstr.split_once(':').unwrap_or((refstr, refstr));
+        let (a, b) = (address(a)?, address(b)?);
+        (a.0 <= b.0 && a.1 <= b.1).then_some((a, b))
+    }
+    fn read(&mut self, key: Key, depth: usize) -> Option<f64> {
+        let (v, changed) = self.grid.value(key, depth, self.budget)?;
+        self.changed |= changed;
+        Some(v)
+    }
+    fn expr(&mut self, min: u8, depth: usize) -> Option<f64> {
+        if depth > 32 {
+            return None;
+        }
+        let mut x = if self.eat('(') {
+            let v = self.expr(0, depth + 1)?;
+            self.eat(')').then_some(v)?
+        } else if self.eat('-') {
+            -self.expr(3, depth + 1)?
+        } else if self.eat('+') {
+            self.expr(3, depth + 1)?
+        } else if self.rest.starts_with(['<', '[']) {
+            let (a, b) = self.reference()?;
+            if a != b {
+                return None;
+            }
+            self.read(a, depth)?
+        } else if self.rest.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            self.function(depth + 1)?
+        } else {
+            let len = self
+                .rest
+                .bytes()
+                .take_while(|c| c.is_ascii_digit() || *c == b'.')
+                .count();
+            let n = self.rest[..len].parse::<f64>().ok()?;
+            self.rest = self.rest[len..].trim_start();
+            n
+        };
+        while let Some(op) = self.rest.chars().next() {
+            let power = match op {
+                '+' | '-' => 1,
+                '*' | '/' => 2,
+                _ => break,
+            };
+            if power < min {
+                break;
+            }
+            self.eat(op);
+            let y = self.expr(power + 1, depth + 1)?;
+            x = match op {
+                '+' => x + y,
+                '-' => x - y,
+                '*' => x * y,
+                _ => x / y,
+            };
+            if !x.is_finite() {
+                return None;
+            }
+        }
+        x.is_finite().then_some(x)
+    }
+    fn function(&mut self, depth: usize) -> Option<f64> {
+        if depth > 32 {
+            return None;
+        }
+        let len = self
+            .rest
+            .bytes()
+            .take_while(u8::is_ascii_alphabetic)
+            .count();
+        let op = self.rest[..len].to_ascii_uppercase();
+        self.rest = self.rest[len..].trim_start();
+        let parens = self.eat('(');
+        let mut values = vec![];
+        loop {
+            let saved = self.rest;
+            if let Some((a, b)) = self.reference().filter(|(a, b)| a != b || !parens) {
+                for row in a.0..=b.0 {
+                    for col in a.1..=b.1 {
+                        values.push(self.read((row, col), depth)?);
+                    }
+                }
+            } else {
+                if !parens {
+                    return None;
+                }
+                self.rest = saved;
+                values.push(self.expr(0, depth + 1)?);
+            }
+            if !parens || !(self.eat(';') || self.eat('|')) {
+                break;
+            }
+        }
+        if parens && !self.eat(')') {
+            return None;
+        }
+        let sum = || values.iter().sum::<f64>();
+        Some(match op.as_str() {
+            "SUM" => sum(),
+            "MEAN" | "AVERAGE" => sum() / values.len() as f64,
+            "COUNT" => values.len() as f64,
+            "MIN" => values.into_iter().reduce(f64::min)?,
+            "MAX" => values.into_iter().reduce(f64::max)?,
+            "PRODUCT" => values.iter().product(),
+            "ABS" if values.len() == 1 => values[0].abs(),
+            _ => return None,
+        })
+    }
+}
+
+impl<'a> Grid<'a> {
+    pub(super) fn number(&mut self, key: Key, range: Range<usize>, text: &str, n: &'a Numeric) {
+        self.add(key, range, text, &n.display, &n.raw, &n.formula);
+    }
+}
+
+#[test]
+fn dependencies_ranges_and_guards() {
+    let mut grid = Grid::default();
+    grid.add((0, 0), 0..1, "6", "2", "2", "");
+    grid.add((0, 1), 2..3, "4", "4", "4", "");
+    for (r, expr, want) in [
+        (1, "ooow:sum <A1:B1>", Some(10.)),
+        (2, "of:=AVERAGE([.A1:.B1])*[.A2]", Some(50.)),
+        (3, "ooow:(<A3>-<B1>)/2", Some(23.)),
+        (4, "of:=MAX([.A1:.A4])-MIN([.A1:.A4])", Some(44.)),
+        (5, "of:=PRODUCT([.A1:.B1])+ABS(-3)", Some(27.)),
+        (6, "of:=COUNT([.A1:.B1])", Some(2.)),
+        (7, "ooow:<A8>", None),
+        (8, "of:=[.A1]/0", None),
+        (9, "of:=SUM([Sheet2.A1:.B1])", None),
+        (10, "ooow:<A8>+<A1>", None),
+    ] {
+        grid.add((r, 0), 4..5, "0", "0", "0", expr);
+        assert_eq!(
+            grid.value((r, 0), 0, &mut 1000),
+            want.map(|n| (n, true)),
+            "{expr}"
+        );
+    }
+}
+
+#[test]
+fn changed_numeric_dependencies_survive_two_saves() {
+    for (name, writer) in [("writer", true), ("openformula", false)] {
+        let (sum, derived) = if writer {
+            ("ooow:sum &lt;A1:B1&gt;", "ooow:(&lt;A2&gt;+&lt;B1&gt;)/2")
+        } else {
+            ("of:=SUM([.A1:.B1])", "of:=([.A2]+[.B1])/2")
+        };
+        let table = format!(
+            r#"<table:table table:name="Test" xmlns:ooow="http://openoffice.org/2004/writer"><table:table-column table:number-columns-repeated="2"/>
+            <table:table-row><table:table-cell office:value-type="float" office:value="12"><text:p>12</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="30"><text:p>30</text:p></table:table-cell></table:table-row>
+            <table:table-row><table:table-cell office:value-type="float" office:value="42" table:formula="{sum}"><text:p>42</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="36" table:formula="{derived}"><text:p>36</text:p></table:table-cell></table:table-row>
+            </table:table>"#
+        );
+        for frame in [false, true] {
+            let body = if frame {
+                format!(
+                    r#"<text:p><draw:frame text:anchor-type="paragraph" svg:width="10cm"><draw:text-box>{table}</draw:text-box></draw:frame></text:p>"#
+                )
+            } else {
+                table.clone()
+            };
+            let path = std::env::temp_dir().join(format!("{}.odt", glib::uuid_string_random()));
+            std::fs::write(
+                &path,
+                package(
+                    "text",
+                    content("text", "", &body),
+                    &paper_styles(&Section::default(), "en-US"),
+                    &[],
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            let mut doc = open(&path).unwrap();
+            std::fs::remove_file(path).unwrap();
+            doc.replace(0..2, "106", &doc.font(0));
+            let first = exchange(&doc, &format!("{name}-{frame}-1.odt"));
+            let mut second = exchange(&first, &format!("{name}-{frame}-2.odt"));
+            assert_eq!(
+                second.text.split_whitespace().collect::<Vec<_>>(),
+                ["106", "30", "136", "83"]
+            );
+            second.replace(0..3, "10", &second.font(0));
+            let edited = exchange(&second, &format!("{name}-{frame}-3.odt"));
+            assert_eq!(
+                edited.text.split_whitespace().collect::<Vec<_>>(),
+                ["10", "30", "40", "35"]
+            );
+        }
+    }
+}

@@ -1,6 +1,7 @@
 mod bands;
 mod edges;
 pub(crate) use edges::Edges;
+pub(crate) mod calc;
 mod cells;
 mod changes;
 mod fields;
@@ -216,8 +217,8 @@ impl Lists {
     }
 }
 pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
-    let refreshed=textbox::refresh_sums(doc);
-    let doc=refreshed.as_ref();
+    let refreshed = textbox::refresh_formulas(doc);
+    let doc = refreshed.as_ref();
     let mut styles = String::new();
     let mut body = String::new();
     let mut marks = changes::Marks::new(doc, &mut body, &mut styles)?;
@@ -432,7 +433,12 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                 } else {
                     String::new()
                 };
-                body += &format!(r#"<table:table-cell{style}{merge} office:value-type="string">"#)
+                let values = p.table.as_ref()
+                    .and_then(|row| row.cells.get(j))
+                    .and_then(|v| v.numeric.as_ref())
+                    .map(|v| v.xml(cell))
+                    .unwrap_or_else(||r#" office:value-type="string""#.into());
+                body += &format!("<table:table-cell{style}{merge}{values}>")
             }
             let tag = if p.level > 0 { "h" } else { "p" };
             let level = if tag == "h" {
@@ -1327,6 +1333,7 @@ pub fn open(path: &Path) -> Result<Doc> {
                         return Err("ODT · column span".into());
                     }
                     let odt_box = cells::read(cell, &styles);
+                    let numeric = calc::Numeric::read(cell).map(std::sync::Arc::new);
                     for _ in 0..copies {
                         if covered > 0
                             && cell.has_tag_name("covered-table-cell")
@@ -1343,6 +1350,7 @@ pub fn open(path: &Path) -> Result<Doc> {
                         cells.push(table::GridCell {
                             span,
                             odt_box: odt_box.clone(),
+                            numeric: numeric.clone(),
                             ..Default::default()
                         });
                         if count > 0 {

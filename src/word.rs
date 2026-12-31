@@ -1214,6 +1214,7 @@ fn decode(file: impl Read + std::io::Seek) -> Result<Doc> {
                 .map(|tc| {
                     let pr = child(tc, "tcPr").unwrap_or(tc);
                     crate::table::GridCell {
+                        numeric: None,
                         odt_box: None,
                         span: val(pr, "gridSpan")
                             .parse::<usize>()

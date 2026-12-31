@@ -183,58 +183,37 @@ impl Cell {
     }
 }
 
-// Only refresh unformatted, directly referenced numeric inputs. Never infer
-// cached results from formatted strings, other formulas or external ranges.
-fn address(s: &str) -> Option<(usize, usize)> {
-    let split = s.find(|c: char| c.is_ascii_digit())?;
-    let (letters, digits) = s.split_at(split);
-    let mut col = 0;
-    for c in letters.bytes() {
-        if !c.is_ascii_uppercase() {
-            return None;
-        }
-        col = 26 * col + usize::from(c - b'A' + 1);
-        if col > 256 {
-            return None;
-        }
-    }
-    Some((
-        digits.parse::<usize>().ok()?.checked_sub(1)?,
-        col.checked_sub(1)?,
-    ))
-}
-fn sum_range(expr: &str) -> Option<((usize, usize), (usize, usize))> {
-    let (a, b) = if let Some(s) = expr.strip_prefix("ooow:") {
-        let (op, args) = s.trim().split_once(' ')?;
-        if !op.eq_ignore_ascii_case("sum") {
-            return None;
-        }
-        args.trim()
-            .strip_prefix('<')?
-            .strip_suffix('>')?
-            .split_once(':')?
-    } else {
-        expr.strip_prefix("of:=SUM([.")?
-            .strip_suffix("])")?
-            .split_once(":.")?
-    };
-    let (a, b) = (address(a)?, address(b)?);
-    (a.0 <= b.0 && a.1 <= b.1 && b.0 < 4096).then_some((a, b))
-}
-
-pub(in crate::odt) fn refresh_sums(doc: &Doc) -> std::borrow::Cow<'_, Doc> {
+pub(in crate::odt) fn refresh_formulas(doc: &Doc) -> std::borrow::Cow<'_, Doc> {
     let mut changes = vec![];
-    let mut budget = 65536usize;
+    let mut budget = 262144;
     let mut base = 0;
-    for (para, text) in doc.paras.iter().zip(doc.text.split('\n')) {
+    let mut grid = calc::Grid::default();
+    let mut row = 0;
+    for (i, (para, text)) in doc.paras.iter().zip(doc.text.split('\n')).enumerate() {
         let mut at = base;
         base += text.len() + 1;
+        if let Some(data) = &para.table {
+            let mut col = 0;
+            for (c, current) in data.cells.iter().zip(text.split('\t')) {
+                if let Some(n) = &c.numeric {
+                    grid.number((row, col), at..at + current.len(), current, n);
+                }
+                at += current.len() + 1;
+                col += c.span;
+            }
+            row += 1;
+            if doc.table_end(i) {
+                grid.collect(&mut changes, &mut budget);
+                grid = calc::Grid::default();
+                row = 0;
+            }
+            continue;
+        }
         let Some(frame) = &para.odt_box_frame else {
             continue;
         };
+        let mut grids = std::collections::BTreeMap::new();
         let mut rows = HashMap::new();
-        let mut inputs = HashMap::new();
-        let mut sums = vec![];
         for (block, value) in frame.blocks.iter().zip(text.split('\u{2029}')) {
             let range = at..at + value.len();
             at = range.end + 3;
@@ -247,44 +226,22 @@ pub(in crate::odt) fn refresh_sums(doc: &Doc) -> std::borrow::Cow<'_, Doc> {
             let indices = rows.entry(table).or_insert_with(HashMap::new);
             let index = indices.len();
             let index = *indices.entry(row).or_insert(index);
-            let Some((cached, display)) = &cell.number else {
-                continue;
-            };
-            if display.parse::<f64>().ok() != cached.parse::<f64>().ok() {
-                continue;
-            }
-            if let Some((a, b)) = sum_range(&cell.formula) {
-                if value == display {
-                    sums.push((table, a, b, range));
-                }
-            } else if cell.formula.is_empty()
-                && let Ok(n) = value.parse::<f64>()
-                && n.is_finite()
-            {
-                inputs.insert((table, index, col), (n, value != display));
+            if let Some((raw, display)) = &cell.number {
+                grids.entry(table).or_insert_with(calc::Grid::default).add(
+                    (index, col),
+                    range,
+                    value,
+                    display,
+                    raw,
+                    &cell.formula,
+                );
             }
         }
-        'sum: for (table, a, b, range) in sums {
-            let mut total = 0.;
-            let mut changed = false;
-            for r in a.0..=b.0 {
-                for c in a.1..=b.1 {
-                    if budget == 0 {
-                        return std::borrow::Cow::Borrowed(doc);
-                    }
-                    budget -= 1;
-                    let Some(&(n, edit)) = inputs.get(&(table, r, c)) else {
-                        continue 'sum;
-                    };
-                    total += n;
-                    changed |= edit;
-                }
-            }
-            if changed && total.is_finite() && changes.len() < 256 {
-                changes.push((range, total.to_string()));
-            }
+        for grid in grids.values_mut() {
+            grid.collect(&mut changes, &mut budget);
         }
     }
+    changes.sort_by_key(|(r, _)| r.start);
     let mut result = std::borrow::Cow::Borrowed(doc);
     for (r, v) in changes.into_iter().rev() {
         result.to_mut().replace(r.clone(), &v, &doc.font(r.start));
@@ -323,5 +280,4 @@ fn edited_frame_totals_and_spans() {
     assert_eq!(sum.fill, Some(0xbfe0fa));
     assert_eq!(sum.padding, 4.);
     assert!(blocks[3].path.data.as_ref().unwrap().covered);
-    assert_eq!(sum_range("of:=SUM([.A1:.B1])"), Some(((0, 0), (0, 1))));
 }

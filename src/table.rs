@@ -5,6 +5,7 @@ use std::ops::Range;
 pub const PARA: char = '\u{2029}';
 #[derive(Clone, Debug, PartialEq)]
 pub struct GridCell {
+    pub(crate) numeric: Option<std::sync::Arc<crate::odt::calc::Numeric>>,
     pub odt_box: Option<CellBox>,
     pub span: usize,
     pub fill: Option<u32>,
@@ -12,6 +13,7 @@ pub struct GridCell {
 impl Default for GridCell {
     fn default() -> Self {
         Self {
+            numeric: None,
             odt_box: None,
             span: 1,
             fill: None,
