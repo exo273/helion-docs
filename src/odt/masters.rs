@@ -8,6 +8,7 @@ pub(crate) struct Background {
     stretch: bool,
     full: bool,
     center: bool,
+    pub(super) bands: [Option<bands::Band>; 2],
 }
 
 pub(super) fn read(
@@ -63,6 +64,19 @@ pub(super) fn read(
             ))
         })
         .collect();
+    let styles = Styles {
+        named: shared
+            .descendants()
+            .filter(|n| n.has_tag_name("style"))
+            .map(|n| (attr(n, "name"), n))
+            .collect(),
+        faces: HashMap::new(),
+    };
+    let layout_nodes: HashMap<_, _> = shared
+        .descendants()
+        .filter(|n| n.has_tag_name("page-layout"))
+        .map(|n| (attr(n, "name"), n))
+        .collect();
     let mut result: Vec<_> = shared
         .descendants()
         .filter(|n| n.has_tag_name("master-page"))
@@ -77,9 +91,14 @@ pub(super) fn read(
                 bg.full = attr(*p, "background-size") == "full";
                 bg.center = attr(*p, "fill-image-ref-point") == "center";
             }
-            (attr(n, "name").to_owned(), bg)
+            if let Some(&layout) = layout_nodes.get(attr(n, "page-layout-name")) {
+                for (i, name) in ["header", "footer"].into_iter().enumerate() {
+                    bg.bands[i] = bands::read(shared, layout, n, &styles, name, z, budget)?;
+                }
+            }
+            Ok((attr(n, "name").to_owned(), bg))
         })
-        .collect();
+        .collect::<Result<_>>()?;
     if !result.iter().any(|(_, b)| *b != Background::default()) {
         result.clear();
     }
@@ -133,8 +152,28 @@ pub(super) fn write<'a>(
             );
         }
         let key = name(i);
+        let mut band_styles = String::new();
+        let mut bands = bands.to_string();
+        if let Some(bg) = doc.odt_backgrounds.get(i) {
+            for (name, band) in ["header", "footer"].into_iter().zip(&bg.bands) {
+                let Some(band) = band else { continue };
+                let (layout, items) = band.write(i, name, &doc.initial.paper, &mut canvases, pics);
+                band_styles += &layout;
+                let start = format!("<style:{name}><text:p>");
+                if bands.contains(&start) {
+                    bands = bands.replacen(&start, &format!("{start}{items}"), 1);
+                } else {
+                    let empty = format!("{start}{items}</text:p></style:{name}>");
+                    if name == "header" {
+                        bands.insert_str(0, &empty);
+                    } else {
+                        bands += &empty;
+                    }
+                }
+            }
+        }
         layouts += &format!(
-            r#"<style:page-layout style:name="Layout{i}"><style:page-layout-properties {page}{extra}>{image}</style:page-layout-properties></style:page-layout>"#
+            r#"<style:page-layout style:name="Layout{i}"><style:page-layout-properties {page}{extra}>{image}</style:page-layout-properties>{band_styles}</style:page-layout>"#
         );
         masters += &format!(
             r#"<style:master-page style:name="{key}" draw:style-name="Canvas{i}" style:page-layout-name="Layout{i}">{bands}</style:master-page>"#
