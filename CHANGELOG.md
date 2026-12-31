@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Helion Suite RC29
+
+Retain the frame around a standalone editable paragraph in ODT, including vertical writing and relative size. Mixed content and multi-paragraph frames are still flattened.
+
 ## Unreleased · Helion Suite RC28
 
 Keep the line break after a chapter number when saving Writer outlines as ODT. Readers without the LibreOffice extension can use a tab.
