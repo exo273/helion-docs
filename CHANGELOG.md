@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Helion Suite RC28
+
+Keep the line break after a chapter number when saving Writer outlines as ODT. Readers without the LibreOffice extension can use a tab.
+
 ## 1.0.0-rc.27
 
 ### Helion Suite RC27
