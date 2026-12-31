@@ -7,6 +7,7 @@ pub(crate) mod geometry;
 pub(crate) mod labels;
 pub(crate) mod masters;
 mod structure;
+pub(crate) mod textbox;
 use super::*;
 use crate::odf::*;
 use roxmltree::{Document, Node};
@@ -40,6 +41,10 @@ fn document_styles<'a>(
         ""
     };
     let mut outline = String::new();
+    if doc.paras.iter().any(|p| p.odt_box_frame.is_some()) {
+        // Writer applies the frame border and writing direction through this parent.
+        outline += r#"<style:style style:name="Frame" style:family="graphic"/>"#;
+    }
     if !doc.page_images.is_empty() {
         // Writer otherwise applies its implicit graphic style and frame spacing.
         outline += r#"<style:style style:name="Graphics" style:family="graphic"><style:graphic-properties text:anchor-type="paragraph" style:wrap="dynamic" style:number-wrapped-paragraphs="no-limit" style:wrap-contour="false" style:vertical-pos="top" style:vertical-rel="paragraph" style:horizontal-pos="center" style:horizontal-rel="paragraph"/></style:style>"#;
@@ -383,6 +388,10 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                     floating::write(pic, &mut body, &mut styles, &mut pics);
                 }
             }
+            let frame = p.odt_box_frame.as_ref().filter(|_| !table);
+            if let Some(frame) = frame {
+                frame.open(i, &mut body, &mut styles);
+            }
             let marked = pos == start && !p.bookmark.is_empty();
             if marked {
                 body += &format!(r#"<text:bookmark-start text:name="{}"/>"#, esc(&p.bookmark));
@@ -421,6 +430,9 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             marks.emit(&mut body, pos + cell.len());
             if marked {
                 body += &format!(r#"<text:bookmark-end text:name="{}"/>"#, esc(&p.bookmark));
+            }
+            if frame.is_some() {
+                body += "</text:p></draw:text-box></draw:frame>";
             }
             body += &format!("</text:{tag}>");
             if table {
@@ -634,7 +646,7 @@ fn inline(
                 } else if let Some(box_node) = x.children().find(|c| c.has_tag_name("text-box"))
                     && !box_node.descendants().any(|v| v.has_tag_name("frame"))
                 {
-                    // Flatten standalone text boxes into editable text.
+                    // Keep the contents editable, with standalone frame layout on the paragraph.
                     let start = d.text.len();
                     if !d.text.is_empty() && !d.text.ends_with(['\n', '\t', '\u{2028}']) {
                         d.append("\u{2028}", f);
@@ -649,7 +661,8 @@ fn inline(
                         }
                         inline(line, d, p, z, styles, reader, depth + 1)?;
                     }
-                    if d.text.len() > start
+                    if p.odt_box_frame.is_none()
+                        && d.text.len() > start
                         && x.next_siblings()
                             .skip(1)
                             .any(|n| n.is_element() || n.is_text())
@@ -1137,6 +1150,7 @@ pub fn open(path: &Path) -> Result<Doc> {
                     .normalized(count.max(1)),
                 )
             } else {
+                p.odt_box_frame = textbox::read(n, &styles);
                 p.odt_shapes = n
                     .children()
                     .filter(|v| matches!(v.tag_name().name(), "custom-shape" | "rect" | "ellipse"))
