@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.45
+
+Docs preserves merged cells, typed values, formulas and cell styling inside text frames, supports rotated drawings, and exports page-relative image dimensions without Writer extension attributes. Simple numeric range sums refresh on save. Other formulas may retain stale cached results. Writer 26.8 reports an expression error in the OpenFormula control before and after import. Page-relative axes use fixed physical dimensions in other editors.
+
 ## 1.0.0-rc.44
 
 Docs supports arbitrary text angles, simple lists and rectangular text tables in nested frames. Paragraph-relative frame heights now use standard ODF percentages. Cursor placement and selection follow oblique text in horizontal and vertical writing. Complex cell styles, formulas, merged cells and transformed frames remain limited.
