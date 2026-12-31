@@ -1710,3 +1710,26 @@ fn inline_picture_in_vertical_text_stays_upright() {
         assert!(b.pdf(&d).is_ok());
     }
 }
+
+#[test]
+fn nested_quarter_turns_keep_utf8_hits() {
+    for mode in ["tb-lr", "tb-rl", "bt-lr", "tb-rl90"] {
+        for angle in [90, 270] {
+            let mut d = Doc::default();
+            d.paras[0].odt_direction = Some(mode);
+            d.append("A ", &Font::default());
+            d.append("Árbol", &Font {
+                odt_rotation: Some((angle, true)),
+                ..Default::default()
+            });
+            d.append(" B", &Font::default());
+            let b = Book::new(&d);
+            let l = &b.lines[0];
+            let (x, y, w, h) = l.caret(4);
+            assert!(w < h);
+            assert_eq!(x > l.caret(2).0, (mode == "bt-lr") == (angle == 270));
+            assert_eq!(b.hit(0, x + w / 2., y + h / 2.), 4);
+            assert!(b.pdf(&d).is_ok());
+        }
+    }
+}

@@ -142,7 +142,10 @@ fn typeset(
         a.set_end_index(i as u32 + 1);
         attrs.insert(a);
     }
-    if !vertical {
+    {
+        // Shape the inner text horizontally. Cairo composes its quarter turn
+        // with the column transform, without applying East gravity twice.
+        let horizontal = std::cell::LazyCell::new(context);
         for (range, font) in d.runs(r.clone()) {
             let Some((angle @ (90 | 270), fixed)) = font.odt_rotation else {
                 continue;
@@ -156,7 +159,7 @@ fn typeset(
                     continue;
                 }
                 let end = a + raw.len();
-                let glyphs = Layout::new(ctx);
+                let glyphs = Layout::new(if vertical { &*horizontal } else { ctx });
                 glyphs.set_font_description(Some(&desc(font)));
                 glyphs.set_text(raw);
                 let style = p::AttrList::new();
@@ -329,6 +332,17 @@ impl Line {
         }
     }
     fn point(&self, x: f64, y: f64) -> usize {
+        let (x, y) = (
+            self.inline(x, y),
+            self.column.map_or(y, |v| {
+                self.y
+                    + if v.up {
+                        x - self.x
+                    } else {
+                        v.thickness - (x - self.x)
+                    }
+            }),
+        );
         for t in &self.turns {
             let (a, b) = self.turn_origin(t);
             let (inline, cross) = if t.up { (b - y, x - a) } else { (y - b, a - x) };
@@ -348,9 +362,9 @@ impl Line {
                 return self.base + (t.range.start + i + extra).min(t.range.end);
             }
         }
-        self.at(self.inline(x, y))
+        self.at(x)
     }
-    pub fn caret(&self, pos: usize) -> (f64, f64, f64, f64) {
+    fn local_caret(&self, pos: usize) -> (f64, f64, f64, f64) {
         for t in &self.turns {
             if let Some(i) = pos.checked_sub(self.base).filter(|i| t.range.contains(i)) {
                 let (x, y) = self.turn_origin(t);
@@ -362,17 +376,29 @@ impl Line {
                 };
             }
         }
-        let a = self.cx(pos);
-        if let Some(v) = self.column {
-            let advance = a - self.x + v.offset;
-            (
-                self.x,
-                self.y + if v.up { self.h - advance } else { advance },
-                v.thickness,
-                1.1,
-            )
+        (
+            self.cx(pos)
+                - if self.column.is_some_and(|v| v.up) {
+                    1.1
+                } else {
+                    0.
+                },
+            self.y,
+            1.1,
+            self.thickness(),
+        )
+    }
+    pub fn caret(&self, pos: usize) -> (f64, f64, f64, f64) {
+        let (x, y, w, h) = self.local_caret(pos);
+        let Some(v) = self.column else {
+            return (x, y, w, h);
+        };
+        let inline = x - self.x + v.offset;
+        let cross = y - self.y;
+        if v.up {
+            (self.x + cross, self.y + self.h - inline - w, h, w)
         } else {
-            (a, self.y, 1.1, self.h)
+            (self.x + v.thickness - cross - h, self.y + inline, h, w)
         }
     }
     fn continuation(&self) -> bool {
@@ -648,7 +674,7 @@ impl Book {
                 let dist = |l: &Line| {
                     if let Some(v) = l.column {
                         let dx = x - x.clamp(l.x, l.x + v.thickness);
-                        let dy = y - l.caret(l.at(l.inline(x, y))).1;
+                        let dy = y - l.caret(l.point(x, y)).1;
                         return dx * dx * 100. + dy * dy;
                     }
                     let dx = l.cx(l.at(x)) - x;
@@ -1729,12 +1755,8 @@ impl Book {
                 && caret == Some(idx)
             {
                 c.set_source_rgb(0.1, 0.32, 0.88);
-                if l.column.is_some() {
-                    c.rectangle(l.cx(pos), l.y, 1.1, l.thickness());
-                } else {
-                    let (x, y, w, h) = l.caret(pos);
-                    c.rectangle(x, y, w, h);
-                }
+                let (x, y, w, h) = l.local_caret(pos);
+                c.rectangle(x, y, w, h);
                 let _ = c.fill();
             }
             let _ = c.restore();
