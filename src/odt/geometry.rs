@@ -1,7 +1,53 @@
 use super::*;
 
 #[derive(Clone, Debug, PartialEq)]
+enum Transform {
+    Rotate(f64),
+    Translate(f64, f64),
+}
+fn transforms(mut raw: &str) -> Option<Vec<Transform>> {
+    let mut ops = vec![];
+    while !raw.trim().is_empty() {
+        if ops.len() >= 16 {
+            return None;
+        }
+        let (name, tail) = raw.trim_start().split_once('(')?;
+        let (args, rest) = tail.split_once(')')?;
+        raw = rest;
+        let args: Vec<_> = args
+            .split(|c: char| c.is_whitespace() || c == ',')
+            .filter(|x| !x.is_empty())
+            .take(3)
+            .collect();
+        let dist = |v: &str| {
+            if v == "0" {
+                Some(0.)
+            } else {
+                length(v).filter(|d| d.is_finite() && d.abs() <= 1e6)
+            }
+        };
+        ops.push(match (name.trim(), args.as_slice()) {
+            ("rotate", [a]) => {
+                let angle = if let Some(v) = a.strip_suffix("deg") {
+                    v.parse::<f64>().ok()?.to_radians()
+                } else {
+                    a.strip_suffix("rad").unwrap_or(a).parse::<f64>().ok()?
+                };
+                if !angle.is_finite() {
+                    return None;
+                }
+                Transform::Rotate(angle)
+            }
+            ("translate", [x, y]) => Transform::Translate(dist(x)?, dist(y)?),
+            ("translate", [x]) => Transform::Translate(dist(x)?, 0.),
+            _ => return None,
+        });
+    }
+    Some(ops)
+}
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Shape {
+    transform: Vec<Transform>,
     outline: Option<freeform::Outline>,
     pub(super) tile: Option<tile::Tile>,
     avoid_overlap: bool,
@@ -21,6 +67,7 @@ pub(crate) struct Shape {
 impl Shape {
     pub(super) fn background(w: f64, h: f64, tile: tile::Tile) -> Self {
         Self {
+            transform: vec![],
             outline: None,
             tile: Some(tile),
             avoid_overlap: false,
@@ -45,6 +92,7 @@ impl Shape {
             || shapes.len() > 128
             || !shapes.iter().all(|s| {
                 s.avoid_overlap
+                    && s.transform.is_empty()
                     && s.parallel
                     && s.page_relative
                     && !s.bottom
@@ -91,7 +139,18 @@ impl Shape {
             return;
         }
         let _ = c.save();
-        c.translate(left + x, if self.page_relative { y } else { top + y });
+        c.translate(
+            if self.page_x { 0. } else { left },
+            if self.page_relative { 0. } else { top },
+        );
+        // ODF applies operations in document order. Cairo post-multiplies.
+        for op in self.transform.iter().rev() {
+            match *op {
+                Transform::Rotate(a) => c.rotate(-a),
+                Transform::Translate(dx, dy) => c.translate(dx, dy),
+            }
+        }
+        c.translate(x, y);
         c.new_path();
         match self.kind {
             "freeform" => {
@@ -160,7 +219,6 @@ fn path(kind: &str) -> Option<(&'static str, &'static str)> {
 }
 pub(super) fn read(n: Node, styles: &Styles, paper: &Paper, default_fill: &str) -> Option<Shape> {
     if attr(n, "anchor-type") != "paragraph"
-        || !attr(n, "transform").is_empty()
         || (!block_shape(n)
             && n.descendants()
                 .any(|v| v.is_text() && !v.text().unwrap_or("").trim().is_empty()))
@@ -223,6 +281,11 @@ pub(super) fn read(n: Node, styles: &Styles, paper: &Paper, default_fill: &str) 
     if rect[2] <= 0. || rect[3] <= 0. {
         return None;
     }
+    let transform = transforms(attr(n, "transform"))?;
+    if !transform.is_empty() {
+        rect[0] = 0.;
+        rect[1] = 0.;
+    }
     let reference = attr(prop, "vertical-rel");
     // Writer uses loext. Export standard page coordinates and remember
     // our reference in the generated style name for subsequent edits.
@@ -233,6 +296,7 @@ pub(super) fn read(n: Node, styles: &Styles, paper: &Paper, default_fill: &str) 
         rect[1] -= paper.h - paper.margins[3];
     }
     Some(Shape {
+        transform,
         outline,
         tile: None,
         avoid_overlap: attr(prop, "allow-overlap") == "false",
@@ -342,8 +406,22 @@ pub(super) fn write(
     *styles += &format!(
         r##"<style:style style:name="{key}" style:family="graphic"{parent}><style:graphic-properties {paint} {stroke}{extras} style:wrap="{wrap}" style:run-through="{layer}" style:vertical-pos="from-top" style:vertical-rel="{vertical}" style:horizontal-pos="{pos}" style:horizontal-rel="{rel}"/></style:style>"##
     );
+    let position = if shape.transform.is_empty() {
+        format!(r#"svg:x="{x}pt" svg:y="{y}pt""#)
+    } else {
+        let ops = shape
+            .transform
+            .iter()
+            .map(|op| match op {
+                Transform::Rotate(a) => format!("rotate ({a})"),
+                Transform::Translate(x, y) => format!("translate ({x}pt {y}pt)"),
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        format!(r#"draw:transform="{ops}""#)
+    };
     if let Some(o) = &shape.outline {
-        *body += &o.element(&key, shape.z, [x, y, w, h]);
+        *body += &o.element(&key, shape.z, &position, w, h);
         return;
     }
     if matches!(shape.kind, "rect" | "oval") {
@@ -353,14 +431,14 @@ pub(super) fn write(
             "ellipse"
         };
         *body += &format!(
-            r#"<draw:{tag} draw:style-name="{key}" text:anchor-type="paragraph" draw:z-index="{}" svg:x="{x}pt" svg:y="{y}pt" svg:width="{w}pt" svg:height="{h}pt"><text:p/></draw:{tag}>"#,
+            r#"<draw:{tag} draw:style-name="{key}" text:anchor-type="paragraph" draw:z-index="{}" {position} svg:width="{w}pt" svg:height="{h}pt"><text:p/></draw:{tag}>"#,
             shape.z
         );
         return;
     }
     if shape.kind == "round-rectangle" {
         *body += &format!(
-            r#"<draw:custom-shape draw:style-name="{key}" text:anchor-type="paragraph" draw:z-index="{}" svg:x="{x}pt" svg:y="{y}pt" svg:width="{w}pt" svg:height="{h}pt">"#,
+            r#"<draw:custom-shape draw:style-name="{key}" text:anchor-type="paragraph" draw:z-index="{}" {position} svg:width="{w}pt" svg:height="{h}pt">"#,
             shape.z
         );
         return;
@@ -369,7 +447,7 @@ pub(super) fn write(
         return;
     };
     *body += &format!(
-        r#"<draw:custom-shape draw:style-name="{key}" text:anchor-type="paragraph" draw:z-index="{}" svg:x="{x}pt" svg:y="{y}pt" svg:width="{w}pt" svg:height="{h}pt"><text:p/><draw:enhanced-geometry draw:type="{kind}" svg:viewBox="0 0 21600 21600" draw:enhanced-path="{commands}"/></draw:custom-shape>"#,
+        r#"<draw:custom-shape draw:style-name="{key}" text:anchor-type="paragraph" draw:z-index="{}" {position} svg:width="{w}pt" svg:height="{h}pt"><text:p/><draw:enhanced-geometry draw:type="{kind}" svg:viewBox="0 0 21600 21600" draw:enhanced-path="{commands}"/></draw:custom-shape>"#,
         shape.z
     );
 }
@@ -391,6 +469,7 @@ fn anchored_shapes_do_not_add_paragraphs() {
             fill: "#129999".into(),
             bottom: false,
             page_relative: kind == "rect",
+            transform: vec![],
             outline: None,
             tile: None,
             avoid_overlap: false,
@@ -417,6 +496,7 @@ fn bottom_anchor_survives_paper_and_margin_changes() {
         fill: "#124812".into(),
         page_relative: true,
         bottom: true,
+        transform: vec![],
         outline: None,
         tile: None,
         avoid_overlap: false,
@@ -529,7 +609,7 @@ fn editable_table_in_rounded_frame() {
     let mut d = Doc::default();
     let group=std::sync::Arc::new(Container{
         id:1,
-        shape:Shape{outline:None,tile:None,
+        shape:Shape{transform:vec![],outline:None,tile:None,
         kind:"round-rectangle",rect:[1.,2.,200.,150.],fill:"#126434".into(),
         avoid_overlap:false,margins:Default::default(),no_stroke:true,page_x:false,content_left:false,parallel:false,page_relative:false,bottom:false,behind:false,z:0},
         geometry:r#"<draw:enhanced-geometry draw:type="round-rectangle" svg:viewBox="0 0 21600 21600" draw:modifiers="3600"><draw:equation draw:name="f0" draw:formula="45"/></draw:enhanced-geometry>"#.into(),
@@ -552,4 +632,42 @@ fn editable_table_in_rounded_frame() {
     for p in &copy.paras {
         assert_eq!(p.odt_container.as_ref().unwrap().geometry, group.geometry);
     }
+}
+
+#[test]
+fn rotated_graphics_keep_transform_order() {
+    assert!(transforms("rotate (NaN)").is_none());
+    assert!(transforms("rotate (0.6) skewX (1)").is_none());
+    let ops = transforms("rotate (30deg) translate (2cm, 18pt)").unwrap();
+    assert_eq!(
+        ops,
+        vec![
+            Transform::Rotate(30f64.to_radians()),
+            Transform::Translate(length("2cm").unwrap(), 18.)
+        ]
+    );
+    let mut d = Doc::default();
+    for kind in ["rect", "oval", "diamond"] {
+        d.paras[0].odt_shapes.push(Shape {
+            kind,
+            transform: ops.clone(),
+            rect: [0., 0., 48., 27.],
+            fill: "#245189".into(),
+            bottom: false,
+            page_relative: false,
+            outline: None,
+            tile: None,
+            avoid_overlap: false,
+            margins: Default::default(),
+            no_stroke: true,
+            page_x: false,
+            content_left: false,
+            parallel: false,
+            behind: false,
+            z: 1,
+        });
+    }
+    let copy = exchange(&exchange(&d, "rotate1.odt"), "rotate2.odt");
+    assert_eq!(copy.paras[0].odt_shapes, d.paras[0].odt_shapes);
+    assert!(crate::layout::Book::new(&copy).pdf(&copy).is_ok());
 }

@@ -126,7 +126,7 @@ impl Outline {
         }
         c.set_fill_rule(gtk::cairo::FillRule::EvenOdd);
     }
-    pub(super) fn element(&self, key: &str, z: u32, [x, y, w, h]: [f64; 4]) -> String {
+    pub(super) fn element(&self, key: &str, z: u32, position: &str, w: f64, h: f64) -> String {
         let tag = self.tag;
         let field = if tag == "path" {
             "svg:d"
@@ -134,7 +134,7 @@ impl Outline {
             "draw:points"
         };
         format!(
-            r#"<draw:{tag} draw:style-name="{key}" text:anchor-type="paragraph" draw:z-index="{z}" svg:x="{x}pt" svg:y="{y}pt" svg:width="{w}pt" svg:height="{h}pt" svg:viewBox="{}" {field}="{}"/>"#,
+            r#"<draw:{tag} draw:style-name="{key}" text:anchor-type="paragraph" draw:z-index="{z}" {position} svg:width="{w}pt" svg:height="{h}pt" svg:viewBox="{}" {field}="{}"/>"#,
             esc(&self.view),
             esc(&self.data)
         )
