@@ -31,8 +31,9 @@ fn rgb(n: u32) -> (u16, u16, u16) {
 struct Turn {
     range: Range<usize>,
     glyphs: Layout,
-    up: bool,
-    width: f64,
+    radians: f64,
+    advance: f64,
+    depth: f64,
     height: f64,
     scale: f64,
 }
@@ -143,11 +144,11 @@ fn typeset(
         attrs.insert(a);
     }
     {
-        // Shape the inner text horizontally. Cairo composes its quarter turn
+        // Shape the inner text horizontally. Cairo composes its rotation
         // with the column transform, without applying East gravity twice.
         let horizontal = std::cell::LazyCell::new(context);
         for (range, font) in d.runs(r.clone()) {
-            let Some((angle @ (90 | 270), fixed)) = font.odt_rotation else {
+            let Some((angle, fixed)) = font.odt_rotation.filter(|(a, _)| *a != 0.) else {
                 continue;
             };
             let mut start = range.start;
@@ -183,10 +184,15 @@ fn typeset(
                 } else {
                     unit(gh)
                 };
-                let scale = (bound / unit(gw).max(1.))
-                    .min(w.max(1.) / unit(gh).max(1.))
+                // Project all four corners before reserving the line box.
+                let radians = -angle.to_radians();
+                let (sin, cos) = radians.sin_cos();
+                let projected_w = unit(gw) * cos.abs() + unit(gh) * sin.abs();
+                let projected_h = unit(gw) * sin.abs() + unit(gh) * cos.abs();
+                let scale = (bound / projected_h.max(1.))
+                    .min(w.max(1.) / projected_w.max(1.))
                     .min(1.);
-                let (width, height) = (scale * unit(gh), scale * unit(gw));
+                let (width, height) = (projected_w * scale, projected_h * scale);
                 // Pango repeats a shape per character. Keep the span indivisible.
                 let h = (height * S).ceil() as i32;
                 let rect = p::Rectangle::new(
@@ -204,8 +210,9 @@ fn typeset(
                 turns.push(Turn {
                     range: a..end,
                     glyphs,
-                    up: angle == 90,
-                    width,
+                    radians,
+                    advance: unit(gw) * scale,
+                    depth: unit(gh) * scale,
                     height,
                     scale,
                 });
@@ -298,11 +305,7 @@ impl Line {
             let (x, y) = self.turn_origin(t);
             let _ = c.save();
             c.translate(x, y);
-            c.rotate(if t.up {
-                -std::f64::consts::FRAC_PI_2
-            } else {
-                std::f64::consts::FRAC_PI_2
-            });
+            c.rotate(t.radians);
             c.scale(t.scale, t.scale);
             c.move_to(0., 0.);
             pc::show_layout(c, &t.glyphs);
@@ -325,11 +328,11 @@ impl Line {
         let x = self
             .cx(self.base + t.range.start)
             .min(self.cx(self.base + t.range.end));
-        if t.up {
-            (x, self.y + self.baseline)
-        } else {
-            (x + t.width, self.y + self.baseline - t.height)
-        }
+        let (sin, cos) = t.radians.sin_cos();
+        (
+            x - cos.min(0.) * t.advance + sin.max(0.) * t.depth,
+            self.y + self.baseline - t.height - sin.min(0.) * t.advance - cos.min(0.) * t.depth,
+        )
     }
     fn point(&self, x: f64, y: f64) -> usize {
         let (x, y) = (
@@ -345,8 +348,12 @@ impl Line {
         );
         for t in &self.turns {
             let (a, b) = self.turn_origin(t);
-            let (inline, cross) = if t.up { (b - y, x - a) } else { (y - b, a - x) };
-            if (0.0..=t.width).contains(&cross) && (-0.01..=t.height + 0.01).contains(&inline) {
+            let (sin, cos) = t.radians.sin_cos();
+            let inline = cos * (x - a) + sin * (y - b);
+            let cross = cos * (y - b) - sin * (x - a);
+            if (-0.01..=t.depth + 0.01).contains(&cross)
+                && (-0.01..=t.advance + 0.01).contains(&inline)
+            {
                 let (_, idx, trailing) = t
                     .glyphs
                     .xy_to_index((inline * S / t.scale).round() as i32, 0);
@@ -369,11 +376,15 @@ impl Line {
             if let Some(i) = pos.checked_sub(self.base).filter(|i| t.range.contains(i)) {
                 let (x, y) = self.turn_origin(t);
                 let advance = unit(t.glyphs.index_to_pos((i - t.range.start) as i32).x()) * t.scale;
-                return if t.up {
-                    (x, y - advance, t.width, 1.1)
-                } else {
-                    (x - t.width, y + advance, t.width, 1.1)
-                };
+                let (sin, cos) = t.radians.sin_cos();
+                let w = sin.abs() * t.depth + cos.abs() * 1.1;
+                let h = cos.abs() * t.depth + sin.abs() * 1.1;
+                return (
+                    x + cos * advance - sin * t.depth / 2. - w / 2.,
+                    y + sin * advance + cos * t.depth / 2. - h / 2.,
+                    w,
+                    h,
+                );
             }
         }
         (
@@ -1783,18 +1794,12 @@ impl Book {
                     let pos = |i| unit(t.glyphs.index_to_pos(i).x()) * t.scale;
                     let first = pos(start.saturating_sub(t.range.start) as i32);
                     let last = pos((end.min(t.range.end) - t.range.start) as i32);
-                    let (top, bottom) = if t.up {
-                        (y - first, y - last)
-                    } else {
-                        (y + first, y + last)
-                    };
-                    c.rectangle(
-                        if t.up { x } else { x - t.width },
-                        top.min(bottom),
-                        t.width,
-                        (top - bottom).abs(),
-                    );
+                    let _ = c.save();
+                    c.translate(x, y);
+                    c.rotate(t.radians);
+                    c.rectangle(first.min(last), 0., (last - first).abs(), t.depth);
                     let _ = c.fill();
+                    let _ = c.restore();
                     start = t.range.end;
                 }
                 normal(start, end);
@@ -1803,8 +1808,23 @@ impl Book {
                 && caret == Some(idx)
             {
                 c.set_source_rgb(0.1, 0.32, 0.88);
-                let (x, y, w, h) = l.local_caret(pos);
-                c.rectangle(x, y, w, h);
+                if let Some(t) = l.turns.iter().find(|t| {
+                    pos.checked_sub(l.base)
+                        .is_some_and(|i| t.range.contains(&i))
+                }) {
+                    let (x, y) = l.turn_origin(t);
+                    c.translate(x, y);
+                    c.rotate(t.radians);
+                    let a = unit(
+                        t.glyphs
+                            .index_to_pos((pos - l.base - t.range.start) as i32)
+                            .x(),
+                    ) * t.scale;
+                    c.rectangle(a - 0.55, 0., 1.1, t.depth);
+                } else {
+                    let (x, y, w, h) = l.local_caret(pos);
+                    c.rectangle(x, y, w, h);
+                }
                 let _ = c.fill();
             }
             let _ = c.restore();

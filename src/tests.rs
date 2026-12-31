@@ -1669,7 +1669,7 @@ fn partial_rotation_keeps_neighboring_text_and_cursor() {
             d.append(
                 "Árbol",
                 &Font {
-                    odt_rotation: Some((angle, fixed)),
+                    odt_rotation: Some((angle as f64, fixed)),
                     ..Font::default()
                 },
             );
@@ -1719,7 +1719,7 @@ fn nested_quarter_turns_keep_utf8_hits() {
             d.paras[0].odt_direction = Some(mode);
             d.append("A ", &Font::default());
             d.append("Árbol", &Font {
-                odt_rotation: Some((angle, true)),
+                odt_rotation: Some((angle as f64, true)),
                 ..Default::default()
             });
             d.append(" B", &Font::default());
@@ -1729,6 +1729,28 @@ fn nested_quarter_turns_keep_utf8_hits() {
             assert!(w < h);
             assert_eq!(x > l.caret(2).0, (mode == "bt-lr") == (angle == 270));
             assert_eq!(b.hit(0, x + w / 2., y + h / 2.), 4);
+            assert!(b.pdf(&d).is_ok());
+        }
+    }
+}
+
+#[test]
+fn oblique_text_hits_follow_the_glyph_axis() {
+    for mode in [None, Some("tb-rl"), Some("bt-lr")] {
+        for angle in [12.5, 45., 123., 180., 238., 345.] {
+            let mut d = Doc::default();
+            d.paras[0].odt_direction = mode;
+            d.append("A ", &Font::default());
+            d.append("Árbol", &Font {
+                odt_rotation: Some((angle, true)),
+                ..Default::default()
+            });
+            d.append(" B", &Font::default());
+            let b = Book::new(&d);
+            for at in [4, 5, 6] {
+                let (x, y, w, h) = b.lines[0].caret(at);
+                assert_eq!(b.hit(0, x + w / 2., y + h / 2.), at, "{angle} {mode:?}");
+            }
             assert!(b.pdf(&d).is_ok());
         }
     }

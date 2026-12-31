@@ -699,12 +699,16 @@ fn properties(styles: &Styles, n: Node, p: &mut Para, mut after: bool) -> bool {
             }
             p.odt_edges.merge(prop);
         } else if prop.has_tag_name("text-properties") {
-            if let Ok(angle) = attr(prop, "text-rotation-angle")
-                .trim_end_matches("deg")
-                .parse::<i32>()
+            let raw = attr(prop, "text-rotation-angle").trim();
+            let (value, factor) = [("deg", 1.), ("grad", 0.9), ("rad", 180. / std::f64::consts::PI)]
+                .into_iter()
+                .find_map(|(suffix, factor)| raw.strip_suffix(suffix).map(|v| (v, factor)))
+                .unwrap_or((raw, 1.));
+            if let Ok(angle) = value.parse::<f64>()
+                && (angle * factor).is_finite()
             {
                 p.font.odt_rotation = Some((
-                    angle.rem_euclid(360) as u16,
+                    (angle * factor).rem_euclid(360.),
                     p.font.odt_rotation.is_some_and(|v| v.1),
                 ));
             }
@@ -1983,7 +1987,7 @@ fn vertical_text_roundtrip() {
     let mut d = Doc::default();
     d.paras[0].odt_direction = Some("tb-lr");
     let f = Font {
-        odt_rotation: Some((270, true)),
+        odt_rotation: Some((270., true)),
         ..Default::default()
     };
     d.append("Vertical", &f);
@@ -2000,7 +2004,7 @@ fn interleaved_picture_and_rotations_survive_two_saves() {
     doc.append(
         "Árbol \u{fffc} Norte",
         &Font {
-            odt_rotation: Some((90, true)),
+            odt_rotation: Some((90., true)),
             ..Font::default()
         },
     );

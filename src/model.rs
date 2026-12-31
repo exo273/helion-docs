@@ -54,7 +54,7 @@ impl Paper {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Font {
-    pub(crate) odt_rotation: Option<(u16, bool)>,
+    pub(crate) odt_rotation: Option<(f64, bool)>,
     pub(crate) odt_edges: crate::odt::Edges,
     pub field: Option<crate::refs::Field>,
     pub character: String,
