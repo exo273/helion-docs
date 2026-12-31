@@ -506,7 +506,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                     && let Some(b) = frame
                 {
                     marks.emit(&mut body, section.start - 3);
-                    body += b.end_tag(k - 1);
+                    body += &b.end_tag(k - 1, boundary.is_some_and(|at| section.start > at));
                     if boundary.is_some_and(|at| section.start > at) {
                         body += "</draw:text-box></draw:frame>";
                     } else {
@@ -564,7 +564,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             if let Some(b) = frame
                 && boundary.is_none()
             {
-                body += b.end_tag(last_block);
+                body += &b.end_tag(last_block, true);
                 body += "</draw:text-box></draw:frame>";
             }
             body += &format!("</text:{tag}>");
@@ -700,10 +700,14 @@ fn properties(styles: &Styles, n: Node, p: &mut Para, mut after: bool) -> bool {
             p.odt_edges.merge(prop);
         } else if prop.has_tag_name("text-properties") {
             let raw = attr(prop, "text-rotation-angle").trim();
-            let (value, factor) = [("deg", 1.), ("grad", 0.9), ("rad", 180. / std::f64::consts::PI)]
-                .into_iter()
-                .find_map(|(suffix, factor)| raw.strip_suffix(suffix).map(|v| (v, factor)))
-                .unwrap_or((raw, 1.));
+            let (value, factor) = [
+                ("deg", 1.),
+                ("grad", 0.9),
+                ("rad", 180. / std::f64::consts::PI),
+            ]
+            .into_iter()
+            .find_map(|(suffix, factor)| raw.strip_suffix(suffix).map(|v| (v, factor)))
+            .unwrap_or((raw, 1.));
             if let Ok(angle) = value.parse::<f64>()
                 && (angle * factor).is_finite()
             {
@@ -850,7 +854,8 @@ fn inline(
                         d.append("[Image]", f)
                     }
                 } else if let Some(box_node) = x.children().find(|c| c.has_tag_name("text-box"))
-                    && !box_node.descendants().any(|v| v.has_tag_name("frame"))
+                    && (p.odt_box_frame.is_some()
+                        || !box_node.descendants().any(|v| v.has_tag_name("frame")))
                 {
                     // Keep the contents editable, with standalone frame layout on the paragraph.
                     let start = d.text.len();
@@ -862,11 +867,19 @@ fn inline(
                         .as_ref()
                         .is_some_and(|b| !b.blocks.is_empty());
                     let sep = if multi { "\u{2029}" } else { "\u{2028}" };
-                    for (i, line) in box_node
-                        .children()
-                        .filter(|v| v.has_tag_name("p") || v.has_tag_name("h"))
-                        .enumerate()
-                    {
+                    let paragraphs: Vec<_> = if multi {
+                        textbox::lines(box_node, styles)
+                            .ok_or("ODT · frame structure")?
+                            .into_iter()
+                            .map(|(line, _)| line)
+                            .collect()
+                    } else {
+                        box_node
+                            .children()
+                            .filter(|v| v.has_tag_name("p") || v.has_tag_name("h"))
+                            .collect()
+                    };
+                    for (i, line) in paragraphs.into_iter().enumerate() {
                         if i > 0 {
                             d.append(sep, f);
                         }
@@ -1080,10 +1093,10 @@ pub fn open(path: &Path) -> Result<Doc> {
         }
     }
     d.outline = OutlineLevel::read(&shared);
-    let named = shared
-        .descendants()
-        .chain(source.descendants())
-        .filter(|n| n.has_tag_name("style"))
+    let nodes = || shared.descendants().chain(source.descendants());
+    let named = nodes()
+        .filter(|n| n.has_tag_name("list-style"))
+        .chain(nodes().filter(|n| n.has_tag_name("style")))
         .map(|n| (attr(n, "name"), n))
         .collect();
     let faces = shared

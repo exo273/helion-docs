@@ -1084,7 +1084,12 @@ impl Book {
             let pad = if para.table.is_some() { 5. } else { 0. };
             let mut max_h: f64 = 0.;
             let mut frame_height = 0.;
-            let mut inner_height = 0.;
+            let mut inner_height: f64 = 0.;
+            // Per-row origin, maximum bottom and current cell cursor. Paragraphs
+            // within the same cell stack while the next column starts at the top.
+            let mut row_bounds = std::collections::HashMap::new();
+            let mut previous_cell = None;
+            let mut cell_cursor = 0.;
             let mut beside = false;
             for (j, cell) in cells.into_iter().enumerate() {
                 let frame = frame_area.filter(|_| j < n_inner);
@@ -1116,7 +1121,13 @@ impl Book {
                     geom[if split { 0 } else { j }]
                 };
                 if let Some(v) = block {
-                    let space = v.indent.clamp(0., (cw - 1.).max(0.));
+                    cw = cw.min(v.path.width.unwrap_or(cw));
+                    if let Some((_, col, count)) = v.path.cell {
+                        cw /= count as f64;
+                        dx += cw * col as f64 + 3.;
+                        cw = (cw - 6.).max(1.);
+                    }
+                    let space = (v.indent + v.path.inset).clamp(0., (cw - 1.).max(0.));
                     dx += space;
                     cw -= space;
                 }
@@ -1321,8 +1332,21 @@ impl Book {
                     }
                 }
                 if let Some(f) = frame {
-                    inner_height +=
-                        height + block.map_or(0., |b| b.before.max(0.) + b.after.max(0.));
+                    let total = height + block.map_or(0., |b| b.before.max(0.) + b.after.max(0.));
+                    if let Some(cell) = block.and_then(|b| b.path.cell) {
+                        let bounds = row_bounds
+                            .entry(cell.0)
+                            .or_insert((inner_height, inner_height));
+                        if previous_cell != Some(cell) {
+                            cell_cursor = bounds.0 + 3.;
+                        }
+                        previous_cell = Some(cell);
+                        cell_cursor += total;
+                        bounds.1 = bounds.1.max(cell_cursor + 3.);
+                        inner_height = bounds.1;
+                    } else {
+                        inner_height += total;
+                    }
                     frame_height = (inner_height + f.pad[2] + f.pad[3])
                         .max(f.h.unwrap_or(0.))
                         .min((limit - top).max(1.));
@@ -1540,10 +1564,50 @@ impl Book {
                         f.stroke,
                     ));
                     y = y0 + f.pad[2];
+                    let mut last_cell = None;
                     for (j, group) in cols.drain(..n_inner).enumerate() {
                         let block = box_info.and_then(|b| b.blocks.get(j));
-                        if let Some(b) = block {
-                            y += b.before.max(0.);
+                        let cell = block.and_then(|v| v.path.cell);
+                        if (b.len(), column) == (anchor.0, anchor.1) {
+                            if let Some((id, col, count)) = cell.filter(|c| Some(*c) != last_cell) {
+                                let (start, end) = row_bounds[&id];
+                                let w = (f.w - f.pad[0] - f.pad[1])
+                                    .min(block.and_then(|b| b.path.width).unwrap_or(f.w))
+                                    .max(1.)
+                                    / count as f64;
+                                let x = left
+                                    + indent
+                                    + column as f64 * stride
+                                    + f.x
+                                    + f.pad[0]
+                                    + col as f64 * w;
+                                y = y0 + f.pad[2] + start;
+                                b.art(Art::Box(
+                                    [x, y, w, end - start],
+                                    None,
+                                    Some((0.5, 0x999999)),
+                                ));
+                                y += 3.;
+                            } else if cell.is_none()
+                                && let Some((id, _, _)) = last_cell
+                            {
+                                y = y0 + f.pad[2] + row_bounds[&id].1;
+                            }
+                        }
+                        last_cell = cell;
+                        if let Some(block) = block {
+                            y += block.before.max(0.);
+                            if let Some(mark) = &block.path.marker
+                                && let Some(l) = group.first()
+                            {
+                                b.art(Art::Mark(
+                                    mark.clone(),
+                                    l.x + column as f64 * stride - 18.,
+                                    y,
+                                    para.font.size,
+                                    18.,
+                                ));
+                            }
                         }
                         for mut line in group {
                             if !line.continuation() && y + line.h > limit && y > top {

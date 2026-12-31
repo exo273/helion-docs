@@ -1,4 +1,6 @@
 use super::*;
+mod blocks;
+pub(super) use blocks::lines;
 
 // Keep paragraph separators distinct from soft line breaks. Styles live on
 // the frame, while text and character spans remain in the editor buffer.
@@ -12,6 +14,7 @@ pub(crate) struct Inner {
     pub line: f64,
     pub direction: Option<&'static str>,
     level: Option<u8>,
+    pub path: blocks::Path,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextBox {
@@ -68,26 +71,16 @@ fn parse_box(frame: Node, styles: &Styles, allow_blocks: bool) -> Option<TextBox
         return None;
     }
     let container = frame.children().find(|x| x.has_tag_name("text-box"))?;
-    let lines: Vec<_> = container
-        .children()
-        .filter(|x| x.is_element())
-        .take(4097)
-        .collect();
-    if lines.is_empty()
-        || lines.len() > 4096
-        || !lines
-            .iter()
-            .all(|n| n.has_tag_name("p") || n.has_tag_name("h"))
-        || container.descendants().any(|x| x.has_tag_name("frame"))
-    {
+    let lines = lines(container, styles)?;
+    if lines.is_empty() {
         return None;
     }
     let mut blocks = vec![];
-    if lines.len() > 1 || lines[0].has_tag_name("h") {
+    if lines.len() > 1 || lines[0].0.has_tag_name("h") || lines[0].0.parent() != Some(container) {
         if !allow_blocks {
             return None;
         }
-        for n in lines {
+        for (n, path) in lines {
             let mut p = Para {
                 after: 0.,
                 line: 1.,
@@ -95,6 +88,7 @@ fn parse_box(frame: Node, styles: &Styles, allow_blocks: bool) -> Option<TextBox
             };
             apply(styles, attr(n, "style-name"), &mut p, 0);
             blocks.push(Inner {
+                path,
                 align: p.align,
                 before: p.before,
                 after: p.after,
@@ -252,12 +246,19 @@ impl TextBox {
                 .map(|v| v.0)
         }
     }
-    pub(super) fn end_tag(&self, j: usize) -> &'static str {
-        if self.blocks.get(j).is_some_and(|b| b.level.is_some()) {
+    pub(super) fn end_tag(&self, j: usize, last: bool) -> String {
+        let Some(b) = self.blocks.get(j) else {
+            return "</text:p>".into();
+        };
+        let mut end = String::from(if b.level.is_some() {
             "</text:h>"
         } else {
             "</text:p>"
-        }
+        });
+        end += &b
+            .path
+            .close(self.blocks.get(j + 1).filter(|_| !last).map(|n| &n.path));
+        end
     }
     pub(super) fn start_tag(&self, i: &str, j: usize, styles: &mut String) -> String {
         let Some(b) = self.blocks.get(j) else {
@@ -277,10 +278,17 @@ impl TextBox {
             b.first,
             b.line * 100.
         );
+        let prefix = b.path.open(
+            j.checked_sub(1)
+                .and_then(|k| self.blocks.get(k))
+                .map(|n| &n.path),
+            i,
+            styles,
+        );
         if let Some(level) = b.level {
-            format!(r#"<text:h text:style-name="{key}" text:outline-level="{level}">"#)
+            format!(r#"{prefix}<text:h text:style-name="{key}" text:outline-level="{level}">"#)
         } else {
-            format!(r#"<text:p text:style-name="{key}">"#)
+            format!(r#"{prefix}<text:p text:style-name="{key}">"#)
         }
     }
 
@@ -878,5 +886,46 @@ fn multiple_paragraphs_stay_inside_frame() {
         b.lines.last().unwrap().start,
         copy.text.find("Fuera").unwrap()
     );
+    assert!(b.pdf(&copy).is_ok());
+}
+
+#[test]
+fn nested_frame_lists_and_table_survive_editing() {
+    let path = std::env::temp_dir().join(format!("{}.odt", glib::uuid_string_random()));
+    let styles = r#"<text:list-style style:name="Numbers"><text:list-level-style-number text:level="1" style:num-format="1" style:num-suffix="."/></text:list-style>"#;
+    let body = r#"<text:p><draw:frame text:anchor-type="paragraph" svg:width="12cm"><draw:text-box>
+    <text:p>Plan</text:p>
+    <text:p><draw:frame text:anchor-type="as-char" svg:width="8cm"><draw:text-box>
+    <text:list text:style-name="Numbers"><text:list-item><text:p>Uno</text:p></text:list-item><text:list-item><text:p>Dos</text:p></text:list-item></text:list>
+    <table:table table:name="Inputs"><table:table-column table:number-columns-repeated="2"/><table:table-row><table:table-cell><text:p>A</text:p><text:p>B</text:p></table:table-cell><table:table-cell><text:p>C</text:p></table:table-cell></table:table-row></table:table>
+    </draw:text-box></draw:frame></text:p><text:p>Fin</text:p></draw:text-box></draw:frame>Fuera</text:p>"#;
+    std::fs::write(
+        &path,
+        package(
+            "text",
+            content("text", styles, body),
+            &paper_styles(&Section::default(), "en-US"),
+            &[],
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let mut d = open(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(
+        d.text.split('\u{2029}').collect::<Vec<_>>(),
+        ["Plan", "Uno", "Dos", "A", "B", "C", "Fin", "Fuera"]
+    );
+    let at = d.text.find('C').unwrap();
+    d.text.replace_range(at..at + 1, "X");
+    let copy = exchange(&exchange(&d, "frame-data.odt"), "frame-copy.odt");
+    assert_eq!(copy.text, d.text);
+    let blocks = &copy.paras[0].odt_box_frame.as_ref().unwrap().blocks;
+    assert_eq!(blocks[2].path.marker.as_deref(), Some("2."));
+    assert_eq!(blocks[5].path.cell.unwrap().1, 1);
+    let b = crate::layout::Book::new(&copy);
+    assert_eq!(b.lines[3].y, b.lines[5].y);
+    assert!(b.lines[3].x < b.lines[5].x);
+    assert!(b.lines[6].y > b.lines[4].y);
     assert!(b.pdf(&copy).is_ok());
 }
