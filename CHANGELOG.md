@@ -1,45 +1,49 @@
 # Changelog
 
-## Unreleased · Helion Suite RC38
+## 1.0.0-rc.38
+
+Writer documents retain editable titles inside frames, the paragraph after each title and inline frames in tracked deletions. ODT round trips also preserve character borders, vector images with PNG fallbacks and more page layouts. All 59 printed pages matched, up from 47 in RC27. Page-relative box heights are resolved against the current paper size. Editing the first line break can change the extent of a leading frame.
+
+### RC38 · Development milestone
 
 Keep the editable title frame separate from following paragraph text and retain inline boxes in tracked deletions. All 59 printed ODT pages matched on the validation sample.
 
-## Unreleased · Helion Suite RC37
+### RC37 · Development milestone
 
 All 38 ODT files retained their page count and word sequence. 57/59 printed pages matched. This validation round did not change Writer import or export.
 
-## Unreleased · Helion Suite RC36
+### RC36 · Development milestone
 
 Keep simple inline SVGs alongside PNG fallbacks. Resolve page-relative text box heights to points for strict ODF 1.3 output. The exported height stays fixed if the paper size changes after reopening.
 
-## Unreleased · Helion Suite RC35
+### RC35 · Development milestone
 
 Keep separate character and paragraph borders, padding and shadows on ODT round trips. Character borders use Writer extensions and may be omitted by other readers.
 
-## Unreleased · Helion Suite RC33
+### RC33 · Development milestone
 
 - Preserve explicit column widths and cell indents in supported left-aligned tables with vertical and horizontal text.
 - Keep centered repeating fills using anchored background rectangles for headers and footers with known dimensions and for empty paragraphs.
 
-## Unreleased · Helion Suite RC32
+### RC32 · Development milestone
 
 - Retain repeated PNG and JPEG shape fills, freeform paths, polygons and polylines on supported paragraph anchors. Header and footer tiles can still shift.
 - Write full-page images and simple non-overlapping header shapes using standard ODF dimensions and positions. Other editors may require manual resizing when changing paper size.
 
-## Unreleased · Helion Suite RC31
+### RC31 · Development milestone
 
 - Preserve separate header and footer colors, embedded PNG and JPEG backgrounds, margins and supported anchored shapes. Tiled backgrounds can still differ.
 - Keep editable tables inside standalone rounded Writer shapes and retain diamond geometry. Non-overlap and nested tables use Writer extensions.
 
-## Unreleased · Helion Suite RC30
+### RC30 · Development milestone
 
 Preserve color, gradient, hatch, bitmap and transparency settings on supported paragraph-anchored Writer frames. Tiled header and footer backgrounds can still differ.
 
-## Unreleased · Helion Suite RC29
+### RC29 · Development milestone
 
 Retain the frame around a standalone editable paragraph in ODT, including vertical writing and relative size. Mixed content and multi-paragraph frames are still flattened.
 
-## Unreleased · Helion Suite RC28
+### RC28 · Development milestone
 
 Keep the line break after a chapter number when saving Writer outlines as ODT. Readers without the LibreOffice extension can use a tab.
 
