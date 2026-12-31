@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.53
+
+Revalidated 38 ODT documents with the unchanged hybrid exporter.
+
 ## 1.0.0-rc.52
 
 Revalidated the unchanged hybrid exporter on 38 ODT documents.
