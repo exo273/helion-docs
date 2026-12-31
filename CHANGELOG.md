@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.46
+
+Docs recalculates dependent numeric expressions on save in ordinary and framed ODT tables. Drawings support affine matrices, scaling and skew. Simple page-relative shape groups use standard offsets to prevent overlap. Unsupported expressions, cyclic references and formatted inputs may retain cached values. Writer 26.8 still reports expression errors for the OpenFormula controls. Fixed offsets do not enforce automatic separation after manual repositioning.
+
 ## 1.0.0-rc.45
 
 Docs preserves merged cells, typed values, formulas and cell styling inside text frames, supports rotated drawings, and exports page-relative image dimensions without Writer extension attributes. Simple numeric range sums refresh on save. Other formulas may retain stale cached results. Writer 26.8 reports an expression error in the OpenFormula control before and after import. Page-relative axes use fixed physical dimensions in other editors.
