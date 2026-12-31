@@ -137,7 +137,7 @@ fn document_styles<'a>(
         r#"<office:document-styles xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"><office:styles>{table_defaults}<style:default-style style:family="paragraph">{tabs}<style:text-properties{kern} fo:language="{lang}" fo:country="{region}"/></style:default-style><style:style style:name="Standard" style:family="paragraph"/>{outline}</office:styles><office:automatic-styles>{footer_styles}{layout_xml}</office:master-styles></office:document-styles>"#
     )
 }
-fn font_style(f: &Font) -> String {
+fn font_style(f: &Font, inherited: bool) -> String {
     let mut s = format!(
         r##"<style:text-properties fo:font-family="{}" fo:font-size="{}pt" fo:color="#{}""##,
         esc(&f.family),
@@ -150,7 +150,7 @@ fn font_style(f: &Font) -> String {
             &format!(r#" style:text-rotation-angle="{angle}" style:text-rotation-scale="{scale}""#);
     }
     let edges = f.odt_edges.xml();
-    if !edges.is_empty() {
+    if !edges.is_empty() && (inherited || !f.odt_edges.neutral()) {
         s += r#" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#;
         s += &edges;
     }
@@ -356,7 +356,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                 || p.odt_label.is_some()
                 || p.odt_decorations.iter().any(|b| b.inline)
             {
-                font_style(&p.font)
+                font_style(&p.font, false)
             } else {
                 String::new()
             }
@@ -502,7 +502,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                         body += &field;
                         continue;
                     }
-                    let style = font_style(f);
+                    let style = font_style(f, !p.font.odt_edges.neutral());
                     let next = fonts.len();
                     let num = fonts.entry(style).or_insert(next);
                     if let Some(url) = &f.link {

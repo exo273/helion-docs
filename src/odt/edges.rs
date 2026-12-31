@@ -81,6 +81,20 @@ fn borders_are_independent() {
 }
 
 impl Edges {
+    // Explicit resets must survive when they override an inherited decoration.
+    pub(super) fn neutral(&self) -> bool {
+        self.0.as_ref().is_none_or(|map| {
+            map.iter().all(|(k, v)| {
+                if k.starts_with("loext:padding") {
+                    length(v) == Some(0.)
+                } else if k.starts_with("loext:border") || k == "loext:shadow" {
+                    v == "none"
+                } else {
+                    false
+                }
+            })
+        })
+    }
     pub(crate) fn visible(&self) -> bool {
         self.0.is_some()
     }
@@ -248,4 +262,26 @@ fn character_padding_affects_wrap_and_pagination() {
     assert!(bordered.len() > plain.len());
     assert!(bordered.lines.iter().all(|l| l.y + l.h <= 134.01));
     assert!(bordered.pdf(&d).is_ok());
+
+    let mut phrase = Doc::default();
+    phrase.append("ABC words XYZ", &Font::default());
+    let gap = |d: &Doc| {
+        let book = Book::new(d);
+        let l = &book.lines[0];
+        (l.cx(4) - l.cx(3), l.cx(10) - l.cx(9))
+    };
+    let old = gap(&phrase);
+    phrase.format(4..9, |f| f.odt_edges = edges.clone());
+    let new = gap(&phrase);
+    assert!(new.0 > old.0 && new.1 > old.1);
+}
+
+#[test]
+fn neutral_character_edges_only_override_inherited_edges() {
+    let xml =
+        Document::parse(r#"<text-properties border="none" padding="0cm" shadow="none"/>"#).unwrap();
+    let mut f = Font::default();
+    f.odt_edges.merge(xml.root_element());
+    assert!(!font_style(&f, false).contains("loext:"));
+    assert!(font_style(&f, true).contains("loext:border="));
 }
