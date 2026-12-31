@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased · Helion Suite RC32
+
+- Retain repeated PNG and JPEG shape fills, freeform paths, polygons and polylines on supported paragraph anchors. Header and footer tiles can still shift.
+- Write full-page images and simple non-overlapping header shapes using standard ODF dimensions and positions. Other editors may require manual resizing when changing paper size.
+
 ## Unreleased · Helion Suite RC31
 
 - Preserve separate header and footer colors, embedded PNG and JPEG backgrounds, margins and supported anchored shapes. Tiled backgrounds can still differ.
