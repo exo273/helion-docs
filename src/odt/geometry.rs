@@ -670,8 +670,25 @@ impl Container {
         paper: &Paper,
         i: usize,
         styles: &mut String,
+        strict: bool,
     ) {
         let blocks = body.split_off(start);
+        if strict {
+            *body += "<text:p>";
+            let mut frame = String::new();
+            write(
+                &self.shape,
+                paper,
+                &format!("Container{i}"),
+                &mut frame,
+                styles,
+            );
+            *body += &frame.replacen("<draw:custom-shape", "<draw:frame", 1);
+            *body += "<draw:text-box>";
+            *body += &blocks;
+            *body += "</draw:text-box></draw:frame></text:p>";
+            return;
+        }
         *body += r#"<text:p xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0">"#;
         write(&self.shape, paper, &format!("Container{i}"), body, styles);
         *body += &blocks
@@ -701,6 +718,12 @@ fn editable_table_in_rounded_frame() {
         3
     ];
     d.paras[1].table = Some(Default::default());
+    let (_, xml) = unpack(&super::hybrid(&d).unwrap(), "text").unwrap();
+    assert!(
+        xml.contains("<draw:text-box>")
+            && xml.contains("<table:table ")
+            && !xml.contains("<loext:")
+    );
     let mut c = exchange(&d, "round-table");
     assert_eq!(d.text, c.text);
     c.replace(8..9, "Test", &Font::default());

@@ -9,6 +9,7 @@ pub(crate) mod floating;
 pub(crate) mod footer;
 mod freeform;
 pub(crate) mod geometry;
+mod hybrid;
 pub(crate) mod labels;
 pub(crate) mod masters;
 mod structure;
@@ -217,6 +218,12 @@ impl Lists {
     }
 }
 pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
+    encode_mode(doc, false)
+}
+pub(crate) fn hybrid(doc: &Doc) -> Result<Vec<u8>> {
+    encode_mode(doc, true)
+}
+fn encode_mode(doc: &Doc, strict: bool) -> Result<Vec<u8>> {
     let refreshed = textbox::refresh_formulas(doc);
     let doc = refreshed.as_ref();
     let mut styles = String::new();
@@ -618,7 +625,7 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
             && i == end
         {
             if let Some(group) = &p.odt_container {
-                group.wrap(&mut body, offset, paper, i, &mut styles);
+                group.wrap(&mut body, offset, paper, i, &mut styles, strict);
             }
             wrapper = None;
         }
@@ -635,9 +642,10 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
         styles +=
             &format!(r#"<style:style style:name="T{n}" style:family="text">{style}</style:style>"#)
     }
+    let xml = content("text", &styles, &body);
     package(
         "text",
-        content("text", &styles, &body),
+        if strict { hybrid::convert(&xml)? } else { xml },
         &document_styles(
             &doc.initial,
             &doc.language,
@@ -1781,6 +1789,13 @@ fn audit_odf_corpus() {
                 .unwrap()
                 .write_all(&pdf)
                 .unwrap();
+        }
+        if let Some(dir) = std::env::var_os("HELION_HYBRID") {
+            std::fs::write(
+                std::path::Path::new(&dir).join(path.file_name().unwrap()),
+                hybrid(&open(&path).unwrap()).unwrap(),
+            )
+            .unwrap();
         }
         if let Some(dir) = std::env::var_os("HELION_VISUAL") {
             let d = open(&path).unwrap();
