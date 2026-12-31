@@ -34,7 +34,9 @@ impl Numeric {
         })
     }
     pub(super) fn xml(&self, text: &str) -> String {
-        let ns = if self.formula.starts_with("ooow:") {
+        let converted = writer_formula(&self.formula);
+        let expr = converted.as_deref().unwrap_or(&self.formula);
+        let ns = if expr.starts_with("ooow:") {
             r#" xmlns:ooow="http://openoffice.org/2004/writer""#
         } else {
             ""
@@ -42,7 +44,7 @@ impl Numeric {
         let formula = if self.formula.is_empty() {
             String::new()
         } else {
-            format!(r#" table:formula="{}""#, esc(&self.formula))
+            format!(r#" table:formula="{}""#, esc(expr))
         };
         let v = if text != self.display && text.parse::<f64>().is_ok_and(f64::is_finite) {
             text
@@ -55,6 +57,100 @@ impl Numeric {
         )
     }
 }
+// Writer uses its own range notation in text tables. Translate only local
+// references and complete expressions in the common arithmetic subset.
+pub(super) fn writer_formula(formula: &str) -> Option<String> {
+    let raw = formula.strip_prefix("of:=")?.trim();
+    if raw.len() > 4096 || !raw.is_ascii() {
+        return None;
+    }
+    fn local(s: &str) -> Option<String> {
+        let s = s.strip_prefix('.')?;
+        address(s)?;
+        if !s.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return None;
+        }
+        Some(s.to_ascii_uppercase())
+    }
+    if let Some((f, args)) = raw.split_once('(') {
+        let op = match f.trim().to_ascii_uppercase().as_str() {
+            "SUM" => "sum",
+            "AVERAGE" => "mean",
+            "MIN" => "min",
+            "MAX" => "max",
+            _ => "",
+        };
+        if !op.is_empty() {
+            let range = args
+                .strip_suffix(')')?
+                .trim()
+                .strip_prefix('[')?
+                .strip_suffix(']')?;
+            let (a, b) = range.split_once(':')?;
+            let (a, b) = (local(a)?, local(b)?);
+            let (start, end) = (address(&a)?, address(&b)?);
+            if start.0 > end.0 || start.1 > end.1 {
+                return None;
+            }
+            return Some(format!("ooow:{op} <{a}:{b}>"));
+        }
+    }
+    let mut s = raw;
+    let mut out = String::from("ooow:");
+    let mut depth = 0usize;
+    let mut operand = true;
+    let mut reference = false;
+    while let Some(&c) = s.as_bytes().first() {
+        match c {
+            b'[' if operand => {
+                let (key, tail) = s[1..].split_once(']')?;
+                out += &format!("<{}>", local(key)?);
+                s = tail.trim_start();
+                operand = false;
+                reference = true;
+                continue;
+            }
+            b'0'..=b'9' if operand => {
+                let n = s.bytes().take_while(u8::is_ascii_digit).count();
+                out += &s[..n];
+                s = s[n..].trim_start();
+                operand = false;
+                continue;
+            }
+            b'(' if operand && depth < 32 => depth += 1,
+            b')' if !operand => depth = depth.checked_sub(1)?,
+            b'+' | b'-' | b'*' | b'/' if !operand => operand = true,
+            _ => return None,
+        }
+        out.push(c as char);
+        s = s[1..].trim_start();
+    }
+    (depth == 0 && !operand && reference).then_some(out)
+}
+
+#[test]
+fn writer_subset() {
+    assert_eq!(
+        writer_formula("of:=SUM([.A1:.B1])").as_deref(),
+        Some("ooow:sum <A1:B1>")
+    );
+    assert_eq!(
+        writer_formula("of:=([.A2]+[.B1])/2").as_deref(),
+        Some("ooow:(<A2>+<B1>)/2")
+    );
+    for expr in [
+        "of:=[Sheet.A1]",
+        "of:=[.$A$2]",
+        "of:=SUM([.B3:.A1])",
+        "of:=([.B1]/",
+        "of:=BAD([.A1])",
+        "of:=[.A1]2",
+        "ooow:<A1>",
+    ] {
+        assert!(writer_formula(expr).is_none());
+    }
+}
+
 struct Input<'a> {
     expr: &'a str,
     value: f64,

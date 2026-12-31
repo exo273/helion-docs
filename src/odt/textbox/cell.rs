@@ -55,7 +55,9 @@ impl Cell {
                 attribute(&mut attrs, "table:number-rows-spanned", &rows.to_string());
             }
         }
-        let formula = attr(n, "formula");
+        let original = attr(n, "formula");
+        let converted = calc::writer_formula(original);
+        let formula = converted.as_deref().unwrap_or(original);
         if formula.starts_with("ooow:") {
             attrs += r#" xmlns:ooow="http://openoffice.org/2004/writer""#;
         }
@@ -149,7 +151,7 @@ impl Cell {
             covered,
             columns,
             last_row,
-            formula: formula.into(),
+            formula: original.into(),
             attrs,
             props,
             number,
