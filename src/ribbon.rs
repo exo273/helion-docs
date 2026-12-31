@@ -238,6 +238,7 @@ impl Ui {
                     "Guardar",
                     "Guardar como",
                     "Exportar PDF",
+                    "ODF híbrido",
                     "ODF estricto · Solo imagen",
                     "Imprimir",
                     "|",
@@ -567,7 +568,8 @@ impl Ui {
             "Forma" | "Cuadro de texto" | "Gráfico" | "Editar objeto" | "Reemplazar"
             | "Pie de imagen" => self.object_command(key),
             "Abrir" | "Imagen" | "Recuperar" => self.open(key == "Imagen", key == "Recuperar"),
-            "ODF estricto · Solo imagen" => self.visual_copy(),
+            "ODF estricto · Solo imagen" => self.visual_copy(false),
+            "ODF híbrido" => self.visual_copy(true),
             "Guardar" | "Guardar como" | "Exportar PDF" => {
                 self.save(key != "Guardar", key == "Exportar PDF", false)
             }

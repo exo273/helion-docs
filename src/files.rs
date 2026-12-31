@@ -122,12 +122,20 @@ impl Ui {
             }
         });
     }
-    pub fn visual_copy(self: &Rc<Self>) {
+    pub fn visual_copy(self: &Rc<Self>, hybrid: bool) {
         let u = self.clone();
         glib::spawn_future_local(async move {
             let chooser = gtk::FileDialog::builder()
-                .title(tr("ODF estricto · Solo imagen"))
-                .initial_name("Helion.visual.odt")
+                .title(tr(if hybrid {
+                    "ODF híbrido"
+                } else {
+                    "ODF estricto · Solo imagen"
+                }))
+                .initial_name(if hybrid {
+                    "Helion.hybrid.odt"
+                } else {
+                    "Helion.visual.odt"
+                })
                 .build();
             let file = match chooser.save_future(Some(&u.win)).await {
                 Ok(f) => f,
@@ -148,7 +156,11 @@ impl Ui {
             }
             let result = {
                 let e = u.e.borrow();
-                visual(&e.book, &e.now.doc)
+                if hybrid {
+                    crate::odt::hybrid(&e.now.doc)
+                } else {
+                    visual(&e.book, &e.now.doc)
+                }
             };
             if let Err(err) = result.and_then(|b| checked_write(&path, &b, None)) {
                 u.error(&err)
