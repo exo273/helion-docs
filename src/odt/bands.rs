@@ -113,7 +113,8 @@ impl Band {
     ) -> (String, String) {
         let mut props = String::new();
         for (key, value) in &self.metrics {
-            props += &format!(r#" fo:{key}="{}""#, esc(value));
+            let prefix = if *key == "height" { "svg" } else { "fo" };
+            props += &format!(r#" {prefix}:{key}="{}""#, esc(value));
         }
         if let Some(rgb) = self.color {
             props += &format!(r##" fo:background-color="#{rgb:06x}""##);
@@ -133,7 +134,9 @@ impl Band {
             pics.push((file, data));
         }
         let mut body = String::new();
-        for (j, s) in self.shapes.iter().enumerate() {
+        let mut shapes = self.shapes.clone();
+        geometry::Shape::separate(&mut shapes, paper);
+        for (j, s) in shapes.iter().enumerate() {
             geometry::write(s, paper, &format!("Band{name}{id}_{j}"), &mut body, styles);
         }
         (

@@ -17,6 +17,43 @@ pub(crate) struct Shape {
     pub(crate) z: u32,
 }
 impl Shape {
+    // Only resolve collisions for the simple page-anchored case. Other
+    // anchors depend on text layout and still require Writer's extension.
+    pub(super) fn separate(shapes: &mut [Shape], paper: &Paper) {
+        if shapes.is_empty()
+            || shapes.len() > 128
+            || !shapes.iter().all(|s| {
+                s.avoid_overlap
+                    && s.parallel
+                    && s.page_relative
+                    && !s.bottom
+                    && (s.page_x || s.content_left)
+            })
+        {
+            return;
+        }
+        let mut placed = Vec::new();
+        for s in shapes.iter() {
+            let [mut x, mut y, w, h] = s.rect;
+            if s.content_left {
+                x = paper.margins[0];
+            }
+            for &(left, top, right, bottom) in &placed {
+                if x < right && x + w > left && y < bottom && y + h > top {
+                    y = bottom;
+                }
+            }
+            if y + h > paper.h {
+                return;
+            }
+            placed.push((x, y, x + w, y + h));
+        }
+        for (s, (_, y, _, _)) in shapes.iter_mut().zip(placed) {
+            s.rect[1] = y;
+            s.avoid_overlap = false;
+        }
+    }
+
     // Keep the offset in document space, resolve only for the current page.
     pub(crate) fn placed(&self, paper: &Paper) -> Self {
         let mut out = self.clone();
