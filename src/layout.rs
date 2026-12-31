@@ -121,7 +121,20 @@ fn typeset(
     l.set_attributes(Some(&attrs));
     l
 }
+fn border_space(d: &Doc, r: Range<usize>, h: f64) -> [f64; 4] {
+    let mut space = [0_f64; 4];
+    for (_, f) in d.runs(r) {
+        if f.odt_edges.visible() {
+            for (v, n) in space.iter_mut().zip(f.odt_edges.insets(h)) {
+                *v = v.max(n)
+            }
+        }
+    }
+    space
+}
 pub struct Line {
+    inset: f64,
+    ink_height: f64,
     pub page: usize,
     pub x: f64,
     pub y: f64,
@@ -149,9 +162,9 @@ impl Line {
             font.odt_edges.draw(
                 c,
                 left.min(right) + dx,
-                self.y + dy,
+                self.y + dy + self.inset,
                 (left - right).abs(),
-                self.h,
+                self.ink_height,
             );
         }
     }
@@ -761,7 +774,9 @@ impl Book {
                 let mut narrow = side > 0.;
                 loop {
                     let range = base..start + cell.len();
-                    let wrap = cw - 2. * pad - if narrow { side } else { 0. };
+                    let [before, after, ..] = border_space(d, range.clone(), 256.);
+                    let wrap =
+                        (cw - 2. * pad - if narrow { side } else { 0. } - before - after).max(1.);
                     let shape = || {
                         typeset(
                             &ctx,
@@ -818,9 +833,16 @@ impl Book {
                             narrow = false;
                             break;
                         }
+                        let [_, _, inset, below] =
+                            border_space(d, a..a + line.length() as usize, h);
+                        let ink_height = h;
+                        let h = h + inset + below;
                         col.push(Line {
+                            inset,
+                            ink_height,
                             page: 0,
                             x: left
+                                + before
                                 + indent
                                 + dx
                                 + pad
@@ -830,7 +852,7 @@ impl Book {
                             h,
                             start: a,
                             end: a + line.length() as usize,
-                            baseline: unit(it.baseline() - rect.y()),
+                            baseline: inset + unit(it.baseline() - rect.y()),
                             base,
                             line,
                             _layout: l.clone(),
@@ -871,24 +893,33 @@ impl Book {
                 && next.section.is_none()
             {
                 let from = offset + text.len() + 1;
+                let next_range = from..from + texts[i + 1].len();
+                let [before, after, ..] = border_space(d, next_range.clone(), 256.);
                 let next_layout = typeset(
                     &ctx,
                     d,
                     from..from + texts[i + 1].len(),
                     next,
-                    width - next.indent,
+                    (width - next.indent - before - after).max(1.),
                     paper,
                     None,
                 );
                 let mut it = next_layout.iter();
-                let mut required = unit(it.line_extents().1.height()) * next.line;
+                let measure = |it: &mut p::LayoutIter| {
+                    let h = unit(it.line_extents().1.height()).max(1.) * next.line;
+                    let line = it.line_readonly().unwrap();
+                    let start = from + line.start_index() as usize;
+                    let [_, _, t, b] = border_space(d, start..start + line.length() as usize, h);
+                    h + t + b
+                };
+                let mut required = measure(&mut it);
                 if next.together || next.level > 0 || (next.widow && next_layout.line_count() <= 3)
                 {
                     while it.next_line() {
-                        required += unit(it.line_extents().1.height()) * next.line;
+                        required += measure(&mut it);
                     }
                 } else if next.widow && it.next_line() {
-                    required += unit(it.line_extents().1.height()) * next.line;
+                    required += measure(&mut it);
                 }
                 min = max_h + para.after + next.before + required;
             }

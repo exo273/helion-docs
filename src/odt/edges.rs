@@ -84,6 +84,36 @@ impl Edges {
     pub(crate) fn visible(&self) -> bool {
         self.0.is_some()
     }
+    // The stroke straddles the padding box. Shadows extend from that same box.
+    pub(crate) fn insets(&self, h: f64) -> [f64; 4] {
+        let Some(map) = &self.0 else { return [0.; 4] };
+        let mut shadow = map
+            .get("loext:shadow")
+            .into_iter()
+            .flat_map(|s| s.split_whitespace())
+            .skip(1);
+        let mut offset = || shadow.next().and_then(length).unwrap_or(0.);
+        let (x, y) = (offset(), offset());
+        let shadows = [-x, x, -y, y];
+        std::array::from_fn(|i| {
+            let side = ["left", "right", "top", "bottom"][i];
+            let get = |key: &str| {
+                map.get(&format!("loext:{key}-{side}"))
+                    .or_else(|| map.get(&format!("loext:{key}")))
+                    .map(String::as_str)
+                    .unwrap_or("")
+            };
+            let padding = length(get("padding")).unwrap_or(0.).clamp(0., h);
+            let mut stroke = get("border").split_whitespace();
+            let width = stroke.next().and_then(length).unwrap_or(0.).clamp(0., h);
+            let half = if matches!(stroke.next(), Some("none" | "hidden")) {
+                0.
+            } else {
+                width / 2.
+            };
+            padding + half.max(shadows[i].min(h))
+        })
+    }
     pub(crate) fn draw(&self, c: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64) {
         let Some(map) = &self.0 else { return };
         let get = |key: &str| map.get(key).map(String::as_str);
@@ -197,4 +227,25 @@ fn paint_respects_side_override() {
     let bytes = img.data().unwrap();
     assert_eq!(bytes[20 * 40 + 8], 255);
     assert_eq!(bytes[20 * 40 + 30], 0);
+}
+
+#[test]
+fn character_padding_affects_wrap_and_pagination() {
+    use crate::layout::Book;
+    let mut d = Doc::default();
+    d.initial.paper.margins = [20.; 4];
+    d.initial.paper.w = 145.;
+    d.initial.paper.h = 154.;
+    d.append(&"abc ".repeat(25), &Font::default());
+    let plain = Book::new(&d);
+    let node=Document::parse(r##"<text-properties padding="8pt" border="2pt solid #103456" shadow="#000000 -3pt 4pt"/>"##).unwrap();
+    let mut edges = Edges::default();
+    edges.merge(node.root_element());
+    assert_eq!(edges.insets(16.), [11., 9., 9., 12.]);
+    d.format(0..d.text.len(), |f| f.odt_edges = edges.clone());
+    let bordered = Book::new(&d);
+    assert!(bordered.lines.len() > plain.lines.len());
+    assert!(bordered.len() > plain.len());
+    assert!(bordered.lines.iter().all(|l| l.y + l.h <= 134.01));
+    assert!(bordered.pdf(&d).is_ok());
 }
