@@ -47,8 +47,13 @@ fn document_styles<'a>(
     if !levels.is_empty() {
         outline.push_str(r#"<text:outline-style style:name="Outline">"#);
         for l in levels {
+            let properties = if l.newline {
+                r#"<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" text:label-followed-by="listtab" loext:label-followed-by="newline"/></style:list-level-properties>"#
+            } else {
+                r#"<style:list-level-properties text:min-label-width="18pt"/>"#
+            };
             outline += &format!(
-                r#"<text:outline-level-style text:level="{}" style:num-format="{}" style:num-prefix="{}" style:num-suffix="{}" text:start-value="{}" text:display-levels="{}"><style:list-level-properties text:min-label-width="18pt"/></text:outline-level-style>"#,
+                r#"<text:outline-level-style text:level="{}" style:num-format="{}" style:num-prefix="{}" style:num-suffix="{}" text:start-value="{}" text:display-levels="{}">{properties}</text:outline-level-style>"#,
                 l.level,
                 l.kind,
                 esc(&l.prefix),
@@ -1549,6 +1554,7 @@ pub(crate) struct OutlineLevel {
     suffix: String,
     start: u32,
     display: u8,
+    newline: bool,
 }
 impl OutlineLevel {
     fn read(xml: &Document) -> Vec<Self> {
@@ -1570,6 +1576,13 @@ impl OutlineLevel {
                 continue;
             }
             levels.push(Self {
+                newline: n.descendants().any(|child| {
+                    child.has_tag_name("list-level-label-alignment")
+                        && child.attribute((
+                            "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0",
+                            "label-followed-by",
+                        )) == Some("newline")
+                }),
                 level,
                 kind: fmt.chars().next().unwrap(),
                 prefix: attr(n, "num-prefix").into(),
@@ -1595,8 +1608,11 @@ fn outline_roundtrip() {
         suffix: ")".into(),
         start: 3,
         display: 1,
+        newline: false,
     });
     assert_eq!(exchange(&doc, "outline").outline, doc.outline);
+    doc.outline[0].newline = true;
+    assert_eq!(exchange(&doc, "outline-newline").outline, doc.outline);
 }
 
 fn block_shape(n: Node) -> bool {
