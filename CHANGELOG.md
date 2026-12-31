@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.42
+
+Horizontal lines now support 90° and 270° text runs. Vertical columns keep inline pictures upright. Paragraph frames use offsets, padding, solid fills and wrapping. Supported page-relative frame widths export as fixed points to avoid a Writer extension. Changing paper size later will not rescale those widths. Nested rotations and multi-paragraph frames remain limited.
+
 ## 1.0.0-rc.41
 
 Native vertical columns now work in text paragraphs, table cells and standalone text frames, including pointer hits and PDF output. Character padding, strokes and shadows affect wrapping and pagination. Redundant character edge resets are omitted. Mixed inline rotation, floating frames and embedded pictures still have limitations.
