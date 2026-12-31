@@ -55,7 +55,8 @@ impl Cell {
                 attribute(&mut attrs, "table:number-rows-spanned", &rows.to_string());
             }
         }
-        let original = attr(n, "formula");
+        let source = calc::read_formula(n);
+        let original = source.as_str();
         let converted = calc::writer_formula(original);
         let formula = converted.as_deref().unwrap_or(original);
         if formula.starts_with("ooow:") {
@@ -181,6 +182,7 @@ impl Cell {
             attribute(&mut out, "table:style-name", name);
         }
         out.push('>');
+        out += &calc::source_hint(&self.formula);
         out
     }
 }

@@ -24,7 +24,7 @@ impl Numeric {
             return None;
         }
         Some(Self {
-            formula: attr(n, "formula").into(),
+            formula: read_formula(n),
             raw: raw.into(),
             display: n
                 .descendants()
@@ -32,6 +32,9 @@ impl Numeric {
                 .filter_map(|t| t.text())
                 .collect(),
         })
+    }
+    pub(super) fn hint(&self) -> String {
+        source_hint(&self.formula)
     }
     pub(super) fn xml(&self, text: &str) -> String {
         let converted = writer_formula(&self.formula);
@@ -57,20 +60,104 @@ impl Numeric {
         )
     }
 }
-// Writer uses its own range notation in text tables. Translate only local
-// references and complete expressions in the common arithmetic subset.
+// Writer lacks absolute markers and IF in text tables. Only lower numeric
+// local expressions. Both sides are evaluated, so reject divisions and
+// arbitrary function calls. Preserve the source for subsequent Docs edits.
+const OPS: [(&str, &str, &str); 6] = [
+    ("<>", "NEQ", "EQ"),
+    (">=", "GEQ", "L"),
+    ("<=", "LEQ", "G"),
+    ("=", "EQ", "NEQ"),
+    (">", "G", "LEQ"),
+    ("<", "L", "GEQ"),
+];
 pub(super) fn writer_formula(formula: &str) -> Option<String> {
     let raw = formula.strip_prefix("of:=")?.trim();
-    if raw.len() > 4096 || !raw.is_ascii() {
+    if !raw.is_ascii() || raw.len() > 4096 {
         return None;
     }
+    let Some(args) = raw
+        .get(..3)
+        .filter(|s| s.eq_ignore_ascii_case("IF("))
+        .and_then(|_| raw[3..].strip_suffix(')'))
+    else {
+        return simple_writer(raw);
+    };
+    let mut parts = args.split(';');
+    let cond = parts.next()?.trim();
+    let yes = parts.next()?.trim();
+    let no = parts.next()?.trim();
+    if parts.next().is_some() || args.contains(['/', '*']) {
+        return None;
+    }
+    let (symbol, positive, negative) = OPS.into_iter().find(|(s, _, _)| cond.contains(s))?;
+    let (left, right) = cond.split_once(symbol)?;
+    fn operand(s: &str) -> Option<String> {
+        let s = s.trim();
+        if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) {
+            return Some(s.into());
+        }
+        let key = s.strip_prefix("[.")?.strip_suffix(']')?;
+        address(key)?;
+        Some(format!("<{}>", key.replace('$', "").to_ascii_uppercase()))
+    }
+    fn branch(s: &str) -> Option<String> {
+        if s.contains('(')
+            && !(s.get(..4)?.eq_ignore_ascii_case("SUM(")
+                && s.ends_with(')')
+                && !s[4..].contains('('))
+        {
+            return None;
+        }
+        if s.bytes().all(|b| b.is_ascii_digit()) {
+            return operand(s);
+        }
+        Some(simple_writer(s)?.strip_prefix("ooow:")?.into())
+    }
+    let (a, b) = (operand(left)?, operand(right)?);
+    let (y, n) = (branch(yes)?, branch(no)?);
+    let wrap = |v: &str| {
+        if let Some(r) = v.strip_prefix("sum <") {
+            format!("sum (<{r})")
+        } else {
+            v.to_owned()
+        }
+    };
+    let (y, n) = (wrap(&y), wrap(&n));
+    let result = format!("ooow:({a} {positive} {b})*({y})+({a} {negative} {b})*({n})");
+    (result.len() <= 4096).then_some(result)
+}
+pub(super) fn source_hint(expr: &str) -> String {
+    if expr.starts_with("of:=")
+        && (expr.contains('$') || expr.to_ascii_uppercase().starts_with("OF:=IF("))
+        && writer_formula(expr).is_some()
+    {
+        format!("<?helion-of {}?>", glib::base64_encode(expr.as_bytes()))
+    } else {
+        String::new()
+    }
+}
+pub(super) fn read_formula(n: Node) -> String {
+    let current = attr(n, "formula");
+    if current.starts_with("ooow:")
+        && let Some(pi) = n
+            .children()
+            .filter_map(|n| n.pi())
+            .find(|p| p.target == "helion-of")
+        && let Some(data) = pi.value.filter(|v| v.len() <= 5500 && v.is_ascii())
+        && let Ok(source) = String::from_utf8(glib::base64_decode(data).to_vec())
+        && writer_formula(&source).as_deref() == Some(current)
+    {
+        return source;
+    }
+    current.into()
+}
+
+fn simple_writer(raw: &str) -> Option<String> {
     fn local(s: &str) -> Option<String> {
         let s = s.strip_prefix('.')?;
         address(s)?;
-        if !s.bytes().all(|b| b.is_ascii_alphanumeric()) {
-            return None;
-        }
-        Some(s.to_ascii_uppercase())
+        Some(s.replace('$', "").to_ascii_uppercase())
     }
     if let Some((f, args)) = raw.split_once('(') {
         let op = match f.trim().to_ascii_uppercase().as_str() {
@@ -208,7 +295,8 @@ fn writer_subset() {
     for expr in [
         "of:=MAX(MIN([.A1];[.B1]);SUM([.A1:.B1]))",
         "of:=[Sheet.A1]",
-        "of:=[.$A$2]",
+        "of:=[.$$A$2]",
+        "of:=IF([.A1]>0;1/[.A1];0)",
         "of:=SUM([.B3:.A1])",
         "of:=([.B1]/",
         "of:=BAD([.A1])",
@@ -381,8 +469,12 @@ impl Parser<'_, '_, '_> {
     // angle-bracket references distinct from OpenFormula comparisons.
     fn comparison(&mut self, depth: usize) -> Option<f64> {
         let x = self.expr(0, depth)?;
-        for op in ["<>", ">=", "<=", "=", ">", "<"] {
-            if let Some(tail) = self.rest.strip_prefix(op) {
+        for (op, word, _) in OPS {
+            if let Some(tail) = self.rest.strip_prefix(op).or_else(|| {
+                self.rest
+                    .strip_prefix(word)
+                    .filter(|v| v.starts_with(char::is_whitespace))
+            }) {
                 self.rest = tail.trim_start();
                 let y = self.expr(0, depth)?;
                 let b = match op {
@@ -715,4 +807,22 @@ fn conditional_and_mixed_references() {
         g.add(k, 4..5, "0", "0", "0", expr);
         assert_eq!(g.value(k, 0, &mut 100), want.map(|v| (v, true)), "{expr}");
     }
+}
+
+#[test]
+fn conditional_translation_checks_both_branches() {
+    let of = "of:=IF([.$A$1]>[.B$1];SUM([.$A1:.B$1]);[.B1]-[.$A$1])";
+    let formula = writer_formula(of).unwrap();
+    for (a, expected) in [("106", 136.), ("10", 20.), ("30", 0.)] {
+        let mut g = Grid::default();
+        g.add((0, 0), 0..1, a, "2", "2", "");
+        g.add((0, 1), 2..3, "30", "30", "30", "");
+        g.add((1, 0), 4..5, "0", "0", "0", &formula);
+        assert_eq!(g.value((1, 0), 0, &mut 200), Some((expected, true)));
+    }
+    let xml = format!(r#"<cell formula="ooow:1+2">{}</cell>"#, source_hint(of));
+    assert_eq!(
+        read_formula(Document::parse(&xml).unwrap().root_element()),
+        "ooow:1+2"
+    );
 }

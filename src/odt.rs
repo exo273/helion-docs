@@ -440,7 +440,15 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                     .and_then(|v| v.numeric.as_ref())
                     .map(|v| v.xml(cell))
                     .unwrap_or_else(|| r#" office:value-type="string""#.into());
-                body += &format!("<table:table-cell{style}{merge}{values}>")
+                body += &format!("<table:table-cell{style}{merge}{values}>");
+                if let Some(n) = p
+                    .table
+                    .as_ref()
+                    .and_then(|r| r.cells.get(j))
+                    .and_then(|c| c.numeric.as_ref())
+                {
+                    body += &n.hint();
+                }
             }
             let tag = if p.level > 0 { "h" } else { "p" };
             let level = if tag == "h" {
