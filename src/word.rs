@@ -756,6 +756,7 @@ pub fn image(bytes: &[u8], limit: f64) -> Result<Image> {
     let p = l.pixbuf().ok_or("Imagen no válida")?;
     let w = (p.width() as f64 * 0.75).min(limit);
     Ok(Image {
+        odt_svg: None,
         alt: String::new(),
         crop: [0; 4],
         flow: Default::default(),

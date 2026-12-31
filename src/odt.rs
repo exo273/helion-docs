@@ -487,9 +487,19 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
                 for (offset, pic) in doc.images.range(range.clone()) {
                     marks.chunk(&mut body, doc, at, *offset);
                     marks.emit(&mut body, *offset);
+                    let mut vector = String::new();
+                    if let Some(svg) = &pic.odt_svg
+                        && pic.crop == [0; 4]
+                    {
+                        let path = format!("Pictures/image{}.svg", pics.len());
+                        vector = format!(
+                            r#"<draw:image xlink:href="{path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#
+                        );
+                        pics.push((path, svg.as_ref()));
+                    }
                     let file = format!("Pictures/image{}.png", pics.len());
                     body += &format!(
-                        r#"<draw:frame text:anchor-type="as-char" svg:width="{}pt" svg:height="{}pt"><draw:image xlink:href="{file}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
+                        r#"<draw:frame text:anchor-type="as-char" svg:width="{}pt" svg:height="{}pt">{vector}<draw:image xlink:href="{file}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
                         pic.w, pic.h
                     );
                     pics.push((file, pic.png.as_slice()));
@@ -722,7 +732,11 @@ fn inline(
                 if let Some(pic) = x.children().find(|c| c.has_tag_name("image")) {
                     let path = attr(pic, "href").trim_start_matches("./");
                     if z.index_for_name(path).is_some() {
-                        let mut im = word::image(&part(z, path)?, 500.)?;
+                        let data = part(z, path)?;
+                        let mut im = word::image(&data, 500.)?;
+                        if path.to_ascii_lowercase().ends_with(".svg") {
+                            im.odt_svg = floating::basic_svg(&data);
+                        }
                         im.w = length(attr(x, "width")).unwrap_or(im.w).clamp(1., 2000.);
                         im.h = length(attr(x, "height")).unwrap_or(im.h).clamp(1., 2000.);
                         d.images.insert(d.text.len(), im);
@@ -1802,4 +1816,25 @@ fn preserve_default_border_model() {
     assert!(!exchange(&doc, "separate-borders").writer_collapsed_borders);
     doc.writer_collapsed_borders = true;
     assert!(exchange(&doc, "shared-borders").writer_collapsed_borders);
+}
+
+#[test]
+fn inline_svg_keeps_vector_and_fallback() {
+    let svg=br#"<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 20 20"><path d="M1 1h10v10Z"/></svg>"#;
+    let body = r#"<text:p><draw:frame text:anchor-type="as-char" svg:width="50pt" svg:height="50pt"><draw:image xlink:href="Pictures/art.svg"/></draw:frame></text:p>"#;
+    let archive = package(
+        "text",
+        content("text", "", body),
+        &paper_styles(&Section::default(), "en-US"),
+        &[("Pictures/art.svg".into(), svg)],
+    )
+    .unwrap();
+    let path = std::env::temp_dir().join(format!("{}.odt", glib::uuid_string_random()));
+    fs::write(&path, archive).unwrap();
+    let d = open(&path).unwrap();
+    fs::remove_file(path).unwrap();
+    let copy = exchange(&d, "art.odt");
+    assert!(copy.images.values().next().unwrap().odt_svg.is_some());
+    let (_, xml) = unpack(&encode(&copy).unwrap(), "text").unwrap();
+    assert!(xml.contains(".svg") && xml.contains(".png"));
 }

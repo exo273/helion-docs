@@ -310,6 +310,7 @@ impl Source {
         let mut png = vec![];
         surf.write_to_png(&mut png).map_err(|e| e.to_string())?;
         Ok(Image {
+        odt_svg: None,
             w,
             h,
             png: png.into(),

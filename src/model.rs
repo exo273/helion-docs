@@ -95,6 +95,7 @@ impl Default for Font {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Image {
+    pub(crate) odt_svg: Option<Arc<[u8]>>,
     pub alt: String,
     pub crop: [u32; 4],
     pub flow: crate::objects::Flow,

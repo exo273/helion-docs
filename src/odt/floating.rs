@@ -331,7 +331,7 @@ fn relative_page_frame() {
 }
 
 // Rebuild standalone primitive drawings. Unsupported artwork keeps the PNG fallback.
-fn basic_svg(bytes: &[u8]) -> Option<Arc<[u8]>> {
+pub(super) fn basic_svg(bytes: &[u8]) -> Option<Arc<[u8]>> {
     if bytes.len() > 1024 * 1024 {
         return None;
     }
@@ -359,7 +359,8 @@ fn basic_svg(bytes: &[u8]) -> Option<Arc<[u8]>> {
             if a.namespace().is_some()
                 || !matches!(
                     key,
-                    "width"
+                    "version"
+                        | "width"
                         | "height"
                         | "viewBox"
                         | "x"
