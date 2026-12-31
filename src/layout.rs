@@ -26,6 +26,17 @@ fn rgb(n: u32) -> (u16, u16, u16) {
     let v = |i: u32| (((n >> i) & 255) * 257) as u16;
     (v(16), v(8), v(0))
 }
+// Offsets are relative to the cached paragraph, not the document.
+#[derive(Clone)]
+struct Turn {
+    range: Range<usize>,
+    glyphs: Layout,
+    up: bool,
+    width: f64,
+    height: f64,
+    scale: f64,
+}
+
 fn typeset(
     ctx: &p::Context,
     d: &Doc,
@@ -34,6 +45,8 @@ fn typeset(
     w: f64,
     paper: &Paper,
     ink: Option<u32>,
+    vertical: bool,
+    turns: &mut Vec<Turn>,
 ) -> Layout {
     let l = Layout::new(ctx);
     let text = &d.text[r.clone()];
@@ -129,16 +142,84 @@ fn typeset(
         a.set_end_index(i as u32 + 1);
         attrs.insert(a);
     }
+    if !vertical {
+        for (range, font) in d.runs(r.clone()) {
+            let Some((angle @ (90 | 270), fixed)) = font.odt_rotation else {
+                continue;
+            };
+            let mut start = range.start;
+            for part in d.text[range].split_inclusive(['\u{fffc}', '\t', '\u{2028}', '\x0b']) {
+                let raw = part.trim_end_matches(['\u{fffc}', '\t', '\u{2028}', '\x0b']);
+                let a = start - r.start;
+                start += part.len();
+                if raw.is_empty() {
+                    continue;
+                }
+                let end = a + raw.len();
+                let glyphs = Layout::new(ctx);
+                glyphs.set_font_description(Some(&desc(font)));
+                glyphs.set_text(raw);
+                let style = p::AttrList::new();
+                let (red, g, b) = rgb(ink.unwrap_or(font.ink));
+                style.insert(p::AttrColor::new_foreground(red, g, b));
+                if let Some(n) = font.mark {
+                    let (red, g, b) = rgb(n);
+                    style.insert(p::AttrColor::new_background(red, g, b));
+                }
+                if font.underline {
+                    style.insert(p::AttrInt::new_underline(p::Underline::Single))
+                }
+                if font.strike {
+                    style.insert(p::AttrInt::new_strikethrough(true))
+                }
+                glyphs.set_attributes(Some(&style));
+                let (gw, gh) = glyphs.size();
+                let bound = if fixed {
+                    (paper.h - paper.margins[1] - paper.margins[3] - 24.).max(1.)
+                        / para.line.max(1.)
+                } else {
+                    unit(gh)
+                };
+                let scale = (bound / unit(gw).max(1.))
+                    .min(w.max(1.) / unit(gh).max(1.))
+                    .min(1.);
+                let (width, height) = (scale * unit(gh), scale * unit(gw));
+                // Pango repeats a shape per character. Keep the span indivisible.
+                let h = (height * S).ceil() as i32;
+                let rect = p::Rectangle::new(
+                    0,
+                    -h,
+                    (width * S / raw.chars().count() as f64).ceil() as i32,
+                    h,
+                );
+                let shape: p::Attribute = p::AttrShape::new(&rect, &rect).into();
+                for mut attr in [shape, p::AttrInt::new_allow_breaks(false).into()] {
+                    attr.set_start_index(a as u32);
+                    attr.set_end_index(end as u32);
+                    attrs.insert(attr);
+                }
+                turns.push(Turn {
+                    range: a..end,
+                    glyphs,
+                    up: angle == 90,
+                    width,
+                    height,
+                    scale,
+                });
+            }
+        }
+    }
     for (&at, im) in d.images.range(r.clone()) {
+        let (iw, ih) = if vertical { (im.h, im.w) } else { (im.w, im.h) };
         let k = if d.object_flow(at) != Flow::Inline {
             0.
         } else {
-            (w.max(1.) / im.w)
-                .min((paper.h - paper.margins[1] - paper.margins[3] - 24.) / para.line / im.h)
+            (w.max(1.) / iw)
+                .min((paper.h - paper.margins[1] - paper.margins[3] - 24.).max(1.) / para.line / ih)
                 .min(1.)
         };
-        let h = (im.h * k * S) as i32;
-        let rect = p::Rectangle::new(0, -h, (im.w * k * S) as i32, h);
+        let h = (ih * k * S) as i32;
+        let rect = p::Rectangle::new(0, -h, (iw * k * S) as i32, h);
         let mut a: p::Attribute = p::AttrShape::new(&rect, &rect).into();
         a.set_start_index((at - r.start) as u32);
         a.set_end_index((at - r.start + 3) as u32);
@@ -168,6 +249,7 @@ struct Column {
     continuation: bool,
 }
 pub struct Line {
+    turns: Vec<Turn>,
     column: Option<Column>,
     inset: f64,
     ink_height: f64,
@@ -209,6 +291,20 @@ impl Line {
         self.paint_edges(c, d, 0., 0.);
         c.move_to(self.x, self.y + self.baseline);
         pc::show_layout_line(c, &self.line);
+        for t in &self.turns {
+            let (x, y) = self.turn_origin(t);
+            let _ = c.save();
+            c.translate(x, y);
+            c.rotate(if t.up {
+                -std::f64::consts::FRAC_PI_2
+            } else {
+                std::f64::consts::FRAC_PI_2
+            });
+            c.scale(t.scale, t.scale);
+            c.move_to(0., 0.);
+            pc::show_layout(c, &t.glyphs);
+            let _ = c.restore();
+        }
         let _ = c.restore();
     }
     fn inline(&self, x: f64, y: f64) -> f64 {
@@ -222,7 +318,50 @@ impl Line {
                 - v.offset
         })
     }
+    fn turn_origin(&self, t: &Turn) -> (f64, f64) {
+        let x = self
+            .cx(self.base + t.range.start)
+            .min(self.cx(self.base + t.range.end));
+        if t.up {
+            (x, self.y + self.baseline)
+        } else {
+            (x + t.width, self.y + self.baseline - t.height)
+        }
+    }
+    fn point(&self, x: f64, y: f64) -> usize {
+        for t in &self.turns {
+            let (a, b) = self.turn_origin(t);
+            let (inline, cross) = if t.up { (b - y, x - a) } else { (y - b, a - x) };
+            if (0.0..=t.width).contains(&cross) && (-0.01..=t.height + 0.01).contains(&inline) {
+                let (_, idx, trailing) = t
+                    .glyphs
+                    .xy_to_index((inline * S / t.scale).round() as i32, 0);
+                let i = idx.max(0) as usize;
+                let tail = t.glyphs.text();
+                let extra = tail
+                    .get(i..)
+                    .unwrap_or("")
+                    .chars()
+                    .take(trailing as usize)
+                    .map(char::len_utf8)
+                    .sum::<usize>();
+                return self.base + (t.range.start + i + extra).min(t.range.end);
+            }
+        }
+        self.at(self.inline(x, y))
+    }
     pub fn caret(&self, pos: usize) -> (f64, f64, f64, f64) {
+        for t in &self.turns {
+            if let Some(i) = pos.checked_sub(self.base).filter(|i| t.range.contains(i)) {
+                let (x, y) = self.turn_origin(t);
+                let advance = unit(t.glyphs.index_to_pos((i - t.range.start) as i32).x()) * t.scale;
+                return if t.up {
+                    (x, y - advance, t.width, 1.1)
+                } else {
+                    (x - t.width, y + advance, t.width, 1.1)
+                };
+            }
+        }
         let a = self.cx(pos);
         if let Some(v) = self.column {
             let advance = a - self.x + v.offset;
@@ -519,7 +658,7 @@ impl Book {
             })
             .map_or_else(
                 || target.map_or(self.start(n), |t| t.range.start),
-                |l| l.at(l.inline(x, y)),
+                |l| l.point(x, y),
             )
     }
     pub fn number_at(&self, at: usize) -> u32 {
@@ -891,8 +1030,7 @@ impl Book {
                     .or(para.odt_direction)
                     .unwrap_or("");
                 let vertical = matches!(mode, "bt-lr" | "tb-rl90" | "tb-lr" | "tb-rl" | "tb")
-                    && floating.is_none()
-                    && d.images.range(start..start + cell.len()).next().is_none();
+                    && floating.is_none();
                 let up = mode == "bt-lr";
                 let rtl = matches!(mode, "tb-rl" | "tb" | "tb-rl90");
                 let available = (limit - top - 2. * pad).max(10.);
@@ -925,7 +1063,8 @@ impl Book {
                         cw - 2. * pad - if narrow { side } else { 0. }
                     };
                     let wrap = (inline_width - before - after).max(1.);
-                    let shape = || {
+                    let mut turns = vec![];
+                    let mut shape = || {
                         typeset(
                             column_ctx,
                             d,
@@ -935,9 +1074,12 @@ impl Book {
                             paper,
                             row.as_ref()
                                 .and_then(|r| r.look.paint(i - first, j, d.table_end(i)).1),
+                            vertical,
+                            &mut turns,
                         )
                     };
                     let l = if vertical
+                        || d.runs(range.clone()).any(|(_, f)| f.odt_rotation.is_some())
                         || row.is_some()
                         || floating.is_some()
                         || cell.contains('\x0b')
@@ -969,6 +1111,7 @@ impl Book {
                         );
                         layout
                     };
+                    let mut turns = turns.into_iter().peekable();
                     let mut it = l.iter();
                     let mut complete = false;
 
@@ -986,7 +1129,14 @@ impl Book {
                             border_space(d, a..a + line.length() as usize, h);
                         let ink_height = h;
                         let h = h + inset + below;
+                        let mut line_turns = vec![];
+                        while let Some(t) =
+                            turns.next_if(|t| base + t.range.start < a + line.length() as usize)
+                        {
+                            line_turns.push(t)
+                        }
                         col.push(Line {
+                            turns: line_turns,
                             column: vertical.then_some(Column {
                                 up,
                                 thickness: h,
@@ -1096,6 +1246,8 @@ impl Book {
                     (width - next.indent - before - after).max(1.),
                     paper,
                     None,
+                    false,
+                    &mut vec![],
                 );
                 let mut it = next_layout.iter();
                 let measure = |it: &mut p::LayoutIter| {
@@ -1309,18 +1461,29 @@ impl Book {
                 }
                 if let Some(pic) = b.resources.picture(&im.png) {
                     let rect = l._layout.index_to_pos((at - l.base) as i32);
-                    let w = unit(rect.width()).abs();
-                    let h = w * im.h / im.w;
-                    b.pages[l.page].art.push(Art::Picture(
-                        pic,
+                    let inline = unit(rect.width()).abs();
+                    let frame = if let Some(v) = l.column {
+                        let h = inline;
+                        let w = h * im.w / im.h;
+                        let left = l.cx(at).min(l.cx(at + 3)) - l.x + v.offset;
+                        let (x, y) = if v.up {
+                            (l.x + l.baseline - w, l.y + l.h - left - h)
+                        } else {
+                            (l.x + v.thickness - l.baseline, l.y + left)
+                        };
+                        Frame { at, x, y, w, h }
+                    } else {
+                        let w = inline;
+                        let h = w * im.h / im.w;
                         Frame {
                             at,
                             x: l.cx(at).min(l.cx(at + 3)),
                             y: l.y + l.baseline - h,
                             w,
                             h,
-                        },
-                    ));
+                        }
+                    };
+                    b.pages[l.page].art.push(Art::Picture(pic, frame));
                 }
             }
         }
@@ -1421,29 +1584,57 @@ impl Book {
             l.transform(c);
             if !sel.is_empty() && sel.start < l.end && sel.end > l.start {
                 c.set_source_rgba(0.16, 0.44, 0.97, 0.25);
-                for pair in l
-                    .line
-                    .x_ranges(
-                        (sel.start.max(l.start) - l.base) as i32,
-                        (sel.end.min(l.end) - l.base) as i32,
-                    )
-                    .as_chunks::<2>()
-                    .0
-                {
+                let mut start = sel.start.max(l.start) - l.base;
+                let end = sel.end.min(l.end) - l.base;
+                let normal = |from: usize, to: usize| {
+                    if from >= to {
+                        return;
+                    }
+                    for pair in l.line.x_ranges(from as i32, to as i32).as_chunks::<2>().0 {
+                        c.rectangle(
+                            l.x + unit(pair[0]),
+                            l.y,
+                            unit(pair[1] - pair[0]),
+                            l.thickness(),
+                        );
+                        let _ = c.fill();
+                    }
+                };
+                for t in &l.turns {
+                    if t.range.end <= start || t.range.start >= end {
+                        continue;
+                    }
+                    normal(start, t.range.start);
+                    let (x, y) = l.turn_origin(t);
+                    let pos = |i| unit(t.glyphs.index_to_pos(i).x()) * t.scale;
+                    let first = pos(start.saturating_sub(t.range.start) as i32);
+                    let last = pos((end.min(t.range.end) - t.range.start) as i32);
+                    let (top, bottom) = if t.up {
+                        (y - first, y - last)
+                    } else {
+                        (y + first, y + last)
+                    };
                     c.rectangle(
-                        l.x + unit(pair[0]),
-                        l.y,
-                        unit(pair[1] - pair[0]),
-                        l.thickness(),
+                        if t.up { x } else { x - t.width },
+                        top.min(bottom),
+                        t.width,
+                        (top - bottom).abs(),
                     );
                     let _ = c.fill();
+                    start = t.range.end;
                 }
+                normal(start, end);
             }
             if let Some(pos) = cursor
                 && caret == Some(idx)
             {
                 c.set_source_rgb(0.1, 0.32, 0.88);
-                c.rectangle(l.cx(pos), l.y, 1.1, l.thickness());
+                if l.column.is_some() {
+                    c.rectangle(l.cx(pos), l.y, 1.1, l.thickness());
+                } else {
+                    let (x, y, w, h) = l.caret(pos);
+                    c.rectangle(x, y, w, h);
+                }
                 let _ = c.fill();
             }
             let _ = c.restore();

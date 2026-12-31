@@ -1659,3 +1659,43 @@ fn vertical_paragraph_wraps_across_pages() {
     assert!(b.lines.iter().all(|l| l.y >= 20. && l.y + l.h <= 120.01));
     assert_eq!(b.lines.last().unwrap().end, d.text.len());
 }
+
+#[test]
+fn partial_rotation_keeps_neighboring_text_and_cursor(){
+    for angle in [90,270]{
+        for fixed in [true,false]{
+            let mut d=Doc::default();
+            d.append("Antes ",&Font::default());
+            d.append("Árbol",&Font{odt_rotation:Some((angle,fixed)),..Font::default()});
+            d.append(" fin",&Font::default());
+            let b=Book::new(&d);
+            let l=&b.lines[0];
+            let (x,y,w,h)=l.caret(8);
+            assert!(w>h);
+            assert_eq!(y<l.caret(6).1,angle==90);
+            assert_eq!(b.hit(0,x+w/2.,y),8);
+            assert!(l.cx(12)>l.cx(6));
+            assert!(l.cx(13)>l.cx(12));
+            assert!(b.pdf(&d).is_ok());
+        }
+    }
+}
+
+#[test]
+fn inline_picture_in_vertical_text_stays_upright(){
+    for mode in ["tb-lr","tb-rl","bt-lr","tb-rl90"]{
+        let mut d=Doc::default();
+        d.append("Á\u{fffc} fin",&Font::default());
+        let surf=cairo::ImageSurface::create(cairo::Format::ARgb32,80,40).unwrap();
+        let mut png=vec![];
+        surf.write_to_png(&mut png).unwrap();
+        d.images.insert(2,word::image(&png,200.).unwrap());
+        d.paras[0].odt_direction=Some(mode);
+        let b=Book::new(&d);
+        let f=b.frames(0).next().unwrap();
+        let l=&b.lines[0];
+        assert!((f.w-60.).abs()<0.1 && (f.h-30.).abs()<0.1,"{mode} {} {}",f.w,f.h);
+        assert!((f.y-l.caret(2).1.min(l.caret(5).1)).abs()<0.1);
+        assert!(b.pdf(&d).is_ok());
+    }
+}
