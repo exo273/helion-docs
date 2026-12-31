@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased · Helion Suite RC33
+
+- Preserve explicit column widths and cell indents in supported left-aligned tables with vertical and horizontal text.
+- Keep centered repeating fills using anchored background rectangles for headers and footers with known dimensions and for empty paragraphs.
+
 ## Unreleased · Helion Suite RC32
 
 - Retain repeated PNG and JPEG shape fills, freeform paths, polygons and polylines on supported paragraph anchors. Header and footer tiles can still shift.
