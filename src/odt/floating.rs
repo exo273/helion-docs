@@ -199,6 +199,13 @@ pub(super) fn page_images(
                 vector,
                 top: graphic(styles, frame, "vertical-pos") == "top",
                 relative: ["width", "height"].map(|axis| {
+                    let name = attr(frame, "style-name");
+                    if name.starts_with("PageFrame")
+                        && name.ends_with("_HelionFullPage")
+                        && attr(frame, &format!("rel-{axis}")).is_empty()
+                    {
+                        return Some((100, true));
+                    }
                     let percent = attr(frame, &format!("rel-{axis}"))
                         .strip_suffix('%')?
                         .parse::<u16>()
@@ -224,20 +231,32 @@ pub(super) fn page_images(
 
 pub(super) fn write_pages<'a>(
     images: &'a [PageImage],
+    paper: &Paper,
     body: &mut String,
     styles: &mut String,
     pics: &mut Vec<(String, &'a [u8])>,
 ) {
     for (i, image) in images.iter().enumerate() {
-        let [x, y, w, h] = image.rect;
+        let [x, y, mut w, mut h] = image.rect;
+        // ODF 1.3 cannot specify a page origin for percent dimensions.
+        // Resolve a full sheet against its current paper before writing.
+        let full = image.relative == [Some((100, true)); 2];
+        let key = if full {
+            w = paper.w;
+            h = paper.h;
+            format!("PageFrame{i}_HelionFullPage")
+        } else {
+            format!("PageFrame{i}")
+        };
+        let relative = if full { [None; 2] } else { image.relative };
         let file = format!("Pictures/page{i}.png");
         let mut size = String::new();
         let mut props = String::new();
-        if image.relative.iter().any(Option::is_some) {
+        if relative.iter().any(Option::is_some) {
             props += r#" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#;
         }
         let vertical = if image.top { "top" } else { "from-top" };
-        for (axis, val) in ["width", "height"].into_iter().zip(image.relative) {
+        for (axis, val) in ["width", "height"].into_iter().zip(relative) {
             if let Some((percent, page)) = val {
                 size += &format!(r#" style:rel-{axis}="{percent}%""#);
                 let origin = if page { "page" } else { "paragraph" };
@@ -255,7 +274,7 @@ pub(super) fn write_pages<'a>(
             "from-left"
         };
         *styles += &format!(
-            r#"<style:style style:name="PageFrame{i}" style:family="graphic" style:parent-style-name="Graphics"><style:graphic-properties style:wrap="dynamic" style:horizontal-pos="{pos}" style:horizontal-rel="page" style:vertical-pos="{vertical}" style:vertical-rel="page"{props}/></style:style>"#
+            r#"<style:style style:name="{key}" style:family="graphic" style:parent-style-name="Graphics"><style:graphic-properties style:wrap="dynamic" style:horizontal-pos="{pos}" style:horizontal-rel="page" style:vertical-pos="{vertical}" style:vertical-rel="page"{props}/></style:style>"#
         );
         let mut primary = String::new();
         if let Some(bytes) = &image.vector {
@@ -266,7 +285,7 @@ pub(super) fn write_pages<'a>(
             pics.push((svg, bytes));
         }
         *body += &format!(
-            r#"<draw:frame draw:style-name="PageFrame{i}"{size} text:anchor-type="page" text:anchor-page-number="{}" svg:x="{x}pt" svg:y="{y}pt" svg:width="{w}pt" svg:height="{h}pt">{primary}<draw:image xlink:href="{file}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
+            r#"<draw:frame draw:style-name="{key}"{size} text:anchor-type="page" text:anchor-page-number="{}" svg:x="{x}pt" svg:y="{y}pt" svg:width="{w}pt" svg:height="{h}pt">{primary}<draw:image xlink:href="{file}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
             image.page
         );
         pics.push((file, &image.png));
@@ -279,7 +298,13 @@ fn relative_page_frame() {
     doc.page_images.push(PageImage{vector:basic_svg(br#"<svg width="80" height="80"><circle r="20"/></svg>"#),page:1,rect:[0.,0.,200.,150.],centered:true,top:true,relative:[Some((100,true)),Some((80,false))],adjustments:[25,-10,90,0,0],png:Arc::from(glib::base64_decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))});
     let mut body = String::new();
     let mut styles = String::new();
-    write_pages(&doc.page_images, &mut body, &mut styles, &mut Vec::new());
+    write_pages(
+        &doc.page_images,
+        &doc.initial.paper,
+        &mut body,
+        &mut styles,
+        &mut Vec::new(),
+    );
     assert!(styles.contains(r#"loext:rel-width-rel="page""#));
     assert!(styles.contains(r#"loext:rel-height-rel="paragraph""#));
     assert!(styles.contains(r#"style:parent-style-name="Graphics""#));
@@ -287,6 +312,22 @@ fn relative_page_frame() {
         exchange(&doc, "relative-frame").page_images,
         doc.page_images
     );
+    doc.page_images[0].relative = [Some((100, true)); 2];
+    styles.clear();
+    body.clear();
+    write_pages(
+        &doc.page_images,
+        &doc.initial.paper,
+        &mut body,
+        &mut styles,
+        &mut Vec::new(),
+    );
+    assert!(!styles.contains("loext:"));
+    let mut copy = exchange(&doc, "full-page");
+    copy.initial.paper.w = 612.;
+    let second = exchange(&copy, "full-page-letter");
+    assert_eq!(second.page_images[0].rect[2], 612.);
+    assert_eq!(second.page_images[0].relative, doc.page_images[0].relative);
 }
 
 // Rebuild standalone primitive drawings. Unsupported artwork keeps the PNG fallback.

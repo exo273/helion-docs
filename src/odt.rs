@@ -226,7 +226,13 @@ pub fn encode(doc: &Doc) -> Result<Vec<u8>> {
         styles += "</text:list-style>";
     }
     let mut pics = vec![];
-    floating::write_pages(&doc.page_images, &mut body, &mut styles, &mut pics);
+    floating::write_pages(
+        &doc.page_images,
+        &doc.initial.paper,
+        &mut body,
+        &mut styles,
+        &mut pics,
+    );
     let settings;
     if doc.writer_legacy_spacing || doc.writer_hide_changes {
         let mut items = String::new();
