@@ -9,6 +9,7 @@ Helion code, including the [Core source snapshot](vendor/helion-core/), uses [AG
 | Crate | Version | License | Notices |
 |---|---|---|---|
 | [aho-corasick](https://crates.io/crates/aho-corasick/1.1.5) | 1.1.5 | Unlicense OR MIT | [Text](third-party/aho-corasick-1.1.5/) |
+| [arrayvec](https://crates.io/crates/arrayvec/0.7.9) | 0.7.9 | MIT OR Apache-2.0 | [Text](third-party/arrayvec-0.7.9/) |
 | [autocfg](https://crates.io/crates/autocfg/1.5.2) | 1.5.2 | Apache-2.0 OR MIT | [Text](third-party/autocfg-1.5.2/) |
 | [bitflags](https://crates.io/crates/bitflags/2.13.2) | 2.13.2 | MIT OR Apache-2.0 | [Text](third-party/bitflags-2.13.2/) |
 | [bumpalo](https://crates.io/crates/bumpalo/3.20.4) | 3.20.4 | MIT OR Apache-2.0 | [Text](third-party/bumpalo-3.20.4/) |
@@ -59,6 +60,7 @@ Helion code, including the [Core source snapshot](vendor/helion-core/), uses [AG
 | [html5ever](https://crates.io/crates/html5ever/0.35.0) | 0.35.0 | MIT OR Apache-2.0 | [Text](third-party/html5ever-0.35.0/) |
 | [indexmap](https://crates.io/crates/indexmap/2.15.0) | 2.15.0 | Apache-2.0 OR MIT | [Text](third-party/indexmap-2.15.0/) |
 | [itoa](https://crates.io/crates/itoa/1.0.19) | 1.0.19 | MIT OR Apache-2.0 | [Text](third-party/itoa-1.0.19/) |
+| [kurbo](https://crates.io/crates/kurbo/0.11.3) | 0.11.3 | Apache-2.0 OR MIT | [Text](third-party/kurbo-0.11.3/) |
 | [libadwaita](https://crates.io/crates/libadwaita/0.8.1) | 0.8.1 | MIT | [Text](third-party/libadwaita-0.8.1/) |
 | [libadwaita-sys](https://crates.io/crates/libadwaita-sys/0.8.1) | 0.8.1 | MIT | [Text](third-party/libadwaita-sys-0.8.1/) |
 | [libc](https://crates.io/crates/libc/0.2.192) | 0.2.192 | MIT OR Apache-2.0 | [Text](third-party/libc-0.2.192/) |

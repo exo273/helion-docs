@@ -5,6 +5,7 @@ edition="2024"
 version="1.0.0-rc.27"
 
 [dependencies]
+kurbo = "0.11.3"
 helion-core={path="vendor/helion-core"}
 gtk={package="gtk4",version="0.10",features=["v4_14"]}
 adw={package="libadwaita",version="0.8",features=["v1_5"]}
