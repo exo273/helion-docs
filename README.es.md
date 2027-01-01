@@ -4,9 +4,15 @@
   <p><strong>Documentos · Linux x86_64</strong><br>1.0.0-rc.53 · Rust · GTK 4 · libadwaita</p>
 </div>
 
-**[Descargar · 1.0.0-rc.53](https://github.com/exo273/helion-docs/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Issues](https://github.com/exo273/helion-docs/issues) · DOCX · ODT · PDF
+**[Descargar · 1.0.0-rc.53](https://github.com/exo273/helion-docs/releases/tag/v1.0.0-rc.53)** · [Changelog](CHANGELOG.md) · [Novedades](https://github.com/exo273/helion-suite/blob/main/docs/WHATS_NEW.es.md) · [Issues](https://github.com/exo273/helion-docs/issues) · DOCX · ODT · PDF
 
 <p align="center"><strong>Español</strong> · <a href="README.md">English</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.it.md">Italiano</a> · <a href="README.pt.md">Português</a> · <a href="README.nl.md">Nederlands</a> · <a href="README.pl.md">Polski</a> · <a href="README.sv.md">Svenska</a> · <a href="README.cs.md">Čeština</a> · <a href="README.ro.md">Română</a> · <a href="README.el.md">Ελληνικά</a> · <a href="README.uk.md">Українська</a> · <a href="README.ru.md">Русский</a></p>
+
+**En main · compila desde el código fuente**
+
+Inserta tablas y gráficos desde la cinta. Usa plantillas DOCX y ODT para repetir párrafos con formato, elegir texto según una condición y combinar registros de una hoja de cálculo.
+
+![Helion Docs · Herramientas de inserción y tabla de ventas por región](docs/ribbon/docs.es.png)
 
 Escribe informes con estilos, tablas y saltos de página. Edita archivos DOCX y exporta el resultado a PDF. Puedes crear y guardar archivos sin conexión. La sincronización y los servicios externos necesitan acceso a la red.
 
