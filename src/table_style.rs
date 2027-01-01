@@ -183,7 +183,7 @@ impl Ui {
                 b.append(&split);
                 let height = gtk::SpinButton::with_range(0., 1500., 1.);
                 height.set_value(g.rows[g.i].row.height);
-                b.append(&Label::new(Some("Altura mínima en puntos · 0 automática")));
+                b.append(&Label::new(Some(tr("Altura mínima en puntos · 0 automática"))));
                 b.append(&height);
                 self.apply(&w, &b, move |u| {
                     u.change(false, |s| {
@@ -398,7 +398,7 @@ impl Ui {
         );
         b.append(&panels);
         let name = gtk::Entry::builder()
-            .placeholder_text("Guardar como estilo local · nombre opcional")
+            .placeholder_text(tr("Guardar como estilo local · nombre opcional"))
             .build();
         b.append(&name);
         self.apply(&w, &b, move |u| {

@@ -171,7 +171,7 @@ impl Ui {
         box_.append(&title);
         let values = state.borrow().dict.suggest(&w);
         let entry = gtk::Entry::builder()
-            .placeholder_text("Escribe una corrección")
+            .placeholder_text(tr("Escribe una corrección"))
             .text(values.first().map_or(w.as_str(), String::as_str))
             .build();
         box_.append(&entry);

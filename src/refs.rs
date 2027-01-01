@@ -432,7 +432,7 @@ impl Ui {
         }));
         let targets = d.targets();
         if targets.is_empty() {
-            panel.append(&Label::new(Some("Aplica un estilo de título.")))
+            panel.append(&Label::new(Some(tr("Aplica un estilo de título."))))
         }
         let mut collapsed = 0;
         for (idx, t) in targets.iter().enumerate() {

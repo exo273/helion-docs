@@ -220,7 +220,7 @@ impl Ui {
     pub fn save_template(self: &Rc<Self>) {
         let (w, b) = self.dialog("Guardar como plantilla");
         let input = gtk::Entry::builder()
-            .placeholder_text("Nombre de la plantilla")
+            .placeholder_text(tr("Nombre de la plantilla"))
             .activates_default(true)
             .build();
         b.append(&input);

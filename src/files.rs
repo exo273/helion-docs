@@ -272,9 +272,9 @@ impl Ui {
                 stamp(&path)
             };
             if same && (expected.is_none() || stamp(&path) != expected) {
-                let alert=gtk::AlertDialog::builder().message("El archivo cambió fuera de esta ventana")
-                    .detail("Puedes abrir la versión del disco en otra ventana y conservar aquí tus cambios.")
-                    .buttons(["Cancelar","Recargar en otra ventana","Guardar otra copia"]).cancel_button(0).default_button(2).build();
+                let alert=gtk::AlertDialog::builder().message(tr("El archivo cambió fuera de esta ventana"))
+                    .detail(tr("Puedes abrir la versión del disco en otra ventana y conservar aquí tus cambios."))
+                    .buttons([tr("Cancelar"),tr("Recargar en otra ventana"),tr("Guardar otra copia")]).cancel_button(0).default_button(2).build();
                 match alert.choose_future(Some(&u.win)).await {
                     Ok(1) => match word::open(&path) {
                         Ok(d) => {
@@ -417,8 +417,8 @@ impl Ui {
             if let Some(u) = weak.upgrade() {
                 if u.e.borrow().dirty() || u.recovered.get() {
                     let dialog = gtk::AlertDialog::builder()
-                        .message("¿Guardar los cambios antes de cerrar?")
-                        .buttons(["Cancelar", "Descartar", "Guardar"])
+                        .message(tr("¿Guardar los cambios antes de cerrar?"))
+                        .buttons([tr("Cancelar"), tr("Descartar"), tr("Guardar")])
                         .default_button(2)
                         .cancel_button(0)
                         .build();
@@ -516,7 +516,7 @@ fn recover(app: &adw::Application, path: PathBuf) {
         Err(e) => {
             if let Some(w) = app.active_window() {
                 gtk::AlertDialog::builder()
-                    .message("No se pudo recuperar el borrador")
+                    .message(tr("No se pudo recuperar el borrador"))
                     .detail(e)
                     .build()
                     .show(Some(&w))

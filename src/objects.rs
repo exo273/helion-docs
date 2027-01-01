@@ -443,7 +443,7 @@ impl Ui {
             let revision = self.rev.get();
             glib::spawn_future_local(async move {
                 let file = gtk::FileDialog::builder()
-                    .title("Reemplazar imagen")
+                    .title(tr("Reemplazar imagen"))
                     .build();
                 if let Ok(path) = file.open_future(Some(&u.win)).await
                     && let Some(p) = path.path()
@@ -470,7 +470,7 @@ impl Ui {
         if key == "Pie de imagen" {
             let (w, b) = self.dialog(key);
             let entry = gtk::Entry::builder()
-                .placeholder_text("Figura 1 · Descripción")
+                .placeholder_text(tr("Figura 1 · Descripción"))
                 .build();
             b.append(&entry);
             self.apply(&w, &b, move |u| {
@@ -523,9 +523,9 @@ impl Ui {
         left.append(&feedback);
         let alt = gtk::Entry::builder()
             .text(&old.alt)
-            .placeholder_text("Descripción accesible")
+            .placeholder_text(tr("Descripción accesible"))
             .build();
-        left.append(&Label::new(Some("Texto alternativo")));
+        left.append(&Label::new(Some(tr("Texto alternativo"))));
         left.append(&alt);
         let width = ribbon::spin(&right, "Ancho (pt)", old.w, 1., 4000., 1.);
         let names = [
@@ -536,7 +536,7 @@ impl Ui {
         ];
         let flow = gtk::DropDown::from_strings(&names);
         flow.set_selected(old.flow as u32);
-        right.append(&Label::new(Some("Anclaje y ajuste al párrafo")));
+        right.append(&Label::new(Some(tr("Anclaje y ajuste al párrafo"))));
         right.append(&picker::diagram(&flow, &names, |i, c| {
             for j in 0..8 {
                 let (x, w) = match (i, j) {
@@ -568,7 +568,7 @@ impl Ui {
             {
                 flow.set_selected(0);
                 flow.set_sensitive(false);
-                right.append(&Label::new(Some("Solo en línea en este párrafo.")));
+                right.append(&Label::new(Some(tr("Solo en línea en este párrafo."))));
             }
         }
         let content = gtk::Entry::new();
@@ -589,10 +589,10 @@ impl Ui {
             }
             let (r, g, b) = rgb(src.color);
             pick.set_rgba(&gdk::RGBA::new(r as f32, g as f32, b as f32, 1.));
-            right.append(&Label::new(Some("Color principal")));
+            right.append(&Label::new(Some(tr("Color principal"))));
             right.append(&pick);
         } else {
-            right.append(&Label::new(Some("Recortar (%)")));
+            right.append(&Label::new(Some(tr("Recortar (%)"))));
             for (i, title) in ["Izquierda", "Arriba", "Derecha", "Abajo"]
                 .iter()
                 .enumerate()
