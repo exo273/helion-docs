@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased · GTK ribbon and Helion CLI 1.0 RC1
+## 1.0.0-rc.58 · GTK ribbon and Helion CLI 1.0 RC1
 
 Insert a table or chart from the ribbon. Use native DOCX and ODT templates to repeat formatted paragraphs, select text with conditions and merge spreadsheet records.
 
@@ -8,7 +8,7 @@ Inspect and edit Unicode text ranges and table cells, replace matches, and expor
 
 [Interface](docs/ribbon/docs.en.png) · [CLI guide](https://github.com/exo273/helion-suite/blob/main/docs/CLI.md) · [Validation](https://github.com/exo273/helion-suite/blob/main/docs/VALIDATION.md)
 
-## 1.0.0-rc.58
+### OpenDocument
 
 Revalidated 38 ODT files. The print comparison matched 54 of 59 pages directly and 55 with a shared review profile. Vertical text and character decorations remain open.
 
