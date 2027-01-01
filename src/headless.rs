@@ -17,10 +17,21 @@ pub fn run(j: helion_core::cli::Job) -> helion_core::cli::Output {
     if j.action == "text" {
         return Ok(d.text.into_bytes());
     }
+    if j.images() {
+        let book = layout::Book::new(&d);
+        return j.render(
+            book.len(),
+            |n| {
+                let p = book.paper(n);
+                (p.w, p.h)
+            },
+            |c, n| book.paint(c, &d, n, 0..0, None),
+        );
+    }
     match j.extension().as_str() {
         "docx" => word::encode(&d),
         "odt" => odt::encode(&d),
-        "pdf" => layout::Book::new(&d).pdf(&d),
+        "pdf" => layout::Book::new(&d).pdf_with_options(&d, Some(&j)),
         "txt" => Ok(d.text.into_bytes()),
         _ => Err("Expected DOCX, ODT, TXT or PDF".into()),
     }

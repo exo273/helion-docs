@@ -1903,15 +1903,36 @@ impl Book {
         let _ = c.restore();
     }
     pub fn pdf(&self, d: &Doc) -> Result<Vec<u8>> {
+        self.pdf_with_options(d, None)
+    }
+    pub fn pdf_with_options(
+        &self,
+        d: &Doc,
+        job: Option<&helion_core::cli::Job>,
+    ) -> Result<Vec<u8>> {
+        let pages = match job {
+            Some(j) => j.selected_pages(self.len())?,
+            None => (0..self.len()).collect(),
+        };
+        let mut numbers = vec![0; self.len()];
+        for (i, &n) in pages.iter().enumerate() {
+            numbers[n] = i + 1;
+        }
         let surface =
             cairo::PdfSurface::for_stream(self.paper(0).w, self.paper(0).h, Vec::<u8>::new())
                 .map_err(|e| e.to_string())?;
+        if let Some(j) = job {
+            j.configure_pdf(&surface)?
+        }
         let c = cairo::Context::new(&surface).map_err(|e| e.to_string())?;
         let mut parents = vec![(0u8, 0i32)];
         let mut destinations = std::collections::HashMap::new();
         for target in d.targets() {
             let l = &self.lines[self.index(target.at)];
-            let attrs = format!("page={} pos=[{} {}]", l.page + 1, l.x, l.y);
+            if numbers[l.page] == 0 {
+                continue;
+            }
+            let attrs = format!("page={} pos=[{} {}]", numbers[l.page], l.x, l.y);
             if !target.name.is_empty() {
                 destinations.insert(format!("#{}", target.name), attrs.clone());
             }
@@ -1934,7 +1955,7 @@ impl Book {
                 .map_err(|e| e.to_string())?;
             parents.push((level, id));
         }
-        for n in 0..self.len() {
+        for n in pages {
             surface
                 .set_size(self.paper(n).w, self.paper(n).h)
                 .map_err(|e| e.to_string())?;
@@ -1957,6 +1978,9 @@ impl Book {
                         c.tag_end("Link");
                     }
                 }
+            }
+            if let Some(j) = job {
+                j.watermark(&c, self.paper(n).w, self.paper(n).h)?
             }
             c.show_page().map_err(|e| e.to_string())?
         }
