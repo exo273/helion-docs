@@ -7,6 +7,22 @@ use std::{collections::BTreeMap, sync::Arc};
 pub(crate) struct Edges(Option<Arc<BTreeMap<String, String>>>);
 impl Edges {
     pub(super) fn merge(&mut self, n: Node) {
+        // Import only recognised edge attributes. A missing hint leaves
+        // readers with the standard underline fallback.
+        if n.has_tag_name("text-properties")
+            && let Some(pi) = n.prev_sibling().and_then(|v| v.pi())
+            && pi.target == "helion-edges"
+            && let Some(raw) = pi.value.filter(|v| v.len() <= 16384)
+            && let Ok(attrs) = String::from_utf8(gtk::glib::base64_decode(raw))
+            && !attrs.contains(['<', '>'])
+        {
+            let local = format!(
+                r#"<text-properties xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"{attrs}/>"#
+            );
+            if let Ok(doc) = Document::parse(&local) {
+                self.merge(doc.root_element());
+            }
+        }
         // A local shorthand replaces inherited sides, regardless of XML attribute order.
         if let Some(edges) = self.0.as_mut() {
             for base in ["padding", "border", "border-line-width"] {

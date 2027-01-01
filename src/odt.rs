@@ -625,7 +625,7 @@ fn encode_mode(doc: &Doc, strict: bool) -> Result<Vec<u8>> {
             && i == end
         {
             if let Some(group) = &p.odt_container {
-                group.wrap(&mut body, offset, paper, i, &mut styles, strict);
+                group.wrap(&mut body, offset, paper, i, &mut styles);
             }
             wrapper = None;
         }
@@ -2029,13 +2029,20 @@ fn outline_roundtrip() {
 }
 
 fn block_shape(n: Node) -> bool {
-    n.has_tag_name("custom-shape")
+    (n.has_tag_name("custom-shape")
+        || (n.has_tag_name("frame")
+            && n.first_child()
+                .and_then(|c| c.pi())
+                .is_some_and(|p| p.target == "helion-container")))
         && n.parent().is_some_and(|p| {
             p.has_tag_name("p")
                 && p.children()
                     .all(|x| x == n || (x.is_text() && x.text().unwrap_or("").trim().is_empty()))
         })
-        && n.children().any(|x| x.has_tag_name("table"))
+        && n.children().any(|x| {
+            x.has_tag_name("table")
+                || (x.has_tag_name("text-box") && x.children().any(|c| c.has_tag_name("table")))
+        })
 }
 #[test]
 fn table_shape_must_be_standalone() {

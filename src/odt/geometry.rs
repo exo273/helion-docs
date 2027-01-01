@@ -306,6 +306,8 @@ pub(super) fn read(n: Node, styles: &Styles, paper: &Paper, default_fill: &str) 
         } else {
             "oval"
         }
+    } else if n.has_tag_name("frame") && block_shape(n) {
+        "round-rectangle"
     } else {
         let geo = n.children().find(|v| v.has_tag_name("enhanced-geometry"))?;
         if block_shape(n) && attr(geo, "type") == "round-rectangle" {
@@ -609,7 +611,25 @@ impl Container {
         if shape.kind != "round-rectangle" {
             return None;
         }
-        let geo = n.children().find(|x| x.has_tag_name("enhanced-geometry"))?;
+        // Rebuild only the geometry vocabulary below, never echo the hint.
+        let (source, parsed);
+        let geo = if n.has_tag_name("frame") {
+            let hint = n.first_child()?.pi()?.value?;
+            if hint.len() > 262144 {
+                return None;
+            }
+            source = format!(
+                r#"<root xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0">{}</root>"#,
+                String::from_utf8(gtk::glib::base64_decode(hint)).ok()?
+            );
+            parsed = Document::parse(&source).ok()?;
+            parsed
+                .root_element()
+                .first_element_child()
+                .filter(|c| c.has_tag_name("enhanced-geometry"))?
+        } else {
+            n.children().find(|x| x.has_tag_name("enhanced-geometry"))?
+        };
         let mut geometry = String::from(
             r#"<draw:enhanced-geometry draw:type="round-rectangle" svg:viewBox="0 0 21600 21600""#,
         );
@@ -670,32 +690,25 @@ impl Container {
         paper: &Paper,
         i: usize,
         styles: &mut String,
-        strict: bool,
     ) {
         let blocks = body.split_off(start);
-        if strict {
-            *body += "<text:p>";
-            let mut frame = String::new();
-            write(
-                &self.shape,
-                paper,
-                &format!("Container{i}"),
-                &mut frame,
-                styles,
-            );
-            *body += &frame.replacen("<draw:custom-shape", "<draw:frame", 1);
-            *body += "<draw:text-box>";
-            *body += &blocks;
-            *body += "</draw:text-box></draw:frame></text:p>";
-            return;
-        }
-        *body += r#"<text:p xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0">"#;
-        write(&self.shape, paper, &format!("Container{i}"), body, styles);
-        *body += &blocks
-            .replace("<table:", "<loext:")
-            .replace("</table:", "</loext:");
-        *body += &self.geometry;
-        *body += "</draw:custom-shape></text:p>";
+
+        *body += "<text:p>";
+        let mut frame = String::new();
+        write(
+            &self.shape,
+            paper,
+            &format!("Container{i}"),
+            &mut frame,
+            styles,
+        );
+        *body += &frame.replacen("<draw:custom-shape", "<draw:frame", 1);
+        *body += &format!(
+            "<?helion-container {}?><draw:text-box>",
+            gtk::glib::base64_encode(self.geometry.as_bytes())
+        );
+        *body += &blocks;
+        *body += "</draw:text-box></draw:frame></text:p>";
     }
 }
 

@@ -9,13 +9,28 @@ pub(super) fn convert(xml: &str) -> Result<String> {
 // In ordinary saves retain borders and other properties without lossless
 // equivalents. Rotate only bottom-up content, not every vertical direction.
 pub(super) fn convert_mode(xml: &str, hybrid: bool) -> Result<String> {
-    if !hybrid && !xml.contains(r#"loext:writing-mode="bt-lr""#) {
+    if !hybrid && !xml.contains("loext:") {
         return Ok(xml.to_owned());
     }
     let doc = Document::parse(xml).map_err(err)?;
     let mut edits = Vec::new();
     let mut vertical = std::collections::HashSet::new();
     for n in doc.descendants().filter(Node::is_element) {
+        if n.has_tag_name("text-properties") {
+            let mut edges = Edges::default();
+            edges.merge(n);
+            let attrs = edges.xml();
+            if !attrs.is_empty() {
+                let pos = n.range().start;
+                edits.push((
+                    pos..pos,
+                    format!(
+                        "<?helion-edges {}?>",
+                        gtk::glib::base64_encode(attrs.as_bytes())
+                    ),
+                ));
+            }
+        }
         for a in n
             .attributes()
             .filter(|a| a.namespace().is_some_and(|ns| ns.contains(":loext:")))
@@ -33,7 +48,7 @@ pub(super) fn convert_mode(xml: &str, hybrid: bool) -> Result<String> {
                         ));
                     }
                 }
-                _ if !hybrid => continue,
+                _ if !hybrid && !n.has_tag_name("text-properties") => continue,
                 "border" | "border-bottom"
                     if attr(n, "text-underline-style").is_empty()
                         && (a.name() == "border-bottom" || attr(n, "border-bottom").is_empty()) =>
