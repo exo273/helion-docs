@@ -306,15 +306,7 @@ impl Writer {
     fn apply(&mut self, op: Op) -> Result<()> {
         match op {
             Op::Render { variables } => {
-                let hits = helion_core::cli::plan::slots(
-                    &self.doc.text,
-                    &variables,
-                    &mut (32 * 1024 * 1024),
-                )?;
-                let count = hits.len();
-                for (r, v) in hits.into_iter().rev() {
-                    change(&mut self.doc, r, &v, None)?
-                }
+                let count = render(&mut self.doc, &variables)?;
                 self.results.push(json!({"op":"render","count":count}));
             }
             Op::Inspect => {
@@ -640,6 +632,78 @@ impl Writer {
         Ok(())
     }
 }
+fn render(d: &mut Doc, vars: &serde_json::Map<String, Value>) -> Result<usize> {
+    use helion_core::cli::plan::{native, slots};
+    // Preserve tracked edits and comment anchors on simple replacements.
+    if !d
+        .text
+        .split("{{")
+        .skip(1)
+        .any(|s| s.trim_start().starts_with(['#', '/']) || s.trim_start().starts_with("else}}"))
+    {
+        let hits = slots(&d.text, vars, &mut (32 * 1024 * 1024))?;
+        let n = hits.len();
+        for (r, v) in hits.into_iter().rev() {
+            change(d, r, &v, None)?
+        }
+        return Ok(n);
+    }
+    if d.review.track || !d.review.empty() {
+        return Err("Resolve reviews and turn off tracking before expanding blocks".into());
+    }
+    let mut out = d.clone();
+    out.text.clear();
+    out.spans.clear();
+    out.paras.clear();
+    out.images.clear();
+    let mut starts = vec![0];
+    starts.extend(d.text.match_indices('\n').map(|(i, _)| i + 1));
+    let lines = d.text.split('\n').collect::<Vec<_>>();
+    if lines.len() != d.paras.len() {
+        return Err("Invalid paragraph count".into());
+    }
+    let mut budget = native::Budget::default();
+    native::blocks(&lines, &native::scope(vars), &mut budget, |i, scope, b| {
+        let para = &d.paras[i];
+        b.charge(1)?;
+        if !out.paras.is_empty() {
+            out.append("\n", &Font::default())
+        }
+        out.paras.push(para.clone());
+        let start = out.text.len();
+        native::inline(lines[i], scope, b, |r, v| {
+            let src = starts[i] + r.start..starts[i] + r.end;
+            if let Some(s) = v {
+                if d.runs(src.clone()).any(|(_, f)| f.field.is_some()) {
+                    return Err("Cannot overwrite a field".into());
+                }
+                let f = d.runs(src).next().map(|(_, f)| f).unwrap_or(&para.font);
+                out.append(s, f)
+            } else {
+                let base = out.text.len();
+                for (pos, img) in d.images.range(src.clone()) {
+                    out.images.insert(base + (*pos - src.start), img.clone());
+                }
+                for (range, f) in d.runs(src) {
+                    out.append(&d.text[range], f)
+                }
+            }
+            Ok(())
+        })?;
+        if para.table.is_some()
+            && lines[i].matches('\t').count() != out.text[start..].matches('\t').count()
+        {
+            return Err("Block crosses table cells".into());
+        }
+        Ok(())
+    })?;
+    if out.paras.is_empty() {
+        out.paras.push(Para::default())
+    }
+    *d = out;
+    Ok(budget.count)
+}
+
 pub(super) fn build(input: Option<&Path>, ext: &str, data: &[u8]) -> Build {
     let ops: Vec<Op> = serde_json::from_slice(data).map_err(|e| e.to_string())?;
     if ops.is_empty() {
