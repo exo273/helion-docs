@@ -68,80 +68,7 @@ impl Dictionary {
     }
 }
 fn dictionaries() -> BTreeMap<String, PathBuf> {
-    let mut out = BTreeMap::new();
-    let mut dirs = vec![
-        glib::user_data_dir().join("helion-docs/dictionaries"),
-        glib::user_data_dir().join("hunspell"),
-        PathBuf::from("/usr/share/hunspell"),
-        PathBuf::from("/usr/share/myspell/dicts"),
-        PathBuf::from("/usr/share/myspell"),
-    ];
-    dirs.extend(
-        fs::read_dir("/opt/onlyoffice/desktopeditors/dictionaries")
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path()),
-    );
-    for root in [
-        glib::user_data_dir().join("flatpak"),
-        PathBuf::from("/var/lib/flatpak"),
-    ] {
-        let runtime = root
-            .join("runtime/org.gnome.Platform.Locale")
-            .join(std::env::consts::ARCH);
-        for ver in fs::read_dir(runtime).into_iter().flatten().flatten() {
-            for lang in fs::read_dir(ver.path().join("active/files"))
-                .into_iter()
-                .flatten()
-                .flatten()
-            {
-                dirs.push(
-                    lang.path()
-                        .join("share")
-                        .join(lang.file_name())
-                        .join("hunspell"),
-                );
-            }
-        }
-    }
-    for dir in dirs {
-        for file in fs::read_dir(dir).into_iter().flatten().flatten() {
-            let p = file.path();
-            if p.extension().and_then(|x| x.to_str()) != Some("dic") {
-                continue;
-            }
-            let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else {
-                continue;
-            };
-            let code = stem.replace('-', "_");
-            if !code
-                .split('_')
-                .all(|s| (2..=8).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphabetic()))
-                || code.starts_with("hyph_")
-            {
-                continue;
-            }
-            let aff = p.with_extension("aff");
-            if std::io::BufRead::lines(std::io::BufReader::new(match fs::File::open(aff) {
-                Ok(f) => f,
-                Err(_) => continue,
-            }))
-            .take(80)
-            .map_while(std::result::Result::ok)
-            .any(|line| {
-                line.trim_start_matches('\u{feff}')
-                    .split_whitespace()
-                    .take(2)
-                    .collect::<Vec<_>>()
-                    .join(" ")
-                    .eq_ignore_ascii_case("SET UTF-8")
-            }) {
-                out.entry(code).or_insert(p);
-            }
-        }
-    }
-    out
+    helion_core::dictionaries::dictionaries("helion-docs")
 }
 use std::io::Write;
 use unicode_segmentation::UnicodeSegmentation;
@@ -175,15 +102,11 @@ impl Ui {
         let codes = dicts.keys().map(String::as_str).collect::<Vec<_>>();
         let lang = gtk::DropDown::from_strings(&codes);
         let current = self.e.borrow().now.doc.language.replace('-', "_");
+        let preferred = helion_core::dictionaries::resolve(&dicts, &current);
         lang.set_selected(
             codes
                 .iter()
-                .position(|&c| c == current)
-                .or_else(|| {
-                    codes
-                        .iter()
-                        .position(|c| c.split('_').next() == current.split('_').next())
-                })
+                .position(|&c| Some(c) == preferred)
                 .unwrap_or(0) as u32,
         );
         b.append(&lang);
@@ -305,13 +228,33 @@ impl Ui {
 #[test]
 fn spanish_when_installed() {
     let dicts = dictionaries();
-    if let Some(p) = dicts.get("es_ES") {
+    {
+        let p = dicts.get("es_ES").expect("Spanish dictionary");
         let d = Dictionary::open(p).unwrap();
         assert!(d.correct("documento"));
         assert!(!d.correct("documnto"));
         assert!(d.suggest("documnto").iter().any(|s| s == "documento"));
-    } else {
-        assert!(std::env::var_os("REQUIRE_SPANISH").is_none());
-        eprintln!("Sin diccionario es_ES")
+    }
+}
+
+#[test]
+fn spanish_fallback_and_regional_alias() {
+    let path = helion_core::dictionaries::bundled_spanish().unwrap();
+    let mut pairs = vec![path];
+    if std::env::var_os("HELION_TEST_UBUNTU").is_some() {
+        let paths = dictionaries();
+        let alias = &paths["es_CL"];
+        assert!(alias.is_symlink());
+        assert_eq!(
+            alias.canonicalize().unwrap(),
+            paths["es_ES"].canonicalize().unwrap()
+        );
+        pairs.push(alias.clone());
+    }
+    for path in pairs {
+        let dict = Dictionary::open(&path).unwrap();
+        assert!(dict.correct("ortografía") && dict.correct("pingüino"));
+        assert!(!dict.correct("ortograffa"));
+        assert!(dict.suggest("documnto").iter().any(|s| s == "documento"));
     }
 }
