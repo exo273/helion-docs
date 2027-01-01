@@ -612,7 +612,9 @@ fn build_with_backup(
 }
 mod welcome;
 use welcome::welcome;
+mod headless;
 fn main() {
+    helion_core::cli::dispatch("docs", "DOCX, ODT, PDF, TXT", headless::run);
     if std::env::args_os().nth(1).is_some_and(|a| a == "--mcp") {
         helion_core::mcp::desktop(
             "docs",
