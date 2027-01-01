@@ -25,6 +25,7 @@ Helion code, including the [Core source snapshot](vendor/helion-core/), uses [AG
 | [derive_more-impl](https://crates.io/crates/derive_more-impl/2.1.1) | 2.1.1 | MIT | [Text](third-party/derive_more-impl-2.1.1/) |
 | [dtoa](https://crates.io/crates/dtoa/1.0.11) | 1.0.11 | MIT OR Apache-2.0 | [Text](third-party/dtoa-1.0.11/) |
 | [dtoa-short](https://crates.io/crates/dtoa-short/0.3.5) | 0.3.5 | MPL-2.0 | [Text](third-party/dtoa-short-0.3.5/) |
+| [dyn-clone](https://crates.io/crates/dyn-clone/1.0.20) | 1.0.20 | MIT OR Apache-2.0 | [Text](third-party/dyn-clone-1.0.20/) |
 | [ego-tree](https://crates.io/crates/ego-tree/0.10.0) | 0.10.0 | ISC | [Text](third-party/ego-tree-0.10.0/) |
 | [equivalent](https://crates.io/crates/equivalent/1.0.3) | 1.0.3 | Apache-2.0 OR MIT | [Text](third-party/equivalent-1.0.3/) |
 | [field-offset](https://crates.io/crates/field-offset/0.3.7) | 0.3.7 | MIT OR Apache-2.0 | [Text](third-party/field-offset-0.3.7/) |
@@ -91,11 +92,15 @@ Helion code, including the [Core source snapshot](vendor/helion-core/), uses [AG
 | [quote](https://crates.io/crates/quote/1.0.47) | 1.0.47 | MIT OR Apache-2.0 | [Text](third-party/quote-1.0.47/) |
 | [rand](https://crates.io/crates/rand/0.8.8) | 0.8.8 | MIT OR Apache-2.0 | [Text](third-party/rand-0.8.8/) |
 | [rand_core](https://crates.io/crates/rand_core/0.6.4) | 0.6.4 | MIT OR Apache-2.0 | [Text](third-party/rand_core-0.6.4/) |
+| [ref-cast](https://crates.io/crates/ref-cast/1.0.27) | 1.0.27 | MIT OR Apache-2.0 | [Text](third-party/ref-cast-1.0.27/) |
+| [ref-cast-impl](https://crates.io/crates/ref-cast-impl/1.0.27) | 1.0.27 | MIT OR Apache-2.0 | [Text](third-party/ref-cast-impl-1.0.27/) |
 | [regex](https://crates.io/crates/regex/1.13.2) | 1.13.2 | MIT OR Apache-2.0 | [Text](third-party/regex-1.13.2/) |
 | [regex-automata](https://crates.io/crates/regex-automata/0.4.19) | 0.4.19 | MIT OR Apache-2.0 | [Text](third-party/regex-automata-0.4.19/) |
 | [regex-syntax](https://crates.io/crates/regex-syntax/0.8.12) | 0.8.12 | MIT OR Apache-2.0 | [Text](third-party/regex-syntax-0.8.12/) |
 | [roxmltree](https://crates.io/crates/roxmltree/0.21.3) | 0.21.3 | MIT OR Apache-2.0 | [Text](third-party/roxmltree-0.21.3/) |
 | [rustc_version](https://crates.io/crates/rustc_version/0.4.1) | 0.4.1 | MIT OR Apache-2.0 | [Text](third-party/rustc_version-0.4.1/) |
+| [schemars](https://crates.io/crates/schemars/1.2.3) | 1.2.3 | MIT | [Text](third-party/schemars-1.2.3/) |
+| [schemars_derive](https://crates.io/crates/schemars_derive/1.2.3) | 1.2.3 | MIT | [Text](third-party/schemars_derive-1.2.3/) |
 | [scopeguard](https://crates.io/crates/scopeguard/1.2.0) | 1.2.0 | MIT OR Apache-2.0 | [Text](third-party/scopeguard-1.2.0/) |
 | [scraper](https://crates.io/crates/scraper/0.24.0) | 0.24.0 | ISC | [Text](third-party/scraper-0.24.0/) |
 | [selectors](https://crates.io/crates/selectors/0.31.0) | 0.31.0 | MPL-2.0 | [Source](https://docs.rs/crate/selectors/0.31.0/source/) |
@@ -103,6 +108,7 @@ Helion code, including the [Core source snapshot](vendor/helion-core/), uses [AG
 | [serde](https://crates.io/crates/serde/1.0.230) | 1.0.230 | MIT OR Apache-2.0 | [Text](third-party/serde-1.0.230/) |
 | [serde_core](https://crates.io/crates/serde_core/1.0.230) | 1.0.230 | MIT OR Apache-2.0 | [Text](third-party/serde_core-1.0.230/) |
 | [serde_derive](https://crates.io/crates/serde_derive/1.0.230) | 1.0.230 | MIT OR Apache-2.0 | [Text](third-party/serde_derive-1.0.230/) |
+| [serde_derive_internals](https://crates.io/crates/serde_derive_internals/0.30.0) | 0.30.0 | MIT OR Apache-2.0 | [Text](third-party/serde_derive_internals-0.30.0/) |
 | [serde_json](https://crates.io/crates/serde_json/1.0.157) | 1.0.157 | MIT OR Apache-2.0 | [Text](third-party/serde_json-1.0.157/) |
 | [serde_spanned](https://crates.io/crates/serde_spanned/1.1.3) | 1.1.3 | MIT OR Apache-2.0 | [Text](third-party/serde_spanned-1.1.3/) |
 | [servo_arc](https://crates.io/crates/servo_arc/0.4.3) | 0.4.3 | MIT OR Apache-2.0 | [Text](third-party/servo_arc-0.4.3/) |
