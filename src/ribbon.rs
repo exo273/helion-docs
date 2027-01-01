@@ -250,6 +250,7 @@ impl Ui {
             ),
         ];
         let tabs = self.tabs.clone();
+        helion_core::styles::init();
         tabs.add_css_class("tabs");
         root.append(&arrows(&bar_scroll(&tabs)));
         self.tools.add_css_class("ribbon");
@@ -305,6 +306,7 @@ impl Ui {
                         };
                         let b = u.action(key, icon);
                         format_bar::decorate(&b, key);
+                        helion_core::styles::command(&b, key);
                         u.tools.append(&b)
                     }
                     u.update_format(&u.e.borrow());
