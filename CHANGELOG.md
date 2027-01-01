@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.54
+
+Revalidated 38 ODT files through two portable hybrid export cycles. No changes to the Writer exporter.
+
 ## 1.0.0-rc.53
 
 Edit ODT tables inside frames and recalculate supported numeric expressions during edits, undo and redo. Writer compatibility now covers nested conditions and mixed or absolute local references, including six previously failing examples. Vertical text, rotated runs and nested frames retain more structure. Check complex number formats, unsupported formulas and simplified character borders before replacing an original.
