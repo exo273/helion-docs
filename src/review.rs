@@ -18,7 +18,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("Seleccionar", "Ctrl+Mayús+← / → / ↑ / ↓"),
 ];
 
-fn matches(text: &str, range: Range<usize>, q: &str, case: bool, whole: bool) -> Vec<Range<usize>> {
+pub(crate) fn matches(text: &str, range: Range<usize>, q: &str, case: bool, whole: bool) -> Vec<Range<usize>> {
     if q.is_empty() || q.contains(['\r', '\n']) {
         return vec![];
     }
