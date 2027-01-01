@@ -645,7 +645,11 @@ fn encode_mode(doc: &Doc, strict: bool) -> Result<Vec<u8>> {
     let xml = content("text", &styles, &body);
     package(
         "text",
-        if strict { hybrid::convert(&xml)? } else { xml },
+        if strict {
+            hybrid::convert(&xml)?
+        } else {
+            hybrid::convert_mode(&xml, false)?
+        },
         &document_styles(
             &doc.initial,
             &doc.language,
@@ -659,6 +663,17 @@ fn encode_mode(doc: &Doc, strict: bool) -> Result<Vec<u8>> {
     )
 }
 fn writing_mode(n: Node) -> Option<&'static str> {
+    if let Some(style) = n.parent_element()
+        && matches!(
+            n.tag_name().name(),
+            "graphic-properties" | "table-cell-properties"
+        )
+        && attr(style, "display-name").strip_prefix("Helion bottom-up ")
+            == Some(attr(style, "name"))
+        && attr(n, "writing-mode").is_empty()
+    {
+        return Some("bt-lr");
+    }
     let extended = n.attribute((
         "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0",
         "writing-mode",
@@ -733,6 +748,13 @@ fn properties(styles: &Styles, n: Node, p: &mut Para, mut after: bool) -> bool {
             }
             p.odt_edges.merge(prop);
         } else if prop.has_tag_name("text-properties") {
+            // The container already owns this rotation in Helion's layout.
+            if attr(n, "name") == "HelionBottomUp90"
+                && attr(prop, "text-rotation-angle") == "90"
+                && attr(prop, "text-rotation-scale") == "line-height"
+            {
+                continue;
+            }
             let raw = attr(prop, "text-rotation-angle").trim();
             let (value, factor) = [
                 ("deg", 1.),
