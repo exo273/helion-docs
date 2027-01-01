@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.58
+
+Revalidated 38 ODT files. The print comparison matched 54 of 59 pages directly and 55 with a shared review profile. Vertical text and character decorations remain open.
+
 ## 1.0.0-rc.57
 
 Retested ordinary and hybrid ODT through two save cycles. All 38 files passed the XML checks. The fresh print comparison identified differences in vertical text, character borders, frame styling and review content.
