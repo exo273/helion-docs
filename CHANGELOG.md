@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.57
+
+Retested ordinary and hybrid ODT through two save cycles. All 38 files passed the XML checks. The fresh print comparison identified differences in vertical text, character borders, frame styling and review content.
+
 ## 1.0.0-rc.56
 
 Use standard text frames for tables in rounded shapes and an underline fallback for character borders. Helion retains additional geometry and edge properties in processing instructions that other editors may discard.
