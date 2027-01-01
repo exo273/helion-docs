@@ -4,7 +4,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::Path;
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 struct Style {
     font: Option<String>,
@@ -47,16 +47,77 @@ impl Style {
         Ok(f)
     }
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Run {
     text: String,
     #[serde(default)]
     style: Style,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(tag = "op", rename_all = "kebab-case", deny_unknown_fields)]
 enum Op {
+    /// Expand {{name}} placeholders once in existing text.
+    Render {
+        variables: serde_json::Map<String, Value>,
+    },
+    /// List the current structure and one-based indexes.
+    Inspect,
+    /// Locate literal matches. Offsets count Unicode characters from zero, end exclusive.
+    Find {
+        #[schemars(length(min = 1))]
+        query: String,
+        #[serde(default)]
+        case_sensitive: bool,
+        #[serde(default)]
+        whole_word: bool,
+        #[schemars(range(min = 1))]
+        paragraph: Option<usize>,
+    },
+    /// Replace all literal matches in scope, ignoring case by default.
+    Replace {
+        #[schemars(length(min = 1))]
+        query: String,
+        with: String,
+        #[serde(default)]
+        case_sensitive: bool,
+        #[serde(default)]
+        whole_word: bool,
+        #[schemars(range(min = 1))]
+        paragraph: Option<usize>,
+    },
+    /// Edit or style a paragraph. Optional zero-based [start, end) character offsets.
+    Edit {
+        #[schemars(range(min = 1))]
+        paragraph: usize,
+        start: Option<usize>,
+        end: Option<usize>,
+        text: Option<String>,
+        style: Option<Style>,
+        align: Option<String>,
+    },
+    /// Edit a table cell by paragraph number and one-based column.
+    SetCell {
+        #[schemars(range(min = 1))]
+        paragraph: usize,
+        #[schemars(range(min = 1))]
+        column: usize,
+        text: String,
+    },
+    /// Insert a new paragraph before the given one-based index.
+    InsertParagraph {
+        #[schemars(range(min = 1))]
+        before: usize,
+        text: String,
+        #[serde(default)]
+        style: Style,
+    },
+    /// Remove one ordinary paragraph.
+    DeleteParagraph {
+        #[schemars(range(min = 1))]
+        paragraph: usize,
+    },
+
     Page {
         paper: Option<String>,
         landscape: Option<bool>,
@@ -67,6 +128,7 @@ enum Op {
     },
     Heading {
         text: String,
+        #[schemars(range(min = 1, max = 3))]
         level: Option<u8>,
         align: Option<String>,
         #[serde(default)]
@@ -106,6 +168,7 @@ enum Op {
         values: Vec<f64>,
         color: Option<String>,
         material: Option<String>,
+        #[schemars(range(max = 100))]
         depth: Option<u8>,
         width_mm: Option<f64>,
         alt: Option<String>,
@@ -129,7 +192,95 @@ fn align(s: Option<String>) -> Result<u8> {
         _ => Err("Invalid alignment".into()),
     }
 }
+fn paragraph(d: &Doc, n: usize) -> Result<std::ops::Range<usize>> {
+    if n == 0 || n > d.paras.len() {
+        return Err("Paragraph index out of range".into());
+    }
+    let start = if n == 1 {
+        0
+    } else {
+        d.text
+            .match_indices('\n')
+            .nth(n - 2)
+            .ok_or("Missing paragraph")?
+            .0
+            + 1
+    };
+    Ok(d.paragraph(start))
+}
+
+fn change(
+    d: &mut Doc,
+    range: std::ops::Range<usize>,
+    value: &str,
+    style: Option<&Style>,
+) -> Result<()> {
+    text(value)?;
+    if value.contains('\t')
+        || d.text[range.clone()].contains(['\t', '\u{fffc}', '\u{2029}'])
+        || d.runs(range.clone()).any(|(_, f)| f.field.is_some())
+        || range.is_empty() && d.field_at(range.start).is_some()
+    {
+        return Err("Cannot overwrite fields, images or cell boundaries".into());
+    }
+    let mut font = d
+        .runs(range.clone())
+        .next()
+        .map(|(_, f)| f.clone())
+        .unwrap_or_else(|| d.font(range.start));
+    font.field = None;
+    if let Some(style) = style {
+        font = style.apply(font)?
+    }
+    d.revised_replace(range, value, &font);
+    Ok(())
+}
+
+impl Writer {
+    fn search(
+        &mut self,
+        q: String,
+        replacement: Option<String>,
+        case: bool,
+        whole: bool,
+        number: Option<usize>,
+    ) -> Result<()> {
+        text(&q)?;
+        if q.is_empty() || q.contains('\t') {
+            return Err("Expected nonempty query in one cell".into());
+        }
+        let d = &mut self.doc;
+        let scope = if let Some(n) = number {
+            paragraph(d, n)?
+        } else {
+            0..d.text.len()
+        };
+        let hits = review::matches(&d.text, scope, &q, case, whole);
+        let mut matches = vec![];
+        let (mut at, mut line, mut offset) = (0, 1, 0);
+        for r in &hits {
+            for ch in d.text[at..r.start].chars() {
+                if ch == '\n' {
+                    line += 1;
+                    offset = 0
+                } else {
+                    offset += 1
+                }
+            }
+            at = r.start;
+            matches.push(json!({"paragraph":line,"start":offset,"end":offset+d.text[r.clone()].chars().count()}));
+        }
+        if let Some(v) = replacement.as_ref() {
+            for r in hits.iter().rev() {
+                change(d, r.clone(), v, None)?
+            }
+        }
+        self.results.push(json!({"op":if replacement.is_some(){"replace"}else{"find"},"count":hits.len(),"matches":matches}));
+        Ok(())
+    }
+}
 struct Writer {
+    results: Vec<Value>,
     doc: Doc,
     new_page: bool,
     series: u32,
@@ -154,6 +305,125 @@ impl Writer {
     }
     fn apply(&mut self, op: Op) -> Result<()> {
         match op {
+            Op::Render { variables } => {
+                let hits = helion_core::cli::plan::slots(
+                    &self.doc.text,
+                    &variables,
+                    &mut (32 * 1024 * 1024),
+                )?;
+                let count = hits.len();
+                for (r, v) in hits.into_iter().rev() {
+                    change(&mut self.doc, r, &v, None)?
+                }
+                self.results.push(json!({"op":"render","count":count}));
+            }
+            Op::Inspect => {
+                let items=self.doc.text.split('\n').zip(&self.doc.paras).enumerate().map(|(i,(s,p))|json!({"paragraph":i+1,"text":s,"level":p.level,"table":p.table.is_some()})).collect::<Vec<_>>();
+                self.results.push(json!({"op":"inspect","items":items}));
+            }
+            Op::Find {
+                query,
+                case_sensitive,
+                whole_word,
+                paragraph,
+            } => self.search(query, None, case_sensitive, whole_word, paragraph)?,
+            Op::Replace {
+                query,
+                with,
+                case_sensitive,
+                whole_word,
+                paragraph,
+            } => self.search(query, Some(with), case_sensitive, whole_word, paragraph)?,
+            Op::Edit {
+                paragraph: n,
+                start,
+                end,
+                text: value,
+                style,
+                align: a,
+            } => {
+                let d = &mut self.doc;
+                let row = paragraph(d, n)?;
+                let s = &d.text[row.clone()];
+                let len = s.chars().count();
+                let (from, to) = (start.unwrap_or(0), end.unwrap_or(len));
+                if from > to || to > len {
+                    return Err("Invalid character range".into());
+                }
+                let byte = |i| row.start + s.char_indices().nth(i).map_or(s.len(), |(j, _)| j);
+                let range = byte(from)..byte(to);
+                if let Some(v) = value {
+                    change(d, range, &v, style.as_ref())?
+                } else if let Some(style) = style {
+                    style.apply(Font::default())?;
+                    if range == row {
+                        d.paras[n - 1].font = style.apply(d.paras[n - 1].font.clone())?
+                    }
+                    d.format(range, |f| {
+                        *f = style.apply(f.clone()).expect("validated style")
+                    });
+                } else if a.is_none() {
+                    return Err("Missing text, style or alignment".into());
+                }
+                if a.is_some() {
+                    d.paras[n - 1].align = align(a)?
+                }
+            }
+            Op::SetCell {
+                paragraph: n,
+                column,
+                text: value,
+            } => {
+                let d = &mut self.doc;
+                let row = paragraph(d, n)?;
+                if d.paras[n - 1].table.is_none() || column == 0 {
+                    return Err("Expected table row and one-based column".into());
+                }
+                let mut start = row.start;
+                let mut cells = d.text[row].split('\t');
+                for _ in 1..column {
+                    start += cells.next().ok_or("Column out of range")?.len() + 1
+                }
+                let end = start + cells.next().ok_or("Column out of range")?.len();
+                change(d, start..end, &value, None)?
+            }
+            Op::InsertParagraph {
+                before,
+                text: v,
+                style,
+            } => {
+                text(&v)?;
+                let d = &mut self.doc;
+                let at = paragraph(d, before)?.start;
+                if d.paras[before - 1].table.is_some() || d.paras[before - 1].section.is_some() {
+                    return Err("Cannot split table or section".into());
+                }
+                let old = d.paras[before - 1].clone();
+                let font = style.apply(Font::default())?;
+                d.replace(at..at, &format!("{v}\n"), &font);
+                d.paras[before - 1] = Para {
+                    font,
+                    ..Default::default()
+                };
+                d.paras[before] = old;
+            }
+            Op::DeleteParagraph { paragraph: n } => {
+                let d = &mut self.doc;
+                let row = paragraph(d, n)?;
+                if d.paras.len() == 1
+                    || d.paras[n - 1].table.is_some()
+                    || d.paras[n - 1].section.is_some()
+                {
+                    return Err("Cannot delete last paragraph, table row or section".into());
+                }
+                let range = if n == d.paras.len() {
+                    row.start - 1..row.end
+                } else {
+                    row.start..row.end + 1
+                };
+                d.replace(range, "", &Font::default());
+            }
+
             Op::Page {
                 paper,
                 landscape,
@@ -385,6 +655,7 @@ pub(super) fn build(input: Option<&Path>, ext: &str, data: &[u8]) -> Build {
     };
     let series = doc.paras.iter().map(|p| p.series).max().unwrap_or(0);
     let mut w = Writer {
+        results: vec![],
         doc,
         new_page: false,
         series,
@@ -399,6 +670,7 @@ pub(super) fn build(input: Option<&Path>, ext: &str, data: &[u8]) -> Build {
     }
     let pages = layout::Book::new(&d);
     let bytes = match ext {
+        "" => vec![],
         "docx" => word::encode(&d)?,
         "odt" => odt::encode(&d)?,
         "pdf" => pages.pdf_with_options(&d, None)?,
@@ -407,10 +679,13 @@ pub(super) fn build(input: Option<&Path>, ext: &str, data: &[u8]) -> Build {
     };
     Ok((
         bytes,
-        json!({"pages":pages.len(),"paragraphs":d.paras.len(),"words":d.words(),"images":d.images.len(),"warnings":d.warnings}),
+        json!({"results":w.results,"pages":pages.len(),"paragraphs":d.paras.len(),"words":d.words(),"images":d.images.len(),"warnings":d.warnings}),
     ))
 }
 
+pub(super) fn schema() -> Value {
+    serde_json::to_value(schemars::schema_for!(Vec<Op>)).unwrap()
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -430,6 +705,7 @@ mod tests {
     #[test]
     fn unicode_spans_and_page_break() {
         let mut w = Writer {
+            results: vec![],
             doc: Doc {
                 paras: vec![],
                 ..Default::default()
