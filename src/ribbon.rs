@@ -252,11 +252,11 @@ impl Ui {
         let tabs = self.tabs.clone();
         helion_core::styles::init();
         tabs.add_css_class("tabs");
-        root.append(&arrows(&bar_scroll(&tabs)));
+        root.append(&helion_core::styles::arrows(&bar_scroll(&tabs)));
         self.tools.add_css_class("ribbon");
         let strip = bar_scroll(&self.tools);
         strip.add_css_class("toolstrip");
-        let group = arrows(&strip);
+        let group = helion_core::styles::arrows(&strip);
         group.set_widget_name("command-strip");
         root.append(&group);
         let mut first = None;
@@ -306,7 +306,7 @@ impl Ui {
                         };
                         let b = u.action(key, icon);
                         format_bar::decorate(&b, key);
-                        helion_core::styles::command(&b, key);
+                        helion_core::styles::named(&b, key, tr(key));
                         u.tools.append(&b)
                     }
                     u.update_format(&u.e.borrow());
@@ -860,44 +860,6 @@ pub(crate) fn spin(
     b.append(&r);
     s
 }
-fn arrows(scroll: &ScrolledWindow) -> Row {
-    let row = Row::new(Horizontal, 0);
-    let adj = scroll.hadjustment();
-    let buttons = [("go-previous-symbolic", -1.), ("go-next-symbolic", 1.)].map(|(icon, dir)| {
-        let b = Button::from_icon_name(icon);
-        b.set_visible(false);
-        b.add_css_class("flat");
-        b.set_focus_on_click(false);
-        let a = adj.clone();
-        b.connect_clicked(move |_| a.set_value(a.value() + dir * a.page_size() * 0.65));
-        b
-    });
-    row.append(&buttons[0]);
-    row.append(scroll);
-    row.append(&buttons[1]);
-    let weak = row.downgrade();
-    let refresh = move |a: &gtk::Adjustment| {
-        if let Some(r) = weak.upgrade() {
-            let show = r.width() > 0 && a.upper() > r.width() as f64 + 1.;
-            // Adjustment changes can arrive during size allocation.
-            if buttons[0].is_visible() != show {
-                let pair = buttons.clone();
-                glib::idle_add_local_once(move || {
-                    for b in pair {
-                        b.set_visible(show);
-                    }
-                });
-            }
-            buttons[0].set_sensitive(a.value() > 0.5);
-            buttons[1].set_sensitive(a.value() + a.page_size() < a.upper() - 0.5);
-        }
-    };
-    let update = refresh.clone();
-    adj.connect_changed(refresh);
-    adj.connect_value_changed(update);
-    row
-}
-
 impl Ui {
     fn sections(self: &Rc<Self>) {
         let (win, b) = self.dialog("Secciones");
