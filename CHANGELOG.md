@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.55
+
+Use standard rotated spans for bottom-up text in ODT cells and frames. Restore the container direction on Helion reimport.
+
 ## 1.0.0-rc.54
 
 Revalidated 38 ODT files through two portable hybrid export cycles. No changes to the Writer exporter.
