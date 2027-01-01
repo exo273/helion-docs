@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.0-rc.56
+
+Use standard text frames for tables in rounded shapes and an underline fallback for character borders. Helion retains additional geometry and edge properties in processing instructions that other editors may discard.
+
 ## 1.0.0-rc.55
 
 Use standard rotated spans for bottom-up text in ODT cells and frames. Restore the container direction on Helion reimport.
